@@ -326,10 +326,10 @@
                     </div>
                 </div>
 
-                <!-- 曲目與藝人標題 (支援點擊展開多軌清單，放寬至 max-w-xs) -->
-                <div class="min-w-0 max-w-xs">
-                    <div class="flex items-center gap-1.5">
-                        <button onclick="jumpToActiveReleaseCard(); toggleMultiTrackDrawer();" id="dock-title-link" class="text-sm font-bold text-zinc-100 truncate hover:text-bc-400 transition text-left block" title="點擊展開全曲目清單並捲動至卡片">
+                <!-- 曲目與藝人標題 (支援點擊展開多軌清單，固定寬度 w-80 / max-w-xs 防止播放鍵位移) -->
+                <div class="w-80 max-w-xs min-w-0">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <button onclick="jumpToActiveReleaseCard(); toggleMultiTrackDrawer();" id="dock-title-link" class="min-w-0 text-sm font-bold text-zinc-100 truncate hover:text-bc-400 transition text-left block" title="點擊展開全曲目清單並捲動至卡片">
                             Title
                         </button>
                         <span id="dock-track-badge" class="hidden text-[11px] px-1.5 py-0.2 rounded bg-studio-800 text-bc-400 border border-studio-border font-mono flex-shrink-0">多軌</span>
@@ -539,14 +539,14 @@
 
                 <!-- 音量控制 -->
                 <div class="flex items-center space-x-1.5 pl-1">
-                    <button id="btn-mute" onclick="toggleMute()" class="text-zinc-400 hover:text-white text-base p-1.5" title="靜音 (M)">
+                    <button id="btn-mute" onclick="toggleMute()" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-white text-base transition" title="靜音 (M)">
                         🔊
                     </button>
                     <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" class="w-20 h-1.5" oninput="changeVolume(this.value)">
                 </div>
 
                 <!-- 收藏愛心 (Star / Heart) (加大至 text-lg) -->
-                <button id="dock-btn-star" class="text-zinc-500 hover:text-amber-400 text-lg transition p-1.5" title="收藏 (S)">
+                <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">
                     ⭐
                 </button>
 
@@ -2151,7 +2151,9 @@
             if (vinylLink) vinylLink.href = rel.url;
             
             const titleLink = document.getElementById('dock-title-link');
-            titleLink.innerText = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;
+            const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;
+            titleLink.innerText = fullDisplayTitle;
+            titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;
             
             const trackBadge = document.getElementById('dock-track-badge');
             if (tracks.length > 1) {
@@ -2161,13 +2163,12 @@
                 trackBadge.classList.add('hidden');
             }
 
-            document.getElementById('dock-artist-link').innerText = rel.artist;
-            document.getElementById('dock-artist-link').href = rel.url;
+            const artistLink = document.getElementById('dock-artist-link');
+            artistLink.innerText = rel.artist;
+            artistLink.href = rel.url;
+            artistLink.title = `${rel.artist} — 前往藝人頁面`;
             
-            const starBtn = document.getElementById('dock-btn-star');
-            starBtn.innerText = rel.is_starred ? '⭐' : '☆';
-            starBtn.className = rel.is_starred ? "text-amber-400 text-base transition p-1 shadow-amber-glow" : "text-zinc-500 hover:text-amber-400 text-base transition p-1";
-            starBtn.onclick = () => toggleStar(rel.id);
+            updateDockStarButton(rel.is_starred, rel.id);
 
             const listenBtn = document.getElementById('dock-btn-listen');
             listenBtn.innerHTML = rel.is_listened ? DOCK_ICON_CHECKED : DOCK_ICON_UNCHECKED;
@@ -2361,17 +2362,23 @@
             }
         }
 
+        function updateDockStarButton(isStarred, relId = null) {
+            const starBtn = document.getElementById('dock-btn-star');
+            if (!starBtn) return;
+            starBtn.innerText = isStarred ? '⭐' : '☆';
+            starBtn.className = isStarred ? "w-8 h-8 flex items-center justify-center flex-shrink-0 text-amber-400 text-lg transition shadow-amber-glow" : "w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition";
+            if (relId !== null) {
+                starBtn.onclick = () => toggleStar(relId);
+            }
+        }
+
         async function toggleStar(id) {
             const res = await fetch(`/api/releases/${id}/star`, { method: 'PATCH' });
             if (res.ok) {
                 const data = await res.json();
                 if (activeRelease && activeRelease.id === id) {
                     activeRelease.is_starred = data.is_starred;
-                    const starBtn = document.getElementById('dock-btn-star');
-                    if (starBtn) {
-                        starBtn.innerText = data.is_starred ? '⭐' : '☆';
-                        starBtn.className = data.is_starred ? "text-amber-400 text-base transition p-1 shadow-amber-glow" : "text-zinc-500 hover:text-amber-400 text-base transition p-1";
-                    }
+                    updateDockStarButton(data.is_starred, id);
                 }
                 if (data.is_starred) {
                     triggerHUD('⭐', 'STARRED & LISTENED');

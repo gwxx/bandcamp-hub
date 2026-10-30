@@ -250,6 +250,55 @@ class TestUIRefinements(unittest.TestCase):
         # 4. Exit hooks (closePlayer and beforeunload) flush pending commit
         self.assertIn('beforeunload', self.html_content)
 
+    def test_player_dock_fixed_left_metadata_and_dynamic_tooltips(self):
+        """Ticket 01: Verify left metadata column has fixed w-80 max-w-xs min-w-0 width, inner flex shrink guards, and dynamic full-text hover tooltips."""
+        # 1. Left metadata container must lock fixed 320px width (w-80) alongside max-w-xs and min-w-0
+        metadata_block_match = re.search(
+            r'<div[^>]*class="([^"]*\bw-80\b[^"]*\bmax-w-xs\b[^"]*\bmin-w-0\b[^"]*)"[^>]*>\s*<div[^>]*class="([^"]*\bmin-w-0\b[^"]*)"[^>]*>\s*<button[^>]*id="dock-title-link"[^>]*class="([^"]*)"',
+            self.html_content,
+            re.DOTALL,
+        )
+        self.assertIsNotNone(metadata_block_match)
+        title_btn_classes = metadata_block_match.group(3)
+        self.assertIn("min-w-0", title_btn_classes)
+        self.assertIn("truncate", title_btn_classes)
+
+        # 2. Artist link must maintain single-line truncation
+        artist_match = re.search(r'<a[^>]*id="dock-artist-link"[^>]*class="([^"]*)"', self.html_content)
+        self.assertIsNotNone(artist_match)
+        self.assertIn("truncate", artist_match.group(1))
+
+        # 3. playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
+        self.assertIn("titleLink.title =", self.html_content)
+        self.assertIn("點擊展開全曲目清單並捲動至卡片", self.html_content)
+        self.assertIn("artistLink.title =", self.html_content)
+        self.assertIn("前往藝人頁面", self.html_content)
+
+    def test_player_dock_right_utility_toggles_fixed_dimensions(self):
+        """Ticket 02: Verify Mute and Starred utility buttons maintain fixed w-8 h-8 square geometry across initial markup and runtime state updates."""
+        # 1. Mute button (#btn-mute) must have fixed w-8 h-8 flex items-center justify-center flex-shrink-0
+        mute_match = re.search(r'<button[^>]*id="btn-mute"[^>]*class="([^"]*)"', self.html_content)
+        self.assertIsNotNone(mute_match)
+        mute_classes = mute_match.group(1)
+        for cls_token in ("w-8", "h-8", "flex", "items-center", "justify-center", "flex-shrink-0"):
+            self.assertIn(cls_token, mute_classes)
+
+        # 2. Starred button (#dock-btn-star) initial markup must have fixed w-8 h-8 flex items-center justify-center flex-shrink-0 and text-lg
+        star_match = re.search(r'<button[^>]*id="dock-btn-star"[^>]*class="([^"]*)"', self.html_content)
+        self.assertIsNotNone(star_match)
+        star_classes = star_match.group(1)
+        expected_star_classes = ("w-8", "h-8", "flex", "items-center", "justify-center", "flex-shrink-0", "text-lg")
+        for cls_token in expected_star_classes:
+            self.assertIn(cls_token, star_classes)
+
+        # 3. Runtime updates to starBtn.className must preserve w-8 h-8 flex items-center justify-center flex-shrink-0 and text-lg without reverting to p-1 text-base
+        star_class_assignments = re.findall(r'starBtn\.className\s*=\s*([^\n;]+)', self.html_content)
+        self.assertGreaterEqual(len(star_class_assignments), 1)
+        for expr in star_class_assignments:
+            for cls_token in expected_star_classes:
+                self.assertIn(cls_token, expr)
+            self.assertNotIn("text-base", expr)
+
 if __name__ == "__main__":
     unittest.main()
 
