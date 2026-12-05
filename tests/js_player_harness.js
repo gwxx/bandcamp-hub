@@ -174,7 +174,8 @@ class ElementNode {
 
     scrollIntoView(opts) {
         this.ownerDocument._lastScrolledElement = this;
-        this.ownerDocument._scrollLog.push({
+        this.ownerDocument._scrollEntries.push({
+            element: this,
             id: this.dataset.id ? Number(this.dataset.id) : this.id,
             opts: opts || {}
         });
@@ -332,13 +333,24 @@ function createSession(htmlSource, initialPlayedTracks = null) {
     };
 
     let audioEl = null;
+    const docListeners = {};
     const doc = {
         hidden: false,
         body: null,
         activeElement: null,
-        _scrollLog: [],
+        _scrollEntries: [],
         _lastScrolledElement: null,
         _vmContext: null,
+        addEventListener(type, fn) {
+            if (!docListeners[type]) docListeners[type] = [];
+            docListeners[type].push(fn);
+        },
+        dispatchEvent(type, extra = {}) {
+            const evt = Object.assign({ type }, extra);
+            for (const fn of (docListeners[type] || [])) {
+                fn(evt);
+            }
+        },
         _createAudioElement() {
             const el = new ElementNode('audio', doc);
             el.paused = true;
@@ -578,6 +590,23 @@ function createSession(htmlSource, initialPlayedTracks = null) {
         const dockTitle = doc.getElementById('dock-title-link');
         const dock = doc.getElementById('player-dock');
 
+        function isNodeConnected(target) {
+            const walk = (node) => {
+                if (node === target) return true;
+                for (const c of node.children || []) {
+                    if (walk(c)) return true;
+                }
+                return false;
+            };
+            return walk(doc.body);
+        }
+
+        const scrollLog = doc._scrollEntries.map(entry => ({
+            id: entry.id,
+            opts: entry.opts,
+            isConnected: isNodeConnected(entry.element)
+        }));
+
         return {
             audioSrc: audioEl ? audioEl.src : '',
             audioPaused: audioEl ? audioEl.paused : true,
@@ -587,7 +616,8 @@ function createSession(htmlSource, initialPlayedTracks = null) {
             dockChecked: Boolean(dockListenBtn && dockListenBtn.querySelector('path')),
             dockStarred: Boolean(dockStarBtn && dockStarBtn.innerText.includes('⭐')),
             cards,
-            scrollLog: doc._scrollLog.slice(),
+            scrollLog,
+            openedUrls: windowObj._openedUrls.slice(),
             localStoragePlayed: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]')
         };
     }
@@ -627,7 +657,14 @@ rl.on('line', async (line) => {
             const a = audioEl();
 
             if (act === 'clear_scroll_log') {
-                doc._scrollLog.length = 0;
+                doc._scrollEntries.length = 0;
+            } else if (act === 'set_document_hidden') {
+                doc.hidden = Boolean(msg.hidden);
+                doc.dispatchEvent('visibilitychange');
+            } else if (act === 'click_seek_forward') {
+                doc.body.querySelector('button[title*="快轉 10 秒"]').click();
+            } else if (act === 'click_seek_backward') {
+                doc.body.querySelector('button[title*="倒帶 10 秒"]').click();
             } else if (act === 'click_card') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
                 if (!card) throw new Error(`Card ${msg.releaseId} not found`);

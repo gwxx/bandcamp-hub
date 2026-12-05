@@ -425,6 +425,75 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertFalse(ui.card_by_id(1)["isChecked"])
         self.assertFalse(ui.state["dockChecked"])
 
+    def test_follow_scroll_targets_live_mounted_card_and_shortcuts_route_by_player_state(self):
+        """Auto-advance follow-scroll must scroll the newly mounted Active Release card, and L/S/O route to Active when open vs Selected when closed."""
+        self._seed_releases([
+            {"id": 3, "title": "First", "stream_url": "https://stream.test/3.mp3", "url": "https://bc.test/3"},
+            {"id": 2, "title": "Second", "stream_url": "https://stream.test/2.mp3", "url": "https://bc.test/2"},
+            {"id": 1, "title": "Third", "stream_url": "https://stream.test/1.mp3", "url": "https://bc.test/1"},
+        ])
+        ui = self._open_player_session()
+
+        # When player is closed, J selects First (3) and O/S/L target Selected Release (3)
+        ui.act("press_key", key="j")
+        self.assertTrue(ui.card_by_id(3)["isSelectedHighlight"])
+        ui.act("press_key", key="o")
+        self.assertEqual(ui.state["openedUrls"], ["https://bc.test/3"])
+
+        # Play First (3), keep cursor on 3, clear scroll log, let First archive & auto-advance to Second (2)
+        ui.act("click_card", releaseId=3)
+        ui.act("clear_scroll_log")
+        ui.act("advance_time", ms=31000, duration=60)
+        ui.act("audio_ended")
+
+        # Follow-scroll must have scrolled the live, connected DOM element for Second (2)
+        connected_scrolls = [s for s in ui.state["scrollLog"] if s["id"] == 2 and s["isConnected"]]
+        self.assertEqual(len(connected_scrolls), 1)
+        self.assertTrue(ui.card_by_id(2)["isSelectedHighlight"])
+
+        # While player is open on Second (2), moving cursor via J to Third (1) still routes S/O to Active Release (2)
+        ui.act("press_key", key="j")
+        self.assertTrue(ui.card_by_id(1)["isSelectedHighlight"])
+        ui.act("press_key", key="o")
+        self.assertEqual(ui.state["openedUrls"][-1], "https://bc.test/2")
+
+    def test_short_track_tail_scrub_rejected_relative_seeks_accumulate_and_pending_toggle_unchecks(self):
+        """Scrubbing a <30s track to its last 2s must not promote; +/-10s seeks preserve time; toggling pending Listened unchecks & purges history."""
+        self._seed_releases([
+            {"id": 2, "title": "Twenty Sec", "stream_url": "https://stream.test/20s.mp3", "duration": 20},
+            {"id": 1, "title": "Club Tool", "stream_url": "https://stream.test/tool.mp3", "duration": 120},
+        ])
+        ui = self._open_player_session()
+
+        # Scrub 20s short track to 90% and play only 2s (< 10s half-duration) before ended -> must NOT become Listened!
+        ui.act("click_card", releaseId=2)
+        ui.act("seek_to_pct", pct=0.90, duration=20)
+        ui.act("advance_time", ms=2000, duration=20)
+        ui.act("audio_ended")
+        self.assertEqual([c["id"] for c in ui.state["cards"]], [2, 1])
+        self.assertFalse(ui.card_by_id(2)["isChecked"])
+
+        # Now on Club Tool (1), play 16s, click +10s and -10s relative seeks, play 15s (total 31s) while hidden -> waits until visible
+        ui.act("set_duration", duration=120)
+        ui.act("advance_time", ms=16000)
+        ui.act("click_seek_forward")
+        ui.act("click_seek_backward")
+        ui.act("set_document_hidden", hidden=True)
+        ui.act("advance_time", ms=15000)
+        self.assertFalse(ui.card_by_id(1)["isChecked"])
+
+        # Becoming visible immediately evaluates and promotes Club Tool to pending Listened
+        ui.act("set_document_hidden", hidden=False)
+        self.assertTrue(ui.card_by_id(1)["isChecked"])
+        self.assertTrue(ui.state["dockChecked"])
+
+        # Pausing and clicking Listen on pending-Listened Club Tool (id=1) must UNCHECK back to unlistened and purge 1_* while preserving other releases (2_0)
+        ui.act("click_play_pause")
+        ui.act("click_dock_listen")
+        self.assertFalse(ui.card_by_id(1)["isChecked"])
+        self.assertFalse(ui.state["dockChecked"])
+        self.assertEqual(ui.state["localStoragePlayed"], ["2_0"])
+
 
 if __name__ == "__main__":
     unittest.main()

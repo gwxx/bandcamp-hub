@@ -654,7 +654,6 @@
         let totalWeeksCount = 0;
         let releasesData = [];
         let flatCards = [];
-        let selectedIndex = -1;
         let selectedReleaseId = null;
         let activeRelease = null;
         let activeTrackIndex = 0;
@@ -672,6 +671,7 @@
         let isAnalyzingBpm = false;
         let pendingListenedReleaseId = null;
         let pendingTimelineRefresh = false;
+        let pendingScrollToActive = false;
         const trackAuditionTimer = {
             accumulatedMs: 0,
             playStartedAtMs: null,
@@ -726,15 +726,15 @@
         }
 
         function evaluateTrackAuditionThreshold(isNaturalEnd = false) {
-            if (!activeRelease || trackAuditionTimer.thresholdReached || document.hidden) return;
+            if (!activeRelease || trackAuditionTimer.thresholdReached) return;
             const playedMs = getEffectivePlayedMs();
             const trackObj = (activeRelease.tracks && activeRelease.tracks[activeTrackIndex]) || null;
             const knownDurationSec = (!isNaN(audio.duration) && audio.duration > 0)
                 ? audio.duration
                 : ((trackObj && trackObj.duration > 0) ? trackObj.duration : 0);
 
-            const metStandard = playedMs >= 30000;
-            const minShortTrackMs = Math.max(500, knownDurationSec * 500);
+            const metStandard = !document.hidden && playedMs >= 30000;
+            const minShortTrackMs = knownDurationSec * 500;
             const metShortTrackEnd = isNaturalEnd && knownDurationSec > 0 && knownDurationSec < 30 && playedMs >= minShortTrackMs;
 
             if (metStandard || metShortTrackEnd) {
@@ -1569,6 +1569,11 @@
             setupNetworkListeners();
             setupProgressBar();
             setupCustomBpmInputDefense();
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) {
+                    evaluateTrackAuditionThreshold(false);
+                }
+            });
             
             const savedVol = localStorage.getItem('bc_hub_volume');
             if (savedVol !== null) {
@@ -1604,6 +1609,9 @@
                 tonearm.classList.add('tonearm-active');
 
                 hubChannel.postMessage({ action: 'STOP_PLAYBACK', senderId: tabChannelId });
+                if (activeRelease) {
+                    markTrackPlayed(activeRelease.id, activeTrackIndex);
+                }
                 startTrackAuditionSegment();
                 updateTrackHighlighting();
             });
@@ -1776,6 +1784,48 @@
             triggerHUD('🔁', isLoop ? 'LOOP: ON' : 'LOOP: OFF');
         }
 
+        function advanceAcrossReleases(stepDirection) {
+            if (flatCards.length === 0) return;
+            const activeIdx = activeRelease ? flatCards.findIndex(c => c.data.id === activeRelease.id) : -1;
+            const shouldFollowCursor = selectedReleaseId === null || (activeRelease && selectedReleaseId === activeRelease.id);
+            let candidateIdx = activeIdx;
+            let attempts = 0;
+            let found = false;
+
+            while (attempts < flatCards.length) {
+                if (isShuffle) {
+                    candidateIdx = Math.floor(Math.random() * flatCards.length);
+                } else if (stepDirection > 0) {
+                    candidateIdx = candidateIdx < flatCards.length - 1 ? candidateIdx + 1 : 0;
+                } else {
+                    candidateIdx = candidateIdx > 0 ? candidateIdx - 1 : flatCards.length - 1;
+                }
+                attempts++;
+                if (hasPlayableTrack(flatCards[candidateIdx].data)) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found) {
+                const targetRel = flatCards[candidateIdx].data;
+                if (shouldFollowCursor) {
+                    selectedReleaseId = targetRel.id;
+                    pendingScrollToActive = true;
+                }
+                const targetTrackIdx = getFirstPlayableTrackIndex(targetRel);
+                const triggeredRefetch = playRelease(targetRel, targetTrackIdx);
+                if (!triggeredRefetch) {
+                    const scrollNow = pendingScrollToActive;
+                    pendingScrollToActive = false;
+                    updateCardHighlights({ scrollToActive: scrollNow });
+                }
+                triggerHUD(stepDirection > 0 ? '⏭' : '⏮', `${stepDirection > 0 ? 'NEXT' : 'PREV'}: ${targetRel.title}`);
+            } else {
+                triggerHUD('⚠️', '無其他可播放之作品');
+            }
+        }
+
         function playPrevTrack() {
             if (!activeRelease) return;
             const tracks = activeRelease.tracks || [];
@@ -1790,40 +1840,8 @@
                     }
                 }
             }
-            // 2. 跨發行向前尋找有可播放串流的發行 (以當前 Active Release ID 定位)
-            if (flatCards.length === 0) return;
-            const activeIdx = activeRelease ? flatCards.findIndex(c => c.data.id === activeRelease.id) : -1;
-            const shouldFollowCursor = selectedReleaseId === null || (activeRelease && selectedReleaseId === activeRelease.id);
-            let prevIdx = activeIdx;
-            let attempts = 0;
-            let found = false;
-
-            while (attempts < flatCards.length) {
-                if (isShuffle) {
-                    prevIdx = Math.floor(Math.random() * flatCards.length);
-                } else {
-                    prevIdx = prevIdx > 0 ? prevIdx - 1 : flatCards.length - 1;
-                }
-                attempts++;
-                if (hasPlayableTrack(flatCards[prevIdx].data)) {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (found) {
-                const targetRel = flatCards[prevIdx].data;
-                if (shouldFollowCursor) {
-                    selectedReleaseId = targetRel.id;
-                    syncSelectedIndexFromId();
-                }
-                const targetTrackIdx = getFirstPlayableTrackIndex(targetRel);
-                playRelease(targetRel, targetTrackIdx);
-                updateCardHighlights({ scrollToActive: shouldFollowCursor });
-                triggerHUD('⏮', `PREV: ${targetRel.title}`);
-            } else {
-                triggerHUD('⚠️', '無其他可播放之作品');
-            }
+            // 2. 跨發行向前尋找有可播放串流的發行
+            advanceAcrossReleases(-1);
         }
 
         function playNextTrack() {
@@ -1840,40 +1858,8 @@
                     }
                 }
             }
-            // 2. 跨發行向後尋找有可播放串流的發行 (以當前 Active Release ID 定位)
-            if (flatCards.length === 0) return;
-            const activeIdx = activeRelease ? flatCards.findIndex(c => c.data.id === activeRelease.id) : -1;
-            const shouldFollowCursor = selectedReleaseId === null || (activeRelease && selectedReleaseId === activeRelease.id);
-            let nextIdx = activeIdx;
-            let attempts = 0;
-            let found = false;
-
-            while (attempts < flatCards.length) {
-                if (isShuffle) {
-                    nextIdx = Math.floor(Math.random() * flatCards.length);
-                } else {
-                    nextIdx = nextIdx < flatCards.length - 1 ? nextIdx + 1 : 0;
-                }
-                attempts++;
-                if (hasPlayableTrack(flatCards[nextIdx].data)) {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (found) {
-                const targetRel = flatCards[nextIdx].data;
-                if (shouldFollowCursor) {
-                    selectedReleaseId = targetRel.id;
-                    syncSelectedIndexFromId();
-                }
-                const targetTrackIdx = getFirstPlayableTrackIndex(targetRel);
-                playRelease(targetRel, targetTrackIdx);
-                updateCardHighlights({ scrollToActive: shouldFollowCursor });
-                triggerHUD('⏭', `NEXT: ${targetRel.title}`);
-            } else {
-                triggerHUD('⚠️', '無其他可播放之作品');
-            }
+            // 2. 跨發行向後尋找有可播放串流的發行
+            advanceAcrossReleases(1);
         }
 
         function changeVolume(val) {
@@ -2011,7 +1997,7 @@
                     </div>
                 `;
                 flatCards = [];
-                selectedIndex = -1;
+                pendingScrollToActive = false;
                 return;
             }
 
@@ -2172,7 +2158,6 @@
 
                     card.addEventListener('click', () => {
                         selectedReleaseId = rel.id;
-                        syncSelectedIndexFromId();
                         playRelease(rel);
                         updateCardHighlights();
                     });
@@ -2186,8 +2171,9 @@
                 main.appendChild(sec);
             });
 
-            syncSelectedIndexFromId();
-            updateCardHighlights();
+            const scrollActiveNow = pendingScrollToActive;
+            pendingScrollToActive = false;
+            updateCardHighlights({ scrollToActive: scrollActiveNow });
         }
 
         // 一鍵標記本週全聽完
@@ -2208,7 +2194,6 @@
             const idx = flatCards.findIndex(c => c.data.id === activeRelease.id);
             if (idx !== -1) {
                 selectedReleaseId = activeRelease.id;
-                selectedIndex = idx;
                 updateCardHighlights();
                 flatCards[idx].element.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }
@@ -2233,12 +2218,27 @@
             }
         }
 
+        function flushDeferredPlayerState() {
+            if (activeRelease && pendingListenedReleaseId === activeRelease.id) {
+                commitPendingListened(activeRelease.id);
+                return true;
+            }
+            if (pendingListenedReleaseId) {
+                commitPendingListened(pendingListenedReleaseId);
+                return true;
+            }
+            if (pendingTimelineRefresh || (currentFilter === 'unlistened' && activeRelease && activeRelease.is_listened)) {
+                fetchReleases();
+                return true;
+            }
+            return false;
+        }
+
         // 播放特定曲目
         function playTrackDirect(relId, trackIdx) {
             const rel = findReleaseById(relId);
             if (rel) {
                 selectedReleaseId = rel.id;
-                syncSelectedIndexFromId();
                 playRelease(rel, trackIdx);
                 updateCardHighlights();
             }
@@ -2250,20 +2250,18 @@
             }
             if (trackIdx === -1) {
                 triggerHUD('⚠️', '此發行未開放試聽，可點封面前往原站');
-                return;
+                return false;
             }
             // 跨發行切換時，若前一張發行已達聆聽門檻或狀態已變更，執行延遲提交與清單同步
+            let triggeredRefetch = false;
             if (activeRelease && activeRelease.id !== rel.id) {
-                if (pendingListenedReleaseId === activeRelease.id) {
-                    commitPendingListened(activeRelease.id);
-                } else if (pendingTimelineRefresh || (currentFilter === 'unlistened' && activeRelease.is_listened)) {
-                    fetchReleases();
-                }
+                triggeredRefetch = flushDeferredPlayerState();
             }
             activeRelease = rel;
             activeTrackIndex = trackIdx;
             updateCardHighlights();
             playTrack(rel, trackIdx);
+            return triggeredRefetch;
         }
 
         function playTrack(rel, trackIdx = 0) {
@@ -2422,8 +2420,7 @@
         }
 
         function closePlayer() {
-            if (pendingListenedReleaseId) commitPendingListened(pendingListenedReleaseId);
-            else if (pendingTimelineRefresh || (currentFilter === 'unlistened' && activeRelease && activeRelease.is_listened)) fetchReleases();
+            flushDeferredPlayerState();
             document.getElementById('player-dock').classList.remove('translate-y-0');
             document.getElementById('player-dock').classList.add('translate-y-full');
             document.getElementById('multi-track-drawer').classList.add('hidden');
@@ -2475,15 +2472,30 @@
         }
 
         async function toggleListen(id) {
+            const relObj = findReleaseById(id);
+            // 若處於尚未歸檔之待提交已聽狀態 (資料庫仍為 0，畫面顯示打勾)，點擊即取消待提交並恢復未聽與清空試聽紀錄
             if (pendingListenedReleaseId === id) {
                 pendingListenedReleaseId = null;
+                clearReleaseAuditionHistory(id);
+                if (activeRelease && activeRelease.id === id) {
+                    activeRelease.is_listened = 0;
+                    if (relObj) relObj.is_listened = 0;
+                    resetTrackAuditionTimer();
+                    if (!audio.paused) {
+                        markTrackPlayed(id, activeTrackIndex);
+                        startTrackAuditionSegment();
+                    }
+                    syncReleaseCurationUI(id, false, activeRelease.is_starred);
+                }
+                triggerHUD('✓', 'TOGGLED LISTENED');
+                return;
             }
+
             const res = await fetch(`/api/releases/${id}/listened`, { method: 'PATCH' });
             const data = res.ok ? await res.json() : null;
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
             triggerHUD('✓', 'TOGGLED LISTENED');
             
-            const relObj = findReleaseById(id);
             const nextListened = data ? data.is_listened : (relObj ? 1 - (relObj.is_listened || 0) : 1);
             if (!nextListened) {
                 clearReleaseAuditionHistory(id);
@@ -2492,9 +2504,11 @@
                 activeRelease.is_listened = nextListened;
                 if (relObj) relObj.is_listened = nextListened;
                 if (!nextListened) {
-                    markTrackPlayed(id, activeTrackIndex);
                     resetTrackAuditionTimer();
-                    if (!audio.paused) startTrackAuditionSegment();
+                    if (!audio.paused) {
+                        markTrackPlayed(id, activeTrackIndex);
+                        startTrackAuditionSegment();
+                    }
                 }
                 syncReleaseCurationUI(id, nextListened, activeRelease.is_starred);
                 pendingTimelineRefresh = true;
@@ -2627,42 +2641,45 @@
                     e.preventDefault();
                     jumpToFraction(2/3);
                 } else if (e.key === 'j' || e.key === 'J') {
-                    syncSelectedIndexFromId();
-                    if (selectedIndex < flatCards.length - 1) { 
-                        selectedIndex++; 
-                        selectedReleaseId = flatCards[selectedIndex].data.id;
-                        updateCardSelection(); 
-                        triggerHUD('↓', `RELEASE: ${selectedIndex + 1}/${flatCards.length}`);
+                    const curIdx = getSelectedCardIndex();
+                    if (curIdx < flatCards.length - 1) {
+                        const nextIdx = curIdx + 1;
+                        selectedReleaseId = flatCards[nextIdx].data.id;
+                        updateCardHighlights({ scrollToSelected: true });
+                        triggerHUD('↓', `RELEASE: ${nextIdx + 1}/${flatCards.length}`);
                     }
                 } else if (e.key === 'k' || e.key === 'K') {
-                    syncSelectedIndexFromId();
-                    if (selectedIndex > 0) { 
-                        selectedIndex--; 
-                        selectedReleaseId = flatCards[selectedIndex].data.id;
-                        updateCardSelection(); 
-                        triggerHUD('↑', `RELEASE: ${selectedIndex + 1}/${flatCards.length}`);
+                    const curIdx = getSelectedCardIndex();
+                    if (curIdx > 0) {
+                        const prevIdx = curIdx - 1;
+                        selectedReleaseId = flatCards[prevIdx].data.id;
+                        updateCardHighlights({ scrollToSelected: true });
+                        triggerHUD('↑', `RELEASE: ${prevIdx + 1}/${flatCards.length}`);
                     }
                 } else if (e.key === 'Enter') {
-                    syncSelectedIndexFromId();
-                    if (selectedIndex >= 0 && selectedIndex < flatCards.length) {
-                        const chosen = flatCards[selectedIndex].data;
+                    const curIdx = getSelectedCardIndex();
+                    if (curIdx >= 0 && curIdx < flatCards.length) {
+                        const chosen = flatCards[curIdx].data;
                         selectedReleaseId = chosen.id;
                         playRelease(chosen);
                         updateCardHighlights();
                         triggerHUD('▶', 'PLAY SELECTED');
                     }
                 } else if (e.key === 'l' || e.key === 'L') {
+                    const curIdx = getSelectedCardIndex();
                     if (activeRelease) toggleListen(activeRelease.id);
-                    else if (selectedIndex >= 0) toggleListen(flatCards[selectedIndex].data.id);
+                    else if (curIdx >= 0) toggleListen(flatCards[curIdx].data.id);
                 } else if (e.key === 's' || e.key === 'S') {
+                    const curIdx = getSelectedCardIndex();
                     if (activeRelease) toggleStar(activeRelease.id);
-                    else if (selectedIndex >= 0) toggleStar(flatCards[selectedIndex].data.id);
+                    else if (curIdx >= 0) toggleStar(flatCards[curIdx].data.id);
                 } else if (e.key === 'o' || e.key === 'O') {
+                    const curIdx = getSelectedCardIndex();
                     if (activeRelease) {
                         window.open(activeRelease.url, '_blank');
                         triggerHUD('↗', 'OPEN BANDCAMP');
-                    } else if (selectedIndex >= 0) {
-                        window.open(flatCards[selectedIndex].data.url, '_blank');
+                    } else if (curIdx >= 0) {
+                        window.open(flatCards[curIdx].data.url, '_blank');
                         triggerHUD('↗', 'OPEN BANDCAMP');
                     }
                 } else if (e.key === 'm' || e.key === 'M') {
@@ -2707,12 +2724,9 @@
             });
         }
 
-        function syncSelectedIndexFromId() {
-            if (selectedReleaseId === null) {
-                selectedIndex = -1;
-                return;
-            }
-            selectedIndex = flatCards.findIndex(c => c.data.id === selectedReleaseId);
+        function getSelectedCardIndex() {
+            if (selectedReleaseId === null) return -1;
+            return flatCards.findIndex(c => c.data.id === selectedReleaseId);
         }
 
         function updateCardHighlights({ scrollToSelected = false, scrollToActive = false } = {}) {
@@ -2733,10 +2747,6 @@
                     c.element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }
             });
-        }
-
-        function updateCardSelection() {
-            updateCardHighlights({ scrollToSelected: true });
         }
 
         // 頂部 Toast 橫條通知控制

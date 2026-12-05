@@ -8,7 +8,7 @@ Separate **Active Release** (the **Release** currently loaded in the player for 
 **Status:** resolved
 
 - [x] **Active Release** and **Selected Release** maintain their identity by **Release** ID across timeline refetches and re-renders in both unlistened and all-releases views, preventing highlight drift onto the next card when a prior **Release** is archived or reordered
-- [x] Sequential auto-advance and next/previous transport visit every playable **Release** in order without skipping the **Release** that shifted into the archived item's slot
+- [x] Sequential auto-advance and next/previous transport visit every playable **Release** in order without skipping the **Release** that shifted into the archived **Release**'s slot
 - [x] **Active Release** displays the electric-cyan glowing card highlight and stays at 100% full brightness while loaded, while **Selected Release** displays a subtle light border when targeting a different card
 - [x] Automatic cross-release advance moves **Selected Release** and smoothly scrolls into view when the cursor had not wandered elsewhere, and preserves cursor/scroll position without hijacking focus when browsing another card
 - [x] Clicking **Starred** or **Listened** on the **Active Release** updates star and checkmark indicators immediately on both card and docked player while keeping the card mounted in place at 100% brightness until leaving the **Release** or closing the player
