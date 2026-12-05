@@ -23,7 +23,7 @@ _Avoid_: Checkpoint, Sync Offset, Last Synced Date
 ## User States & Actions
 
 **Listened**:
-A binary status indicating whether the user has audited/reviewed the release.
+A binary status indicating whether the user has audited/reviewed a **Release**; promoted manually, implicitly via **Starred**, or automatically once every playable **Track** in the **Release** has entered **Audition History** and met the audition threshold.
 _Avoid_: Played, Read, Seen, Completed
 
 **Starred**:
@@ -53,6 +53,15 @@ The real-time playback tempo after applying the master pitch rate multiplier (0.
 _Avoid_: Current BPM, Altered Speed, Staged Tempo
 
 **Audition History**:
-The local client-side audit record tracking individual tracks that have been sampled/played, visually dimming their appearance across the curation session.
+The audit record tracking individual **Tracks** within a **Release** that have been sampled, visually dimming their appearance until the parent **Release** is reset to unlistened.
 _Avoid_: Play History, Listening Log, Track Cache
+
+**Active Release**:
+The **Release** currently loaded in the player for audio audition, anchoring playback transport and continuous cross-release progression.
+_Avoid_: Playing Album, Current Card, Focused Release
+
+**Selected Release**:
+The **Release** currently highlighted by the timeline browsing cursor, navigable independently of the **Active Release**.
+_Avoid_: Active Card, Focused Album, Playing Item
+
 

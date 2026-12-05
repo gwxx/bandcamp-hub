@@ -1,0 +1,687 @@
+// Lightweight deterministic browser/DOM/audio host for testing index.html behavior in Node vm
+const vm = require('vm');
+const readline = require('readline');
+
+const VOID_TAGS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr']);
+
+function decodeEntities(str) {
+    return String(str || '')
+        .replace(/&amp;/g, '&')
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'");
+}
+
+class ClassList {
+    constructor(el) { this.el = el; }
+    _set() {
+        return new Set(String(this.el._className || '').split(/\s+/).filter(Boolean));
+    }
+    _sync(s) {
+        this.el._className = Array.from(s).join(' ');
+    }
+    add(...tokens) {
+        const s = this._set();
+        tokens.forEach(t => { if (t) s.add(t); });
+        this._sync(s);
+    }
+    remove(...tokens) {
+        const s = this._set();
+        tokens.forEach(t => s.delete(t));
+        this._sync(s);
+    }
+    contains(token) {
+        return this._set().has(token);
+    }
+    toggle(token, force) {
+        const s = this._set();
+        const shouldHave = force !== undefined ? Boolean(force) : !s.has(token);
+        if (shouldHave) s.add(token); else s.delete(token);
+        this._sync(s);
+        return shouldHave;
+    }
+}
+
+class ElementNode {
+    constructor(tagName, ownerDocument) {
+        this.tagName = String(tagName || 'div').toUpperCase();
+        this.ownerDocument = ownerDocument;
+        this.id = '';
+        this._className = '';
+        this.classList = new ClassList(this);
+        this.dataset = {};
+        this.style = {};
+        this.attributes = {};
+        this.children = [];
+        this.parentNode = null;
+        this._text = '';
+        this.value = '';
+        this.src = '';
+        this.href = '';
+        this.title = '';
+        this.disabled = false;
+        this.onclick = null;
+        this._listeners = {};
+    }
+
+    get className() { return this._className; }
+    set className(val) { this._className = String(val || ''); }
+
+    get innerText() {
+        if (this.children.length === 0) return this._text;
+        return this.children.map(c => c.innerText).join('');
+    }
+    set innerText(val) {
+        this.children = [];
+        this._text = String(val ?? '');
+    }
+
+    get textContent() { return this.innerText; }
+    set textContent(val) { this.innerText = val; }
+
+    get innerHTML() { return this._rawInnerHTML || this.innerText; }
+    set innerHTML(html) {
+        this._rawInnerHTML = String(html ?? '');
+        this._text = '';
+        this.children = [];
+        parseHTMLInto(this._rawInnerHTML, this, this.ownerDocument);
+    }
+
+    setAttribute(name, val) {
+        const v = decodeEntities(val);
+        this.attributes[name] = v;
+        if (name === 'id') this.id = v;
+        else if (name === 'class') this._className = v;
+        else if (name === 'title') this.title = v;
+        else if (name === 'value') this.value = v;
+        else if (name === 'src') this.src = v;
+        else if (name === 'href') this.href = v;
+        else if (name.startsWith('data-')) {
+            const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+            this.dataset[camel] = v;
+        } else if (name === 'onclick') {
+            this._inlineOnclick = v;
+        } else if (name === 'oninput') {
+            this._inlineOninput = v;
+        } else if (name === 'onchange') {
+            this._inlineOnchange = v;
+        }
+    }
+
+    appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+    }
+
+    addEventListener(type, fn) {
+        if (!this._listeners[type]) this._listeners[type] = [];
+        this._listeners[type].push(fn);
+    }
+
+    dispatchEvent(type, extra = {}) {
+        let stopped = false;
+        let defaultPrevented = false;
+        const evt = Object.assign({
+            type,
+            target: this,
+            currentTarget: this,
+            stopPropagation() { stopped = true; },
+            preventDefault() { defaultPrevented = true; }
+        }, extra);
+
+        if (type === 'click') {
+            if (typeof this.onclick === 'function') {
+                this.ownerDocument._runWithEvent(evt, () => this.onclick(evt));
+            } else if (this._inlineOnclick) {
+                this.ownerDocument._evalInline(this._inlineOnclick, this, evt);
+            }
+        } else if (type === 'input' && this._inlineOninput) {
+            this.ownerDocument._evalInline(this._inlineOninput, this, evt);
+        } else if (type === 'change' && this._inlineOnchange) {
+            this.ownerDocument._evalInline(this._inlineOnchange, this, evt);
+        }
+
+        const list = this._listeners[type] || [];
+        for (const fn of list) {
+            this.ownerDocument._runWithEvent(evt, () => fn.call(this, evt));
+        }
+
+        if (type === 'click' && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
+            this.parentNode.dispatchEvent('click', extra);
+        }
+        return !defaultPrevented;
+    }
+
+    click() {
+        this.dispatchEvent('click');
+    }
+
+    focus() {
+        this.ownerDocument.activeElement = this;
+    }
+
+    blur() {
+        if (this.ownerDocument.activeElement === this) {
+            this.ownerDocument.activeElement = this.ownerDocument.body;
+        }
+    }
+
+    getBoundingClientRect() {
+        return { left: 0, top: 0, width: 300, height: 16 };
+    }
+
+    scrollIntoView(opts) {
+        this.ownerDocument._lastScrolledElement = this;
+        this.ownerDocument._scrollLog.push({
+            id: this.dataset.id ? Number(this.dataset.id) : this.id,
+            opts: opts || {}
+        });
+    }
+
+    querySelectorAll(selector) {
+        const results = [];
+        const walk = (node) => {
+            for (const child of node.children) {
+                if (matchesSelector(child, selector)) results.push(child);
+                walk(child);
+            }
+        };
+        walk(this);
+        return results;
+    }
+
+    querySelector(selector) {
+        return this.querySelectorAll(selector)[0] || null;
+    }
+}
+
+function matchesSelector(el, selector) {
+    selector = selector.trim();
+    // Support patterns used in index.html: #id, .cls, .cls[data-id="X"], tag[attr*="Y"]
+    let rest = selector;
+    let tagPart = null;
+    const tagMatch = rest.match(/^([a-zA-Z0-9_-]+)/);
+    if (tagMatch && !rest.startsWith('.') && !rest.startsWith('#') && !rest.startsWith('[')) {
+        tagPart = tagMatch[1].toUpperCase();
+        rest = rest.slice(tagMatch[0].length);
+    }
+    if (tagPart && el.tagName !== tagPart) return false;
+
+    const idMatch = rest.match(/#([a-zA-Z0-9_-]+)/);
+    if (idMatch && el.id !== idMatch[1]) return false;
+
+    const classMatches = [...rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)];
+    for (const m of classMatches) {
+        if (!el.classList.contains(m[1])) return false;
+    }
+
+    const attrMatches = [...rest.matchAll(/\[([a-zA-Z0-9_-]+)(\*=|=)"([^"]*)"\]/g)];
+    for (const m of attrMatches) {
+        const [, attrName, op, expected] = m;
+        let actual = el.attributes[attrName];
+        if (attrName === 'title') actual = el.title;
+        else if (attrName === 'id') actual = el.id;
+        else if (attrName.startsWith('data-')) {
+            const camel = attrName.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+            actual = el.dataset[camel];
+        }
+        actual = String(actual ?? '');
+        if (op === '=' && actual !== expected) return false;
+        if (op === '*=' && !actual.includes(expected)) return false;
+    }
+    return true;
+}
+
+function parseHTMLInto(html, rootEl, doc) {
+    // Strip HTML comments and script/style blocks when parsing markup
+    const cleaned = html.replace(/<!--[\s\S]*?-->/g, '');
+    const tokenRe = /<\/?([a-zA-Z0-9:-]+)((?:\s+[a-zA-Z0-9_:-]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+    const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    const stack = [rootEl];
+    let match;
+
+    while ((match = tokenRe.exec(cleaned)) !== null) {
+        const [full, rawTag, rawAttrs, selfClose, textNode] = match;
+        const current = stack[stack.length - 1];
+        if (textNode !== undefined) {
+            const trimmed = decodeEntities(textNode);
+            if (trimmed.trim()) {
+                if (current.children.length === 0) {
+                    current._text += trimmed;
+                } else {
+                    const span = new ElementNode('#text', doc);
+                    span._text = trimmed;
+                    current.appendChild(span);
+                }
+            }
+            continue;
+        }
+
+        const isClosing = full.startsWith('</');
+        const tagLower = rawTag.toLowerCase();
+
+        if (isClosing) {
+            for (let i = stack.length - 1; i > 0; i--) {
+                if (stack[i].tagName.toLowerCase() === tagLower) {
+                    stack.length = i;
+                    break;
+                }
+            }
+            continue;
+        }
+
+        const el = tagLower === 'audio' ? doc._createAudioElement() : new ElementNode(rawTag, doc);
+        if (rawAttrs) {
+            let am;
+            while ((am = attrRe.exec(rawAttrs)) !== null) {
+                const name = am[1];
+                const val = am[2] ?? am[3] ?? am[4] ?? '';
+                el.setAttribute(name, val);
+            }
+        }
+        current.appendChild(el);
+
+        const isSvgChild = ['svg', 'path', 'circle', 'rect'].includes(tagLower) && selfClose;
+        if (!selfClose && !VOID_TAGS.has(tagLower) && !isSvgChild) {
+            stack.push(el);
+        }
+    }
+}
+
+// Synchronous/Promise IPC bridge to Python TestClient
+const pendingRpcs = new Map();
+let nextRpcId = 1;
+
+function sendOutput(obj) {
+    process.stdout.write(JSON.stringify(obj) + '\n');
+}
+
+function callPythonFetch(url, options = {}) {
+    const rpcId = nextRpcId++;
+    return new Promise((resolve) => {
+        pendingRpcs.set(rpcId, resolve);
+        sendOutput({
+            type: 'http_request',
+            rpcId,
+            url: String(url),
+            method: (options.method || 'GET').toUpperCase(),
+            body: options.body || null,
+            headers: options.headers || {}
+        });
+    });
+}
+
+let session = null;
+
+function createSession(htmlSource, initialPlayedTracks = null) {
+    let nowMs = 1000000;
+    let nextTimerId = 1;
+    const timers = new Map();
+
+    const storageMap = new Map();
+    if (Array.isArray(initialPlayedTracks)) {
+        storageMap.set('bc_hub_played_tracks', JSON.stringify(initialPlayedTracks));
+    }
+    const localStorage = {
+        getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+        setItem: (k, v) => storageMap.set(k, String(v)),
+        removeItem: (k) => storageMap.delete(k),
+        clear: () => storageMap.clear()
+    };
+
+    let audioEl = null;
+    const doc = {
+        hidden: false,
+        body: null,
+        activeElement: null,
+        _scrollLog: [],
+        _lastScrolledElement: null,
+        _vmContext: null,
+        _createAudioElement() {
+            const el = new ElementNode('audio', doc);
+            el.paused = true;
+            el.ended = false;
+            el.currentTime = 0;
+            el.duration = 180;
+            el.volume = 0.8;
+            el.playbackRate = 1.0;
+            el.preservesPitch = true;
+            el.play = () => {
+                if (!el.src) return Promise.reject(new Error('No audio src'));
+                el.paused = false;
+                el.ended = false;
+                el.dispatchEvent('play');
+                return Promise.resolve();
+            };
+            el.pause = () => {
+                if (!el.paused) {
+                    el.paused = true;
+                    el.dispatchEvent('pause');
+                }
+            };
+            audioEl = el;
+            return el;
+        },
+        _runWithEvent(evt, cb) {
+            const prev = doc._vmContext.event;
+            doc._vmContext.event = evt;
+            try { cb(); } finally { doc._vmContext.event = prev; }
+        },
+        _evalInline(code, thisArg, evt) {
+            doc._runWithEvent(evt, () => {
+                const fn = vm.runInContext(`(function(event){ ${code} })`, doc._vmContext);
+                fn.call(thisArg, evt);
+            });
+        },
+        createElement(tag) {
+            return new ElementNode(tag, doc);
+        },
+        getElementById(id) {
+            const walk = (node) => {
+                for (const c of node.children) {
+                    if (c.id === id) return c;
+                    const found = walk(c);
+                    if (found) return found;
+                }
+                return null;
+            };
+            return walk(doc.body);
+        },
+        querySelectorAll(sel) {
+            return doc.body.querySelectorAll(sel);
+        },
+        querySelector(sel) {
+            return doc.body.querySelector(sel);
+        }
+    };
+
+    doc.body = new ElementNode('body', doc);
+    doc.activeElement = doc.body;
+
+    // Extract body HTML without scripts, and extract the main inline script
+    const bodyMatch = htmlSource.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+    const bodyFull = bodyMatch ? bodyMatch[1] : htmlSource;
+    const scripts = [];
+    const bodyWithoutScripts = bodyFull.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, (_, code) => {
+        scripts.push(code);
+        return '';
+    });
+    parseHTMLInto(bodyWithoutScripts, doc.body, doc);
+
+    const winListeners = {};
+    const windowObj = {
+        document: doc,
+        localStorage,
+        navigator: { onLine: true },
+        location: { port: '8000', href: 'http://127.0.0.1:8000/' },
+        performance: { now: () => nowMs },
+        Date: Object.assign(function(...args) { return new Date(...args); }, {
+            now: () => nowMs,
+            UTC: Date.UTC
+        }),
+        Math,
+        JSON,
+        Set,
+        Map,
+        Array,
+        Object,
+        String,
+        Number,
+        Boolean,
+        RegExp,
+        Error,
+        Promise,
+        Float32Array,
+        parseInt,
+        parseFloat,
+        isNaN,
+        encodeURIComponent,
+        console: { log() {}, error() {}, warn() {} },
+        alert: (msg) => { windowObj._alerts.push(msg); },
+        confirm: () => true,
+        open: (url) => { windowObj._openedUrls.push(url); },
+        _alerts: [],
+        _openedUrls: [],
+        BroadcastChannel: class {
+            constructor() { this.onmessage = null; }
+            postMessage() {}
+            close() {}
+        },
+        EventSource: class {
+            constructor() {}
+            close() {}
+        },
+        setTimeout(fn, delay = 0) {
+            const id = nextTimerId++;
+            timers.set(id, { id, due: nowMs + Math.max(0, Number(delay) || 0), fn });
+            return id;
+        },
+        clearTimeout(id) {
+            timers.delete(id);
+        },
+        setInterval(fn, delay = 1000) {
+            const id = nextTimerId++;
+            const intervalMs = Math.max(10, Number(delay) || 1000);
+            const wrapper = () => {
+                if (!timers.has(id)) return;
+                fn();
+                if (timers.has(id)) {
+                    timers.set(id, { id, due: nowMs + intervalMs, fn: wrapper, isInterval: true });
+                }
+            };
+            timers.set(id, { id, due: nowMs + intervalMs, fn: wrapper, isInterval: true });
+            return id;
+        },
+        clearInterval(id) {
+            timers.delete(id);
+        },
+        fetch: (url, opts) => callPythonFetch(url, opts),
+        addEventListener(type, fn) {
+            if (!winListeners[type]) winListeners[type] = [];
+            winListeners[type].push(fn);
+        },
+        dispatchEvent(type, extra = {}) {
+            let defaultPrevented = false;
+            const evt = Object.assign({
+                type,
+                preventDefault() { defaultPrevented = true; },
+                stopPropagation() {}
+            }, extra);
+            for (const fn of (winListeners[type] || [])) {
+                fn(evt);
+            }
+            return !defaultPrevented;
+        }
+    };
+    windowObj.window = windowObj;
+
+    const context = vm.createContext(windowObj);
+    doc._vmContext = context;
+
+    for (const code of scripts) {
+        vm.runInContext(code, context);
+    }
+
+    async function flushMicrotasks(rounds = 8) {
+        let idleTicks = 0;
+        while (idleTicks < rounds) {
+            await new Promise(r => setImmediate(r));
+            if (pendingRpcs.size === 0) {
+                idleTicks++;
+            } else {
+                idleTicks = 0;
+            }
+        }
+    }
+
+    async function advanceTime(deltaMs, opts = {}) {
+        const trackDuration = opts.trackDuration;
+        if (trackDuration !== undefined && audioEl) {
+            audioEl.duration = trackDuration;
+        }
+        const stepMs = 250;
+        let remaining = deltaMs;
+        while (remaining > 0) {
+            const dt = Math.min(stepMs, remaining);
+            remaining -= dt;
+            nowMs += dt;
+            if (audioEl && !audioEl.paused && !audioEl.ended) {
+                audioEl.currentTime += (dt / 1000) * (audioEl.playbackRate || 1.0);
+                audioEl.dispatchEvent('timeupdate');
+            }
+            // Run any due timers in chronological order
+            while (true) {
+                let earliest = null;
+                for (const t of timers.values()) {
+                    if (t.due <= nowMs && (!earliest || t.due < earliest.due || (t.due === earliest.due && t.id < earliest.id))) {
+                        earliest = t;
+                    }
+                }
+                if (!earliest) break;
+                if (!earliest.isInterval) {
+                    timers.delete(earliest.id);
+                }
+                earliest.fn();
+                await flushMicrotasks(4);
+            }
+        }
+        await flushMicrotasks(8);
+    }
+
+    function inspectState() {
+        const cards = doc.querySelectorAll('.release-card').map(card => {
+            const listenBtn = card.querySelector('button[title*="聽"]');
+            const starBtn = card.querySelector('button[title*="收藏"]');
+            const trackRows = card.querySelectorAll('.track-item').map(row => ({
+                text: row.innerText.trim(),
+                isDimmed: row.classList.contains('opacity-60'),
+                isCurrent: row.classList.contains('font-bold') && row.classList.contains('text-bc-400'),
+                isLocked: row.classList.contains('cursor-not-allowed'),
+                classes: row.className
+            }));
+            return {
+                id: Number(card.dataset.id),
+                isActiveHighlight: card.classList.contains('active-release-card'),
+                isSelectedHighlight: card.classList.contains('selected-card'),
+                isDimmed: card.classList.contains('opacity-55'),
+                isChecked: Boolean(listenBtn && listenBtn.querySelector('path')),
+                isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
+                classes: card.className,
+                tracks: trackRows
+            };
+        });
+
+        const dockListenBtn = doc.getElementById('dock-btn-listen');
+        const dockStarBtn = doc.getElementById('dock-btn-star');
+        const dockTitle = doc.getElementById('dock-title-link');
+        const dock = doc.getElementById('player-dock');
+
+        return {
+            audioSrc: audioEl ? audioEl.src : '',
+            audioPaused: audioEl ? audioEl.paused : true,
+            audioCurrentTime: audioEl ? audioEl.currentTime : 0,
+            dockOpen: Boolean(dock && dock.classList.contains('translate-y-0')),
+            dockTitle: dockTitle ? dockTitle.innerText : '',
+            dockChecked: Boolean(dockListenBtn && dockListenBtn.querySelector('path')),
+            dockStarred: Boolean(dockStarBtn && dockStarBtn.innerText.includes('⭐')),
+            cards,
+            scrollLog: doc._scrollLog.slice(),
+            localStoragePlayed: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]')
+        };
+    }
+
+    return { doc, windowObj, audioEl: () => audioEl, flushMicrotasks, advanceTime, inspectState };
+}
+
+const rl = readline.createInterface({ input: process.stdin, terminal: false });
+
+rl.on('line', async (line) => {
+    if (!line.trim()) return;
+    const msg = JSON.parse(line);
+
+    if (msg.type === 'http_response') {
+        const resolver = pendingRpcs.get(msg.rpcId);
+        if (resolver) {
+            pendingRpcs.delete(msg.rpcId);
+            resolver({
+                ok: msg.status >= 200 && msg.status < 300,
+                status: msg.status,
+                json: async () => JSON.parse(msg.body),
+                text: async () => msg.body
+            });
+        }
+        return;
+    }
+
+    try {
+        if (msg.type === 'init') {
+            session = createSession(msg.html, msg.initialPlayedTracks);
+            session.windowObj.dispatchEvent('DOMContentLoaded');
+            await session.flushMicrotasks(12);
+            sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: session.inspectState() });
+        } else if (msg.type === 'action') {
+            const { doc, windowObj, audioEl, flushMicrotasks, advanceTime, inspectState } = session;
+            const act = msg.action;
+            const a = audioEl();
+
+            if (act === 'clear_scroll_log') {
+                doc._scrollLog.length = 0;
+            } else if (act === 'click_card') {
+                const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
+                if (!card) throw new Error(`Card ${msg.releaseId} not found`);
+                card.click();
+            } else if (act === 'click_track') {
+                const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
+                const rows = card.querySelectorAll('.track-item');
+                rows[msg.trackIndex].click();
+            } else if (act === 'click_card_star') {
+                const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
+                card.querySelector('button[title*="收藏"]').click();
+            } else if (act === 'click_card_listen') {
+                const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
+                card.querySelector('button[title*="聽"]').click();
+            } else if (act === 'click_dock_star') {
+                doc.getElementById('dock-btn-star').click();
+            } else if (act === 'click_dock_listen') {
+                doc.getElementById('dock-btn-listen').click();
+            } else if (act === 'click_next') {
+                doc.body.querySelector('button[title*="下一首"]').click();
+            } else if (act === 'click_prev') {
+                doc.body.querySelector('button[title*="上一首"]').click();
+            } else if (act === 'click_play_pause') {
+                doc.getElementById('btn-main-play').click();
+            } else if (act === 'click_filter') {
+                doc.getElementById(`btn-flt-${msg.filter}`).click();
+            } else if (act === 'click_cue') {
+                doc.body.querySelector(`button[title*="${msg.cueLabel}"]`).click();
+            } else if (act === 'seek_to_pct') {
+                if (a) {
+                    a.duration = msg.duration ?? a.duration;
+                    const container = doc.getElementById('progress-bar-container');
+                    container.dispatchEvent('click', { clientX: 300 * msg.pct });
+                }
+            } else if (act === 'set_duration') {
+                if (a) a.duration = msg.duration;
+            } else if (act === 'advance_time') {
+                await advanceTime(msg.ms, { trackDuration: msg.duration });
+            } else if (act === 'audio_ended') {
+                if (a) {
+                    a.ended = true;
+                    a.paused = true;
+                    a.dispatchEvent('ended');
+                }
+            } else if (act === 'press_key') {
+                windowObj.dispatchEvent('keydown', { key: msg.key, code: msg.code || msg.key });
+            } else if (act === 'beforeunload') {
+                windowObj.dispatchEvent('beforeunload');
+            }
+
+            await flushMicrotasks(12);
+            sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: inspectState() });
+        }
+    } catch (err) {
+        sendOutput({ type: 'cmd_error', cmdId: msg.cmdId, error: String(err && err.stack || err) });
+    }
+});
