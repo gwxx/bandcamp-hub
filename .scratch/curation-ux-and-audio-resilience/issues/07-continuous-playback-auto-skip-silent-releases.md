@@ -5,7 +5,7 @@ When continuous playback or the "Next" action advances across releases, releases
 
 **Blocked by:** 03: Track Stream Isolation, 0:00 Duration Fix, and Non-Blocking Unstreamable Alert, 05: Album Jacket Store Navigation & Persistent Audition History Dimming
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Advancing to the next release checks if the target release has at least one streamable track
 - [x] If target release is entirely unstreamable, the player automatically iterates forward to the next playable release

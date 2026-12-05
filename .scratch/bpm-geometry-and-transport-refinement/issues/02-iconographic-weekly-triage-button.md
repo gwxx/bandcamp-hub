@@ -5,7 +5,7 @@ Upgrade the weekly section header's "mark all as listened" action from plain tex
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Weekly section header replaces plain text button with a rounded border icon button (`p-1.5 rounded-lg border`)
 - [x] Displays `ICON_UNCHECKED` when `unlistenedInWeek > 0`

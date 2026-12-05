@@ -2,6 +2,12 @@
 
 This file defines the project instructions and agent skill configuration for Bandcamp Hub.
 
+## Verification & Standards
+
+- **Tests**: `.\.venv\Scripts\python.exe -m unittest discover -s tests` (runs Python API + Node.js player harness tests)
+- **Repo hygiene**: `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py` (enforced by `.git/hooks/pre-commit` and `.github/workflows/ci.yml`)
+- **Review standards**: `CODING_STANDARDS.md` (read during code review)
+
 ## Agent skills
 
 ### Issue tracker

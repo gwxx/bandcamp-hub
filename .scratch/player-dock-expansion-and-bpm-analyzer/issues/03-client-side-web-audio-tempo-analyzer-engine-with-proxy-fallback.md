@@ -5,7 +5,7 @@ Implement an automated, client-side tempo detection engine using the browser's W
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Backend provides `GET /api/releases/{release_id}/stream-proxy` with range request and streaming response support
 - [x] Backend test covers the stream proxy endpoint under `tests/test_bpm_analyzer_and_proxy.py`

@@ -169,11 +169,16 @@ flowchart TD
 ---
 
 ### 【步驟 4】建立並下載桌面憑證
-1. 點擊左側選單的「**API 和服務**」>「**憑證 (Credentials)**」。
-2. 點擊頂部的「**+ 建立憑證 (+ CREATE CREDENTIALS)**」> 選擇「**OAuth 用戶端 ID**」。
-3. 應用程式類型（Application type）下拉選單中，**務必選擇「桌面應用程式 (Desktop App)」**。
-4. 名稱可自訂（例如 `Bandcamp Desktop Client`），點擊「**建立**」。
-5. 彈出「OAuth 用戶端已建立」視窗，點擊「**下載 JSON**」（或點擊憑證清單右側的 ⬇️ 下載圖示）。
+1. 進入用戶端憑證建立頁面：
+   - **新版介面（Google Auth 平台）**：點擊左側選單的「**用戶端 (Clients)**」> 點擊「**+ 建立用戶端 (+ Create client)**」。
+   - **傳統介面**：點擊左側選單的「**API 和服務**」>「**憑證 (Credentials)**」> 點擊頂部的「**+ 建立憑證 (+ CREATE CREDENTIALS)**」> 選擇「**OAuth 用戶端 ID**」。
+2. 應用程式類型（Application type）下拉選單中，**務必選擇「桌面應用程式 (Desktop app)」**，**切勿選成「網頁應用程式 (Web application)」**。
+3. 名稱可自訂（例如 `Bandcamp Desktop Client`），點擊「**建立**」。
+4. 彈出「OAuth 用戶端已建立」視窗，點擊「**下載 JSON**」（或點擊憑證清單右側的 ⬇️ 下載圖示）。
+
+> [!WARNING]
+> **⚠️ 切勿誤選「網頁應用程式 (Web application)」**：  
+> 雖然 Bandcamp Hub 是透過瀏覽器開啟操作，且下拉選單第一項通常即為「網頁應用程式」，但此處**必須選擇「桌面應用程式 (Desktop app)」**。若誤建為「網頁應用程式」，匯入 JSON 時系統仍會顯示上傳成功，但點擊「連結帳號」時會立刻遭 Google 阻擋並出現 **`錯誤 400：redirect_uri_mismatch`**（詳見 [FAQ Q2](#q2匯入憑證後點擊連結帳號出現錯誤-400redirect_uri_mismatch)）。
 
 > [!CAUTION]
 > **🪟 Windows 使用者副檔名防呆陷阱**：  
@@ -306,24 +311,43 @@ flowchart TD
 
 ---
 
-### Q2：授權時提示「403 存取遭拒：存取封鎖：此應用程式未通過驗證 / Access blocked: test user error」？
-- **原因**：在 Google Cloud Console 設定 OAuth 同意畫面時，**漏掉了將您自己的 Gmail 信箱加入「測試使用者 (Test Users)」清單**。
-- **解法**：
-  1. 回到 [Google Cloud Console](https://console.cloud.google.com/)。
-  2. 進入「API 和服務」>「OAuth 同意畫面」。
-  3. 滑至「**測試使用者 (Test Users)**」區塊，點擊「**+ ADD USERS**」。
-  4. 輸入您用來登入授權的 Gmail 地址並儲存。
-  5. 回到 Bandcamp Hub 重新點擊「連結帳號」即可成功。
+### Q2：匯入憑證後點擊「連結帳號」，出現「錯誤 400：redirect_uri_mismatch」？
+- **原因**：在 Google Cloud Console 建立 OAuth 用戶端時，**應用程式類型誤選成了「網頁應用程式 (Web application)」**而非「桌面應用程式 (Desktop app)」（常見誤區是看到 Bandcamp Hub 在瀏覽器執行，或順手選了下拉選單第一項）。Google 對「網頁應用程式」強制要求預先註冊完全一致的重新導向 URI，未註冊就會立即跳出 `Error 400: redirect_uri_mismatch`。
+- **解法（任選其一，強烈推薦方案 A）**：
+  - **方案 A（推薦，支援動態連接埠）**：
+    1. 回到 [Google Cloud Console](https://console.cloud.google.com/)（新版左側「**用戶端 (Clients)**」>「**+ 建立用戶端**」；舊版「**API 和服務**」>「**憑證**」>「**+ 建立憑證**」>「**OAuth 用戶端 ID**」）。
+    2. **應用程式類型務必選擇「桌面應用程式 (Desktop app)」**，建立並下載新的 JSON 檔案。
+    3. 回到 Bandcamp Hub「⚙️ 設定」重新點擊「**上傳 credentials.json**」覆蓋，再點「**連結帳號**」即可（桌面應用程式由 Google 原生允許本機 `127.0.0.1` 任意埠號，無需手動填寫 URI）。
+  - **方案 B（沿用現有網頁應用程式憑證）**：
+    1. 在 Google Cloud Console 點進目前的「網頁應用程式」OAuth 用戶端。
+    2. 於「**已授權的重新導向 URI (Authorized redirect URIs)**」點擊「**+ 新增 URI**」，貼上精確網址：`http://127.0.0.1:8000/api/auth/callback`（若瀏覽器網址列不是 `8000` 埠請改填對應埠號；**不可**寫成 `localhost`，結尾也**不可**多加 `/`）。
+    3. 點擊「**儲存**」，等待約 1～2 分鐘生效後，回 Bandcamp Hub 重新點擊「**連結帳號**」。
 
 ---
 
-### Q3：點擊「立即同步」後提示「Gmail 尚未授權或授權已過期」？
+### Q3：授權時提示「錯誤 403：access_denied（存取遭拒／此應用程式未通過驗證）」或其他 403 錯誤？
+- **情況 A（最常見 — `錯誤 403：access_denied`）**：在 Google Cloud Console 設定 OAuth 同意畫面時，**漏掉了將您自己的 Gmail 信箱加入「測試使用者 (Test users)」清單**（即使該信箱是 GCP 專案擁有者本人，處於「測試中 (Testing)」狀態仍必須手動加入白名單）。
+  - **解法**：
+    1. 回到 [Google Cloud Console](https://console.cloud.google.com/)，確認頂部選取的是同一個專案。
+    2. **新版介面（Google Auth 平台）**：點擊左側「**目標對象 (Audience)**」> 向下找到「**測試使用者 (Test users)**」> 點擊「**+ Add users（+ 新增使用者）**」。
+    3. **傳統介面**：點擊左側「**API 和服務**」>「**OAuth 同意畫面**」> 滑至「**測試使用者 (Test users)**」> 點擊「**+ ADD USERS**」。
+    4. 輸入您用來登入授權的完整 Gmail 地址並點擊「**儲存 (Save)**」。
+    5. 回到 Bandcamp Hub 重新點擊「**連結帳號**」即可成功。
+- **情況 B（`錯誤 403：org_internal`）**：在「目標對象 (Audience)」將使用者類型設成「**內部 (Internal)**」（僅限機構 Workspace 帳號），卻以個人 `@gmail.com` 登入。
+  - **解法**：前往「**目標對象 (Audience)**」將使用者類型改為「**外部 (External)**」，並依情況 A 補加測試使用者。
+- **情況 C（已完成授權，點擊「立即同步」才出現 `Gmail 查詢失敗: ... 403`）**：
+  - 若訊息含 `Gmail API has not been used ... or it is disabled`：代表該專案尚未啟用 **Gmail API**，請前往「**API 和服務**」>「**程式庫 (Library)**」搜尋 `Gmail API` 並點擊「**啟用 (Enable)**」，等待約 1 分鐘後重試。
+  - 若訊息含 `insufficientPermissions`：代表授權畫面漏勾選「查看您的電子郵件訊息」權限，請在 Bandcamp Hub「⚙️ 設定」點擊「**中斷連結**」，再重新點擊「**連結帳號**」並勾選權限核取方塊。
+
+---
+
+### Q4：點擊「立即同步」後提示「Gmail 尚未授權或授權已過期」？
 - **原因**：Google 針對「測試中 (Testing)」狀態的 OAuth 應用程式，其 Refresh Token 預設在 **7 天後**會強制過期。
 - **解法**：這屬於 Google 正常資安機制。前往右上角「**⚙️ 設定**」，點擊紅色的「**中斷連結**」，接著重新點擊「**連結帳號**」再次完成登入授權即可在 10 秒內恢復！
 
 ---
 
-### Q4：🪟 Windows 上傳憑證提示「無效的 OAuth 憑證 JSON」？
+### Q5：🪟 Windows 上傳憑證提示「無效的 OAuth 憑證 JSON」？
 - **原因**：Windows 檔案總管預設隱藏已知檔案類型副檔名，手動將檔案重新命名為 `credentials.json` 可能會變成 `credentials.json.json`。
 - **解法**：
   1. 在 Windows 檔案總管頂部點選「**檢視**」> 展開「**顯示**」> 勾選「**副檔名**」。
@@ -332,7 +356,7 @@ flowchart TD
 
 ---
 
-### Q5：🍎 macOS 執行 `start_hub.command` 出現「未識別開發者」或「權限不足」？
+### Q6：🍎 macOS 執行 `start_hub.command` 出現「未識別開發者」或「權限不足」？
 - **解法 1（權限不足）**：開啟終端機進入專案目錄，執行：
   ```bash
   chmod +x start_hub.command
@@ -342,7 +366,7 @@ flowchart TD
 
 ---
 
-### Q6：點擊「立即同步」後顯示「信箱已是最新狀態，無新發行」？
+### Q7：點擊「立即同步」後顯示「信箱已是最新狀態，無新發行」？
 - **原因**：
   1. 您的 Gmail 近期並無收到來自 Bandcamp 的新發行通知信。
   2. 信件被歸類至垃圾郵件或促銷內容。
@@ -354,18 +378,18 @@ flowchart TD
 
 ---
 
-### Q7：為什麼有些作品顯示「無試聽」且標註「點原站 ↗」？
+### Q8：為什麼有些作品顯示「無試聽」且標註「點原站 ↗」？
 - **原因**：此類發行屬於 **Degraded Release（降級發行）**。可能因為藝人將作品設定為預購尚未公開試聽（Pre-order Only）、僅限黑膠實體發行、或限制僅於 Bandcamp 站內播放。
 - **解法**：點擊卡片右上角的「**↗**」圖示或按鍵盤 **`O`** 鍵，可直接前往 Bandcamp 官方網頁進行預購或購買。
 
 ---
 
-### Q8：啟動時出現 Port 8000 衝突錯誤？
+### Q9：啟動時出現 Port 8000 衝突錯誤？
 - **解答**：Bandcamp Hub 內建智慧連接埠自動協商機制。若 `8000` 連接埠已被其他程式佔用，系統會自動遞增嘗試 `8001`、`8002`... 並自動在瀏覽器開啟對應網址，您無需手動修改任何程式碼。
 
 ---
 
-### Q9：如何備份或遷移我的淘歌紀錄？
+### Q10：如何備份或遷移我的淘歌紀錄？
 - **解答**：本專案為純本機架構，所有已聽、收藏與 BPM 紀錄皆完整儲存於：
   ```
   專案目錄/data/bandcamp.db

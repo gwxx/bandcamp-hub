@@ -5,7 +5,7 @@ Reconcile the interaction between playing individual tracks and cataloging Relea
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Analysis button text dynamically toggles between "🔍 分析目前播放曲目 BPM" (when no BPM is saved) and "🔄 重新分析目前播放曲目 BPM" (when a persisted BPM exists)
 - [x] Button `title` attribute communicates that the BPM will be assigned to the active Release aggregate: "此 BPM 將作為此 Release 之基準節奏"

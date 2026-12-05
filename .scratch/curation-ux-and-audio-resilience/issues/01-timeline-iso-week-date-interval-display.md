@@ -5,7 +5,7 @@ Every Weekly Digest header and the sidebar timeline must dynamically surface the
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Main digest headers display the full ISO calendar date interval `(YYYY-MM-DD ~ YYYY-MM-DD)` alongside the ISO Week number
 - [x] Sidebar timeline items display the compact date interval `(MM/DD - MM/DD)`

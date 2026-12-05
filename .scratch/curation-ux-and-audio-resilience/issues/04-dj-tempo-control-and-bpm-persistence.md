@@ -5,7 +5,7 @@ A DJ tempo control mechanism embedded directly in the vinyl capsule mini player.
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Mini player displays an interactive BPM / speed badge
 - [x] Popover panel allows tempo speed adjustment between 0.80x and 1.20x with real-time recalculation of effective BPM

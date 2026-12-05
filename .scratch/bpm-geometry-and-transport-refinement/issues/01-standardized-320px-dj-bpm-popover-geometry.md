@@ -5,7 +5,7 @@ Configure the DJ BPM popover panel container to a standardized fixed width of 32
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] `#bpm-panel` container styled with fixed width of 320px (`w-80` / 20rem)
 - [x] Initial state displaying "自動分析目前歌曲 BPM" and the speed slider renders comfortably within 320px

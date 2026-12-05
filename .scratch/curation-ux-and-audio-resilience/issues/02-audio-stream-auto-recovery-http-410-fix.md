@@ -5,7 +5,7 @@ When Bandcamp MP3 preview streams expire due to time-limited URL signatures, att
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Backend provides `POST /api/releases/{release_id}/refresh-stream` that re-scrapes the Bandcamp release URL, updates `stream_url` and `tracks_json` in the SQLite database, and returns the refreshed data
 - [x] Client `<audio>` element catches error events, triggers the background refresh silently, and seamlessly retries playback with the fresh stream URL

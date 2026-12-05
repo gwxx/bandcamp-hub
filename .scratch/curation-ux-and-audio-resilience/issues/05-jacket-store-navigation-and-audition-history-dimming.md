@@ -5,7 +5,7 @@ Clicking the vinyl jacket cover image navigates directly to the release page on 
 
 **Blocked by:** 03: Track Stream Isolation, 0:00 Duration Fix, and Non-Blocking Unstreamable Alert
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Clicking the album jacket opens the canonical Bandcamp URL in a new tab without triggering card audio playback
 - [x] Hover overlay on jacket presents a clean Bandcamp external link affordance instead of a play button

@@ -1,4 +1,12 @@
 // Lightweight deterministic browser/DOM/audio host for testing index.html behavior in Node vm
+// Supported actions (action -> params):
+//   click_card { releaseId } | click_track { releaseId, trackIndex }
+//   click_card_star { releaseId } | click_card_listen { releaseId }
+//   click_dock_star | click_dock_listen | click_play_pause | click_next | click_prev
+//   click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
+//   click_filter { filter: 'unlistened'|'all'|'starred' } | press_key { key }
+//   advance_time { ms, duration? } | set_duration { duration } | audio_ended
+//   set_document_hidden { hidden } | clear_scroll_log | close_player
 const vm = require('vm');
 const readline = require('readline');
 
@@ -674,8 +682,11 @@ rl.on('line', async (line) => {
                 card.click();
             } else if (act === 'click_track') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
+                if (!card) throw new Error(`Card ${msg.releaseId} not found`);
                 const rows = card.querySelectorAll('.track-item');
-                rows[msg.trackIndex].click();
+                const row = rows[msg.trackIndex];
+                if (!row) throw new Error(`Track index ${msg.trackIndex} not found on release ${msg.releaseId} (use param 'trackIndex')`);
+                row.click();
             } else if (act === 'click_card_star') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
                 card.querySelector('button[title*="收藏"]').click();

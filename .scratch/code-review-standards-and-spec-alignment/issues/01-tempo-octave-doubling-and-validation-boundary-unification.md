@@ -5,7 +5,7 @@ Expand the client-side Web Audio autocorrelation analyzer's octave doubling norm
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Web Audio BPM analyzer in `index.html` normalizes tempos via `while (bpm < 60) bpm *= 2; while (bpm > 180) bpm /= 2;`
 - [x] Backend endpoint `PATCH /api/releases/{release_id}/bpm` validates `40.0 <= payload.bpm <= 300.0` and raises HTTP 400 for values outside this range

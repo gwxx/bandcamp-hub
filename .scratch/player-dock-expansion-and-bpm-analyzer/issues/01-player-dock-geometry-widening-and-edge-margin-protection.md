@@ -5,7 +5,7 @@ Expand the floating vinyl capsule player `#player-dock` maximum width to `1280px
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] `#player-dock` width container expanded to `max-w-7xl` (`1280px`) with responsive fluid width
 - [x] Inner capsule padding set to `px-8 py-3`, providing a generous 32px safety clearance from pill curve ends

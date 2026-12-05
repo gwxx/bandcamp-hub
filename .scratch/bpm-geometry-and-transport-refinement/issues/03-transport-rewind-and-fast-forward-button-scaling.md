@@ -5,7 +5,7 @@ Scale up the 10-second rewind (`-10s`) and fast-forward (`+10s`) transport pill 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Rewind 10s button scaled to `h-9 px-3 text-sm font-bold flex items-center justify-center gap-1`
 - [x] Fast-forward 10s button scaled to `h-9 px-3 text-sm font-bold flex items-center justify-center gap-1`

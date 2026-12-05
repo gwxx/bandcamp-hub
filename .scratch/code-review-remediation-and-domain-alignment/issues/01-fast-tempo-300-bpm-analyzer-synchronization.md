@@ -5,7 +5,7 @@ Enable accurate analysis and cataloging for fast-tempo music up to 300 BPM by ex
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Audio analysis completion callback in `index.html` accepts analyzed values up to 300.0 BPM (`estimatedBpm >= 40 && estimatedBpm <= 300`), removing false-positive failure alerts for 241~300 BPM tracks
 - [x] Shared client-side `validateBpm(val)` helper created to unify boundary checks (`40.0 <= val <= 300.0`) and error alerts across manual input and staged commit

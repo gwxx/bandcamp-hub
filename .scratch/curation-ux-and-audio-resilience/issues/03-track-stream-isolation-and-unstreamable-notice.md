@@ -5,7 +5,7 @@ Multi-track releases must isolate each track's stream URL and strictly forbid fa
 
 **Blocked by:** 02: Audio Stream Auto-Recovery for Expired Tokens (HTTP 410 Fix)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Remove `track.stream_url || rel.stream_url` fallback in the playback engine
 - [x] Tracks without preview audio display "無試聽" instead of confusing 0:00 times in the card tracklist

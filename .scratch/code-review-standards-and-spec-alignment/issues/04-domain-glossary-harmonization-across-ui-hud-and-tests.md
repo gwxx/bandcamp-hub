@@ -5,7 +5,7 @@ Harmonize user interface copy, heads-up display notices, and test fixture defini
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] All instances of "歌曲" in `app/templates/index.html` updated to "曲目" (Track)
 - [x] Heads-up display (HUD) feedback in `markWeekAllListened` emits `WEEK ${weekStr}: LISTENED`

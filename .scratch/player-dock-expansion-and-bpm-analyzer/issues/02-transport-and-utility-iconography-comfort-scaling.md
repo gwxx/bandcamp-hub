@@ -5,7 +5,7 @@ Scale up all player dock transport and utility action icons from `w-4 h-4` (16px
 
 **Blocked by:** 01: Player Dock Geometry Widening and Edge Margin Protection
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Central play/pause button enlarged to `w-11 h-11` (44px) with scaled play and pause glyphs
 - [x] Rewind 10s and Fast-forward 10s transport buttons scaled with larger typography and glyphs

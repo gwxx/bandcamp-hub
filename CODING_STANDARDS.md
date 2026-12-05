@@ -1,0 +1,21 @@
+# Coding Standards
+
+Review-stage judgement rules for Bandcamp Hub. Mechanical checks (`.scratch/` layout and issue `Status:` values) are enforced by `scripts/check_repo_hygiene.py`, `.git/hooks/pre-commit`, and `.github/workflows/ci.yml` — do not duplicate them here.
+
+## Domain Glossary (Ubiquitous Language)
+
+- Use the canonical domain terms defined in `CONTEXT.md` across all new code, UI labels, API fields, and test identifiers (e.g., `Release`, `Track`, `Listened`, `Starred`, `Audition History`).
+- Legacy persistence keys pinned for backward compatibility (such as `localStorage` key `bc_hub_played_tracks`) remain unchanged; new runtime helpers and test APIs use `auditionHistory` / `audition_history`.
+
+## Architectural Overrides (Smell Baseline Exceptions)
+
+These intentional architecture choices override the default Fowler smell baseline during `/code-review`:
+
+- **Single-file frontend (`app/templates/index.html`)**: Per `docs/adr/0001-local-first-web-app.md`, the UI intentionally ships as a single local-first HTML/JS/CSS template with zero frontend build step. Do **not** flag edits to `app/templates/index.html` as **Divergent Change** unless the spec explicitly calls for modularization.
+- **Standalone test fixtures**: Independent `unittest.TestCase` classes setting up isolated temp SQLite files with `DB_PATH` patches are acceptable when keeping test files self-contained.
+
+## Playback & Curation Invariants
+
+- **Asymmetric one-way promotion**: Per `docs/adr/0004-one-way-promotion-curation-state-machine.md`, starring a Release promotes it to `Listened`; unstarring preserves `Listened`.
+- **Active Release anchoring**: Defer timeline removal of the `Active Release` in `unlistened` view until playback transitions to another Release or the player closes.
+- **Behavioral verification**: Client playback/curation logic changes must include executable behavioral tests through `tests/js_player_harness.js` rather than relying solely on HTML substring assertions.

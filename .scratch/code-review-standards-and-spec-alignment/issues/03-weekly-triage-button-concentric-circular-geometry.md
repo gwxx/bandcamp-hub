@@ -5,7 +5,7 @@ Upgrade the weekly section header's "mark all as listened" button container to a
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Weekly section header triage button styled with `p-1.5 rounded-full border` (replacing `rounded-lg`)
 - [x] Concentric circular visual harmony achieved between outer border and inner circular check SVG icons (`ICON_UNCHECKED` / `ICON_CHECKED`)

@@ -5,7 +5,7 @@ Deliver the dynamic action state machine inside the DJ BPM panel. When an active
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Analysis button text dynamically toggles between "🔍 自動分析目前曲目 BPM" (no saved BPM) and "🔄 重新分析目前曲目 BPM" (existing BPM)
 - [x] During analysis, button disables, icon shows "⚡", and text shows "分析中..." with Tailwind `animate-pulse` class

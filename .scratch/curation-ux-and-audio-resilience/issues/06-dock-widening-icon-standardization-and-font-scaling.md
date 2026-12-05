@@ -5,7 +5,7 @@ Refine visual ergonomics and typography across the hub. The player dock capsule 
 
 **Blocked by:** 04: DJ Tempo Control, Live Pitch Shifting, and BPM Persistence
 
-**Status:** closed
+**Status:** resolved
 
 - [x] `#player-dock` maximum width expanded to `max-w-5xl` with `px-6` padding, eliminating clipping on rightmost icons
 - [x] Bandcamp external links on player dock, card bottom, and cover badges use the official Bandcamp parallelogram SVG icon

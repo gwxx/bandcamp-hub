@@ -19,3 +19,7 @@ data/
 # OS Specific
 .DS_Store
 Thumbs.db
+
+# Scratch diagnostic scripts (keep .scratch/ markdown-only)
+.scratch/*.py
+
