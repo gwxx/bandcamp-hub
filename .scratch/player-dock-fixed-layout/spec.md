@@ -1,6 +1,6 @@
 # Spec: Player Dock Fixed Layout and Stationary Transport Controls
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

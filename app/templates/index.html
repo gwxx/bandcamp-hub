@@ -1906,8 +1906,29 @@
             update();
         }
 
+        function reinsertAnchoredRelease(weeks, rel) {
+            if (!rel || weeks.some(w => (w.releases || []).some(r => r.id === rel.id))) {
+                return;
+            }
+            const targetWeek = rel.iso_week || '未知週次';
+            let weekObj = weeks.find(w => w.iso_week === targetWeek);
+            if (!weekObj) {
+                weekObj = { iso_week: targetWeek, releases: [] };
+                weeks.push(weekObj);
+                weeks.sort((a, b) => String(b.iso_week || '').localeCompare(String(a.iso_week || '')));
+            }
+            weekObj.releases.push(rel);
+            weekObj.releases.sort((a, b) => (b.id || 0) - (a.id || 0));
+        }
+
         // 資料抓取與渲染
         async function fetchReleases() {
+            const anchoredActive = (
+                currentFilter === 'unlistened' &&
+                !currentQuery.trim() &&
+                activeRelease &&
+                findReleaseById(activeRelease.id)
+            ) ? activeRelease : null;
             pendingTimelineRefresh = false;
             try {
                 const res = await fetch(`/api/releases?filter=${currentFilter}&q=${encodeURIComponent(currentQuery)}&limit_weeks=${limitWeeks}&_t=${Date.now()}`, {
@@ -1916,6 +1937,17 @@
                 const data = await res.json();
                 releasesData = data.weeks || [];
                 totalWeeksCount = data.total_weeks || 0;
+                if (
+                    anchoredActive &&
+                    activeRelease &&
+                    activeRelease.id === anchoredActive.id &&
+                    currentFilter === 'unlistened' &&
+                    !currentQuery.trim() &&
+                    !findReleaseById(anchoredActive.id)
+                ) {
+                    reinsertAnchoredRelease(releasesData, anchoredActive);
+                    pendingTimelineRefresh = true;
+                }
                 renderAccordion();
                 renderSidebarTimeline();
                 updateLoadMoreButton();
@@ -2183,6 +2215,14 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ iso_week: weekStr })
             });
+            if (activeRelease && activeRelease.iso_week === weekStr) {
+                if (pendingListenedReleaseId === activeRelease.id) {
+                    pendingListenedReleaseId = null;
+                }
+                activeRelease.is_listened = 1;
+                syncReleaseCurationUI(activeRelease.id, 1, activeRelease.is_starred);
+                pendingTimelineRefresh = true;
+            }
             triggerHUD('✓', `WEEK ${weekStr}: LISTENED`);
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
             fetchReleases();
@@ -2206,6 +2246,7 @@
             pendingListenedReleaseId = null;
             const r = findReleaseById(targetId);
             if (r && r.is_listened) {
+                fetchReleases();
                 return;
             }
             try {
@@ -2471,22 +2512,22 @@
             }
         }
 
+        function resetActiveReleaseToUnlistened(id, relObj) {
+            clearReleaseAuditionHistory(id);
+            if (activeRelease && activeRelease.id === id) {
+                activeRelease.is_listened = 0;
+                if (relObj) relObj.is_listened = 0;
+                resetTrackAuditionTimer();
+                syncReleaseCurationUI(id, false, activeRelease.is_starred);
+            }
+        }
+
         async function toggleListen(id) {
             const relObj = findReleaseById(id);
             // 若處於尚未歸檔之待提交已聽狀態 (資料庫仍為 0，畫面顯示打勾)，點擊即取消待提交並恢復未聽與清空試聽紀錄
             if (pendingListenedReleaseId === id) {
                 pendingListenedReleaseId = null;
-                clearReleaseAuditionHistory(id);
-                if (activeRelease && activeRelease.id === id) {
-                    activeRelease.is_listened = 0;
-                    if (relObj) relObj.is_listened = 0;
-                    resetTrackAuditionTimer();
-                    if (!audio.paused) {
-                        markTrackPlayed(id, activeTrackIndex);
-                        startTrackAuditionSegment();
-                    }
-                    syncReleaseCurationUI(id, false, activeRelease.is_starred);
-                }
+                resetActiveReleaseToUnlistened(id, relObj);
                 triggerHUD('✓', 'TOGGLED LISTENED');
                 return;
             }
@@ -2497,22 +2538,19 @@
             triggerHUD('✓', 'TOGGLED LISTENED');
             
             const nextListened = data ? data.is_listened : (relObj ? 1 - (relObj.is_listened || 0) : 1);
-            if (!nextListened) {
-                clearReleaseAuditionHistory(id);
-            }
             if (activeRelease && activeRelease.id === id) {
-                activeRelease.is_listened = nextListened;
-                if (relObj) relObj.is_listened = nextListened;
                 if (!nextListened) {
-                    resetTrackAuditionTimer();
-                    if (!audio.paused) {
-                        markTrackPlayed(id, activeTrackIndex);
-                        startTrackAuditionSegment();
-                    }
+                    resetActiveReleaseToUnlistened(id, relObj);
+                } else {
+                    activeRelease.is_listened = nextListened;
+                    if (relObj) relObj.is_listened = nextListened;
+                    syncReleaseCurationUI(id, nextListened, activeRelease.is_starred);
                 }
-                syncReleaseCurationUI(id, nextListened, activeRelease.is_starred);
                 pendingTimelineRefresh = true;
             } else {
+                if (!nextListened) {
+                    clearReleaseAuditionHistory(id);
+                }
                 if (relObj) relObj.is_listened = nextListened;
                 fetchReleases();
             }

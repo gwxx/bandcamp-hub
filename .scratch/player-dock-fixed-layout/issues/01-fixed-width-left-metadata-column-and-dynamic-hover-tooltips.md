@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Left metadata text container in the bottom-docked player enforces a fixed width of `320px` alongside its maximum width ceiling and minimum-width shrink guard (`w-80 max-w-xs min-w-0`), never shrinking on short titles or expanding on long titles
 - [x] Inner title row enforces `min-w-0` so showing or hiding the `flex-shrink-0` multi-track counter badge (`1/N`) only adjusts the available truncation width of the title button inside the fixed `320px` container without changing the outer column width

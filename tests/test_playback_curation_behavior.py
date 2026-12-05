@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 class PlayerHarnessSession:
     """Drives the real single-page player script in Node vm bridged to FastAPI TestClient."""
 
-    def __init__(self, client: TestClient, initial_played_tracks=None):
+    def __init__(self, client: TestClient, initial_audition_history=None):
         self.client = client
         self._cmd_id = 0
         harness_path = Path(__file__).parent / "js_player_harness.js"
@@ -24,7 +24,7 @@ class PlayerHarnessSession:
         )
         html = self.client.get("/").text
         self.state = self._send_cmd(
-            {"type": "init", "html": html, "initialPlayedTracks": initial_played_tracks}
+            {"type": "init", "html": html, "initialAuditionHistory": initial_audition_history}
         )
 
     def _send_cmd(self, payload: dict) -> dict:
@@ -143,8 +143,8 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
                 )
             conn.commit()
 
-    def _open_player_session(self, initial_played_tracks=None) -> PlayerHarnessSession:
-        session = PlayerHarnessSession(self.client, initial_played_tracks=initial_played_tracks)
+    def _open_player_session(self, initial_audition_history=None) -> PlayerHarnessSession:
+        session = PlayerHarnessSession(self.client, initial_audition_history=initial_audition_history)
         self.sessions.append(session)
         return session
 
@@ -402,7 +402,7 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
                 ],
             },
         ])
-        ui = self._open_player_session(initial_played_tracks=["1_0", "1_1"])
+        ui = self._open_player_session(initial_audition_history=["1_0", "1_1"])
         ui.act("click_filter", filter="all")
 
         # Initially both tracks are dimmed in Audition History
@@ -413,7 +413,7 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
 
         # Toggle Release 1 back to unlistened -> clears Audition History and restores track brightness
         ui.act("click_card_listen", releaseId=1)
-        self.assertEqual(ui.state["localStoragePlayed"], [])
+        self.assertEqual(ui.state["auditionHistory"], [])
         ep_after = ui.card_by_id(1)
         self.assertFalse(ep_after["isChecked"])
         self.assertFalse(ep_after["tracks"][0]["isDimmed"])
@@ -492,7 +492,86 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         ui.act("click_dock_listen")
         self.assertFalse(ui.card_by_id(1)["isChecked"])
         self.assertFalse(ui.state["dockChecked"])
-        self.assertEqual(ui.state["localStoragePlayed"], ["2_0"])
+        self.assertEqual(ui.state["auditionHistory"], ["2_0"])
+
+    def test_resetting_playing_release_to_unlistened_does_not_rearm_or_redim_track(self):
+        """Resetting an actively playing Release to unlistened must keep Audition History clear and not silently re-promote after 30s."""
+        self._seed_releases([
+            {
+                "id": 2,
+                "title": "Two Track EP",
+                "artist": "Duo Artist",
+                "stream_url": "https://stream.test/t1.mp3",
+                "tracks": [
+                    {"track_num": 1, "title": "Opening Cut", "duration": 90, "stream_url": "https://stream.test/t1.mp3"},
+                    {"track_num": 2, "title": "Closing Cut", "duration": 90, "stream_url": "https://stream.test/t2.mp3"},
+                ],
+            },
+            {"id": 1, "title": "Solo Single", "artist": "Solo Artist", "stream_url": "https://stream.test/solo.mp3", "duration": 90},
+        ])
+        ui = self._open_player_session()
+
+        # Verify dynamic dock tooltips include full Track/Release and Artist metadata on playback
+        ui.act("click_track", releaseId=2, trackIndex=0)
+        self.assertIn("Opening Cut (Two Track EP)", ui.state["dockTitleTooltip"])
+        self.assertIn("Duo Artist", ui.state["dockArtistTooltip"])
+
+        # Audition Track 1 then Track 2 until pending Listened triggers
+        ui.act("advance_time", ms=31000, duration=90)
+        ui.act("click_track", releaseId=2, trackIndex=1)
+        ui.act("advance_time", ms=31000, duration=90)
+        self.assertTrue(ui.card_by_id(2)["isChecked"])
+
+        # While Track 2 is STILL PLAYING, reset Release 2 back to unlistened
+        ui.act("click_dock_listen")
+        self.assertFalse(ui.card_by_id(2)["isChecked"])
+        self.assertEqual(ui.state["auditionHistory"], [])
+
+        # Restart from Track 1 -> Track 2 must stay undimmed and 35s on Track 1 must NOT prematurely promote
+        ui.act("click_track", releaseId=2, trackIndex=0)
+        self.assertFalse(ui.card_by_id(2)["tracks"][1]["isDimmed"])
+        ui.act("advance_time", ms=35000, duration=90)
+        self.assertFalse(ui.card_by_id(2)["isChecked"])
+
+        # Single-track Release: promote, reset while playing, advance 35s -> must NOT silently re-promote
+        ui.act("click_card", releaseId=1)
+        self.assertIn("Solo Single", ui.state["dockTitleTooltip"])
+        self.assertIn("Solo Artist", ui.state["dockArtistTooltip"])
+        ui.act("advance_time", ms=31000, duration=90)
+        self.assertTrue(ui.card_by_id(1)["isChecked"])
+        ui.act("click_dock_listen")
+        self.assertFalse(ui.card_by_id(1)["isChecked"])
+        self.assertEqual([k for k in ui.state["auditionHistory"] if k.startswith("1_")], [])
+        ui.act("advance_time", ms=35000, duration=90)
+        self.assertFalse(ui.card_by_id(1)["isChecked"])
+
+    def test_active_release_remains_anchored_when_other_cards_trigger_refetch(self):
+        """Manually starring/listening Active Release keeps it anchored at 100% brightness even if curating another card triggers fetchReleases."""
+        self._seed_releases([
+            {"id": 3, "title": "Active Release", "stream_url": "https://stream.test/3.mp3"},
+            {"id": 2, "title": "Neighbor Release", "stream_url": "https://stream.test/2.mp3"},
+            {"id": 1, "title": "Next Release", "stream_url": "https://stream.test/1.mp3"},
+        ])
+        ui = self._open_player_session()
+
+        # Start playing Release 3 and star it (marks is_listened=1 on backend)
+        ui.act("click_card", releaseId=3)
+        ui.act("click_dock_star")
+        self.assertIsNotNone(ui.card_by_id(3))
+        self.assertTrue(ui.card_by_id(3)["isStarred"])
+        self.assertFalse(ui.card_by_id(3)["isDimmed"])
+
+        # Curating Neighbor Release (2) triggers fetchReleases() in unlistened view -> Active Release (3) must stay anchored!
+        ui.act("click_card_listen", releaseId=2)
+        self.assertIsNone(ui.card_by_id(2))
+        self.assertIsNotNone(ui.card_by_id(3))
+        self.assertTrue(ui.card_by_id(3)["isActiveHighlight"])
+        self.assertFalse(ui.card_by_id(3)["isDimmed"])
+
+        # Transitioning playback to Next Release (1) finally archives Active Release (3)
+        ui.act("click_card", releaseId=1)
+        self.assertIsNone(ui.card_by_id(3))
+        self.assertTrue(ui.card_by_id(1)["isActiveHighlight"])
 
 
 if __name__ == "__main__":

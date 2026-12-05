@@ -269,10 +269,9 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn("truncate", artist_match.group(1))
 
         # 3. playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
-        self.assertIn("titleLink.title =", self.html_content)
-        self.assertIn("點擊展開全曲目清單並捲動至卡片", self.html_content)
-        self.assertIn("artistLink.title =", self.html_content)
-        self.assertIn("前往藝人頁面", self.html_content)
+        self.assertIn("const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;", self.html_content)
+        self.assertIn("titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;", self.html_content)
+        self.assertIn("artistLink.title = `${rel.artist} — 前往藝人頁面`;", self.html_content)
 
     def test_player_dock_right_utility_toggles_fixed_dimensions(self):
         """Ticket 02: Verify Mute and Starred utility buttons maintain fixed w-8 h-8 square geometry across initial markup and runtime state updates."""

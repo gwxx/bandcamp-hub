@@ -4,7 +4,7 @@
 
 **Blocked by:** 01: Fixed-Width Left Metadata Column and Dynamic Full-Text Hover Tooltips
 
-**Status:** closed
+**Status:** resolved
 
 - [x] Mute toggle button in the bottom-docked player enforces a fixed square bounding box (`w-8 h-8 flex items-center justify-center flex-shrink-0`) so switching between unmuted (`🔊`) and muted (`🔇`) glyphs never alters button width
 - [x] Starred toggle button in the bottom-docked player enforces a fixed square bounding box (`w-8 h-8 flex items-center justify-center flex-shrink-0`) in its initial markup

@@ -316,14 +316,14 @@ function callPythonFetch(url, options = {}) {
 
 let session = null;
 
-function createSession(htmlSource, initialPlayedTracks = null) {
+function createSession(htmlSource, initialAuditionHistory = null) {
     let nowMs = 1000000;
     let nextTimerId = 1;
     const timers = new Map();
 
     const storageMap = new Map();
-    if (Array.isArray(initialPlayedTracks)) {
-        storageMap.set('bc_hub_played_tracks', JSON.stringify(initialPlayedTracks));
+    if (Array.isArray(initialAuditionHistory)) {
+        storageMap.set('bc_hub_played_tracks', JSON.stringify(initialAuditionHistory));
     }
     const localStorage = {
         getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
@@ -588,6 +588,7 @@ function createSession(htmlSource, initialPlayedTracks = null) {
         const dockListenBtn = doc.getElementById('dock-btn-listen');
         const dockStarBtn = doc.getElementById('dock-btn-star');
         const dockTitle = doc.getElementById('dock-title-link');
+        const dockArtist = doc.getElementById('dock-artist-link');
         const dock = doc.getElementById('player-dock');
 
         function isNodeConnected(target) {
@@ -613,12 +614,14 @@ function createSession(htmlSource, initialPlayedTracks = null) {
             audioCurrentTime: audioEl ? audioEl.currentTime : 0,
             dockOpen: Boolean(dock && dock.classList.contains('translate-y-0')),
             dockTitle: dockTitle ? dockTitle.innerText : '',
+            dockTitleTooltip: dockTitle ? (dockTitle.title || '') : '',
+            dockArtistTooltip: dockArtist ? (dockArtist.title || '') : '',
             dockChecked: Boolean(dockListenBtn && dockListenBtn.querySelector('path')),
             dockStarred: Boolean(dockStarBtn && dockStarBtn.innerText.includes('⭐')),
             cards,
             scrollLog,
             openedUrls: windowObj._openedUrls.slice(),
-            localStoragePlayed: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]')
+            auditionHistory: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]')
         };
     }
 
@@ -647,7 +650,7 @@ rl.on('line', async (line) => {
 
     try {
         if (msg.type === 'init') {
-            session = createSession(msg.html, msg.initialPlayedTracks);
+            session = createSession(msg.html, msg.initialAuditionHistory);
             session.windowObj.dispatchEvent('DOMContentLoaded');
             await session.flushMicrotasks(12);
             sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: session.inspectState() });
