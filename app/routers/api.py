@@ -45,12 +45,32 @@ class BulkListenedRequest(BaseModel):
     release_ids: list[int] | None = None
     iso_week: str | None = None
 
+def validate_bpm_value(bpm: float | None):
+    if bpm is not None and (bpm < 40.0 or bpm > 300.0):
+        raise HTTPException(status_code=400, detail="BPM 數值必須在合理範圍內 (40.0 ~ 300.0)")
+
+
+def parse_release_tracks(tracks_json: str | None, title: str, stream_url: str | None, entity_id: str | None = "") -> list[dict]:
+    try:
+        tracks = json.loads(tracks_json or "[]")
+    except Exception:
+        tracks = []
+    if not tracks and stream_url:
+        tracks = [{
+            "track_num": 1,
+            "title": title,
+            "duration": 0,
+            "stream_url": stream_url,
+            "entity_id": entity_id or ""
+        }]
+    return tracks
+
+
 class BpmUpdateRequest(BaseModel):
     bpm: float | None = None
 
     def validate_bpm_range(self):
-        if self.bpm is not None and (self.bpm < 40.0 or self.bpm > 300.0):
-            raise HTTPException(status_code=400, detail="BPM 數值必須在合理範圍內 (40.0 ~ 300.0)")
+        validate_bpm_value(self.bpm)
 
 class TrackAnalysisUpdateRequest(BaseModel):
     bpm: float | None = None
@@ -68,8 +88,7 @@ class TrackAnalysisUpdateRequest(BaseModel):
     force_override: bool = False
 
     def validate_payload(self):
-        if self.bpm is not None and (self.bpm < 40.0 or self.bpm > 300.0):
-            raise HTTPException(status_code=400, detail="BPM 數值必須在合理範圍內 (40.0 ~ 300.0)")
+        validate_bpm_value(self.bpm)
         for key_field in (self.key1, self.key2):
             if key_field is not None and key_field != "":
                 if not VALID_CAMELOT_RE.match(key_field.strip().upper()):
@@ -128,8 +147,6 @@ def compute_track_completeness(track: dict) -> str:
     has_wf = isinstance(track.get("waveform"), dict) and bool(track["waveform"].get("low"))
     if status == "complete" and has_bpm and has_wf:
         return "complete"
-    if status == "failed" and not has_bpm and not has_key and not has_wf:
-        return "failed"
     if has_bpm or has_key or has_wf or status == "partial":
         return "partial"
     if status == "failed":
@@ -184,8 +201,18 @@ def pick_representative_track_meta(tracks: list[dict], preferred_idx: int | None
         if i not in order:
             order.append(i)
 
+    # Respect manually locked Track BPM/Key first when deriving representative Release metadata
     rep_bpm = None
     rep_key = None
+    for idx in order:
+        t = tracks[idx]
+        if not isinstance(t, dict):
+            continue
+        if rep_bpm is None and t.get("bpm_locked") and t.get("bpm") is not None:
+            rep_bpm = float(t["bpm"])
+        if rep_key is None and t.get("key_locked") and t.get("key1"):
+            rep_key = str(t["key1"])
+
     for idx in order:
         t = tracks[idx]
         if not isinstance(t, dict):
@@ -275,19 +302,9 @@ def get_releases(response: Response, filter: str = "all", q: str = "", limit_wee
         if w not in weeks_map:
             weeks_map[w] = []
             
-        try:
-            r["tracks"] = json.loads(r.get("tracks_json") or "[]")
-        except Exception:
-            r["tracks"] = []
-        if not r["tracks"] and r.get("stream_url"):
-            r["tracks"] = [{
-                "track_num": 1,
-                "title": r["title"],
-                "duration": 0,
-                "stream_url": r["stream_url"],
-                "entity_id": r.get("entity_id") or ""
-            }]
-
+        r["tracks"] = parse_release_tracks(
+            r.get("tracks_json"), r["title"], r.get("stream_url"), r.get("entity_id")
+        )
         r["analysis_completeness"] = compute_release_completeness(
             r["tracks"], legacy_bpm=r.get("bpm"), legacy_key=r.get("key")
         )
@@ -403,13 +420,39 @@ def update_bpm(release_id: int, payload: BpmUpdateRequest):
     payload.validate_bpm_range()
     with get_db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id FROM releases WHERE id = ?;", (release_id,))
-        if not cur.fetchone():
+        cur.execute(
+            "SELECT id, title, stream_url, entity_id, tracks_json, key FROM releases WHERE id = ?;",
+            (release_id,),
+        )
+        row = cur.fetchone()
+        if not row:
             raise HTTPException(status_code=404, detail="Release not found")
         now_iso = get_now_iso()
-        conn.execute("UPDATE releases SET bpm = ?, updated_at = ? WHERE id = ?;", (payload.bpm, now_iso, release_id))
+        row_dict = dict(row) if hasattr(row, "keys") else {}
+        tracks = parse_release_tracks(
+            row_dict.get("tracks_json"),
+            row_dict.get("title", ""),
+            row_dict.get("stream_url"),
+            row_dict.get("entity_id", ""),
+        )
+        if tracks:
+            t0 = dict(tracks[0])
+            t0["bpm"] = payload.bpm
+            t0["bpm_locked"] = payload.bpm is not None
+            if payload.bpm is not None:
+                t0["bpm_confidence"] = "high"
+                t0["analyzed_at"] = now_iso
+            t0["analysis_status"] = compute_track_completeness(t0)
+            tracks[0] = t0
+            conn.execute(
+                "UPDATE releases SET bpm = ?, tracks_json = ?, updated_at = ? WHERE id = ?;",
+                (payload.bpm, json.dumps(tracks, ensure_ascii=False), now_iso, release_id),
+            )
+        else:
+            conn.execute("UPDATE releases SET bpm = ?, updated_at = ? WHERE id = ?;", (payload.bpm, now_iso, release_id))
         conn.commit()
-    return {"status": "ok", "id": release_id, "bpm": payload.bpm}
+    completeness = compute_release_completeness(tracks, legacy_bpm=payload.bpm, legacy_key=row_dict.get("key"))
+    return {"status": "ok", "id": release_id, "bpm": payload.bpm, "completeness": completeness}
 
 
 @router.patch("/releases/{release_id}/tracks/{track_index}/analysis")
@@ -425,18 +468,7 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
         if not row:
             raise HTTPException(status_code=404, detail="Release not found")
 
-        try:
-            tracks = json.loads(row["tracks_json"] or "[]")
-        except Exception:
-            tracks = []
-        if not tracks and row["stream_url"]:
-            tracks = [{
-                "track_num": 1,
-                "title": row["title"],
-                "duration": 0,
-                "stream_url": row["stream_url"],
-                "entity_id": row["entity_id"] or ""
-            }]
+        tracks = parse_release_tracks(row["tracks_json"], row["title"], row["stream_url"], row["entity_id"])
 
         if track_index < 0 or track_index >= len(tracks):
             raise HTTPException(status_code=404, detail="Track not found")

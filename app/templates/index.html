@@ -582,7 +582,7 @@
                     </button>
                     <div class="flex items-center gap-2">
                         <span class="deck-muted">KEY</span>
-                        <button id="deck-btn-key1" onclick="openKeyEditor('key1')" class="flex items-center gap-1 hover:text-bc-400 transition" title="主調性 (點擊手動編輯)">
+                        <button id="deck-btn-key1" onclick="openKeyEditor()" class="flex items-center gap-1 hover:text-bc-400 transition" title="主調性 (點擊手動編輯)">
                             <span id="deck-key1-dot" class="w-2 h-2 rounded-full bg-zinc-500 inline-block"></span>
                             <span id="deck-key1-text" class="font-bold">---</span>
                         </button>
@@ -610,7 +610,7 @@
                                 <span id="analyze-text">分析目前播放曲目 BPM</span>
                             </button>
                         </div>
-                        <div id="bpm-staged-container" class="space-y-2 pt-1 hidden">
+                        <div id="bpm-staged-container" class="space-y-2 pt-1">
                             <div id="bpm-display-mode" class="flex items-center justify-between gap-1">
                                 <button id="btn-bpm-half" onclick="scaleActiveTrackBpm(0.5)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="半速校正 (÷2)">÷2</button>
                                 <button id="btn-bpm-minus1" onclick="nudgeActiveTrackBpm(-1)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="減少 1 BPM">-1</button>
@@ -858,6 +858,13 @@
             return 'w-2 h-2 rounded-full bg-zinc-500 inline-block';
         }
 
+        const COMPLETENESS_META = {
+            complete: { dotClass: 'bg-emerald-400', trackLabel: '分析完整 (BPM + Key + 波形)' },
+            partial: { dotClass: 'bg-amber-400', trackLabel: '部分分析／未完整' },
+            failed: { dotClass: 'bg-rose-500', trackLabel: '分析失敗' },
+            unanalyzed: { dotClass: 'bg-zinc-500/70', trackLabel: '尚未分析' }
+        };
+
         function getTrackCompletenessState(track) {
             if (!track) return 'unanalyzed';
             const status = track.analysis_status;
@@ -865,7 +872,6 @@
             const hasKey = Boolean(track.key1);
             const hasWf = Boolean(track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
             if (status === 'complete' && hasBpm && hasWf) return 'complete';
-            if (status === 'failed' && !hasBpm && !hasKey && !hasWf) return 'failed';
             if (hasBpm || hasKey || hasWf || status === 'partial') return 'partial';
             if (status === 'failed') return 'failed';
             return 'unanalyzed';
@@ -1269,6 +1275,8 @@
                 if (fullCard) fullCard.classList.remove('hidden');
                 if (miniPill) miniPill.classList.add('hidden');
                 if (tracklistSection) tracklistSection.classList.toggle('hidden', mode === 'compact');
+                const drawer = document.getElementById('multi-track-drawer');
+                if (drawer && mode !== 'compact') drawer.classList.remove('hidden');
                 if (chevron) chevron.innerText = mode === 'compact' ? '⌃' : '⌄';
             }
 
@@ -1516,13 +1524,8 @@
         function buildReleaseCompletenessBadge(rel) {
             const summary = getReleaseCompletenessSummary(rel);
             const state = summary.state;
-            const dotColors = {
-                complete: 'bg-emerald-400',
-                partial: 'bg-amber-400',
-                failed: 'bg-rose-500',
-                unanalyzed: 'bg-zinc-500/70'
-            };
-            let title = '尚未分析';
+            const meta = COMPLETENESS_META[state] || COMPLETENESS_META.unanalyzed;
+            let title = meta.trackLabel;
             if (state === 'complete') {
                 title = `分析完整 (${summary.completed}/${summary.total} 首)`;
             } else if (state === 'partial') {
@@ -1538,7 +1541,7 @@
             return {
                 state,
                 title,
-                dotClass: dotColors[state] || dotColors.unanalyzed,
+                dotClass: meta.dotClass,
                 metaText
             };
         }
@@ -2112,7 +2115,7 @@
                             trackIdx: idx,
                             isAuto: true,
                             forceOverride: false,
-                            isBackground: true
+                            isBackground: !forceAll
                         });
                     }
                 }
@@ -2319,7 +2322,11 @@
             if (sliderMinEl) sliderMinEl.innerText = `-${(base * bounds.pct).toFixed(0)} BPM`;
             if (sliderMaxEl) sliderMaxEl.innerText = `+${(base * bounds.pct).toFixed(0)} BPM`;
 
-            const isStagedUnsaved = stagedBpm !== null && (!activeRelease || activeRelease.bpm !== stagedBpm);
+            const tr = getActiveTrackObj();
+            const persistedBpm = (tr && tr.bpm !== undefined && tr.bpm !== null)
+                ? parseFloat(tr.bpm)
+                : (activeRelease && activeRelease.bpm !== undefined && activeRelease.bpm !== null ? parseFloat(activeRelease.bpm) : null);
+            const isStagedUnsaved = stagedBpm !== null && persistedBpm !== stagedBpm;
 
             if (isBaseDefined) {
                 if (effValEl) effValEl.innerText = `${effBpm} BPM`;
@@ -2536,33 +2543,21 @@
             if (icon) icon.innerText = '⚡';
             if (text) text.innerText = '分析中...';
 
+            // 直接透過本機串流代理抓取 (避免無效的 Bandcamp CDN CORS 直連延遲)
             let arrayBuffer = null;
-            // 1. 嘗試直接抓取 (若 CDN 支援 CORS)
             try {
-                const resp = await fetch(streamUrl);
+                const proxyUrl = `/api/releases/${activeRelease.id}/stream-proxy?track_index=${activeTrackIndex}`;
+                const resp = await fetch(proxyUrl);
                 if (resp.ok) {
                     arrayBuffer = await resp.arrayBuffer();
+                } else {
+                    throw new Error(`Proxy status: ${resp.status}`);
                 }
-            } catch (err) {
-                console.log("Direct stream fetch blocked by CORS, switching to proxy fallback...", err);
-            }
-
-            // 2. 自動回退至後端串流代理 (100% 繞過 CORS 限制)
-            if (!arrayBuffer) {
-                try {
-                    const proxyUrl = `/api/releases/${activeRelease.id}/stream-proxy?track_index=${activeTrackIndex}`;
-                    const resp = await fetch(proxyUrl);
-                    if (resp.ok) {
-                        arrayBuffer = await resp.arrayBuffer();
-                    } else {
-                        throw new Error(`Proxy status: ${resp.status}`);
-                    }
-                } catch (proxyErr) {
-                    console.error("Proxy fetch failed:", proxyErr);
-                    triggerHUD('⚠️', '音訊串流抓取失敗');
-                    resetBpmAnalyzeBtn();
-                    return;
-                }
+            } catch (proxyErr) {
+                console.error("Proxy fetch failed:", proxyErr);
+                triggerHUD('⚠️', '音訊串流抓取失敗');
+                resetBpmAnalyzeBtn();
+                return;
             }
 
             // 3. 解碼音訊並計算 BPM
@@ -2787,8 +2782,7 @@
             }
 
             toggleBpmEditMode();
-            updateBpmUI();
-            triggerHUD('✏️', `已套用暫存 BPM: ${stagedBpm}`);
+            applyManualTrackBpmOverride(val);
         }
 
         async function commitStagedBpm() {
@@ -2806,40 +2800,22 @@
 
             try {
                 const tracks = activeRelease.tracks || [];
-                const res = tracks.length > 0
-                    ? await fetch(`/api/releases/${activeRelease.id}/tracks/${activeTrackIndex}/analysis`, {
-                        method: 'PATCH',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ bpm: val, bpm_confidence: 'high', bpm_locked: true, force_override: true, is_auto: false })
-                    })
-                    : await fetch(`/api/releases/${activeRelease.id}/bpm`, {
+                const ok = tracks.length > 0
+                    ? Boolean(await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                        bpm: val,
+                        bpm_confidence: 'high',
+                        bpm_locked: true,
+                        force_override: true,
+                        is_auto: false
+                    }))
+                    : (await fetch(`/api/releases/${activeRelease.id}/bpm`, {
                         method: 'PATCH',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ bpm: val })
-                    });
-                if (res.ok) {
-                    const data = await res.json();
-                    activeRelease.bpm = data.release_bpm !== undefined ? data.release_bpm : val;
+                    })).ok;
+                if (ok) {
                     stagedBpm = val;
-                    const r = findReleaseById(activeRelease.id);
-                    if (r) {
-                        r.bpm = activeRelease.bpm;
-                        if (data.track && r.tracks && r.tracks[activeTrackIndex]) {
-                            r.tracks[activeTrackIndex] = data.track;
-                            activeRelease.tracks = r.tracks;
-                        }
-                    }
-
-                    const statusTag = document.getElementById('bpm-status-tag');
-                    if (statusTag) {
-                        statusTag.innerText = '已手動鎖定';
-                        statusTag.className = 'text-[10px] text-amber-400 font-semibold';
-                    }
-
                     updateBpmUI();
-                    updateDeckAnalysisReadout();
-                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
-                    syncReleaseCardCompletenessUI(activeRelease.id);
                     triggerHUD('✓', `BPM 已確認儲存並鎖定: ${val}`);
                     hubChannel.postMessage({ action: 'UPDATE_STATE' });
                 } else {
@@ -3755,7 +3731,8 @@
                 }
             } else {
                 stagedBpm = null;
-                if (stagedContainer) stagedContainer.classList.add('hidden');
+                if (stagedContainer) stagedContainer.classList.remove('hidden');
+                if (stagedValEl) stagedValEl.innerText = '--';
                 if (statusTag) {
                     statusTag.innerText = '未設定';
                     statusTag.className = 'text-[10px] text-zinc-500';
@@ -3796,14 +3773,8 @@
         }
 
         function getCompletenessDotHtml(state, titleText = '') {
-            const colors = {
-                complete: 'bg-emerald-400',
-                partial: 'bg-amber-400',
-                failed: 'bg-rose-500',
-                unanalyzed: 'bg-zinc-500/70'
-            };
-            const cls = colors[state] || colors.unanalyzed;
-            return `<span data-completeness-state="${state}" title="${titleText}" class="w-1.5 h-1.5 rounded-full ${cls} inline-block flex-shrink-0"></span>`;
+            const meta = COMPLETENESS_META[state] || COMPLETENESS_META.unanalyzed;
+            return `<span data-completeness-state="${state}" title="${titleText || meta.trackLabel}" class="w-1.5 h-1.5 rounded-full ${meta.dotClass} inline-block flex-shrink-0"></span>`;
         }
 
         function renderMultiTrackDrawer(rel, activeIdx) {
@@ -3862,11 +3833,7 @@
                         ? `<span class="text-bc-400 animate-pulse">···</span>`
                         : (t.bpm ? `${Math.round(t.bpm)}` : (isQueued ? `<span class="deck-muted">···</span>` : '---')));
 
-                const compTooltip = compState === 'complete'
-                    ? '分析完整 (BPM + Key + 波形)'
-                    : (compState === 'partial'
-                        ? '部分分析／未完整'
-                        : (compState === 'failed' ? '分析失敗' : '尚未分析'));
+                const compTooltip = (COMPLETENESS_META[compState] || COMPLETENESS_META.unanalyzed).trackLabel;
 
                 return `
                     <div data-orig-track-idx="${idx}" data-track-completeness="${compState}" data-track-queued="${isQueued ? 'true' : 'false'}"
@@ -3899,7 +3866,7 @@
             dock.classList.remove('translate-y-0');
             dock.classList.add('translate-y-full', 'hidden');
             const drawer = document.getElementById('multi-track-drawer');
-            if (drawer && deckMode === 'compact') drawer.classList.add('hidden');
+            if (drawer) drawer.scrollTop = 0;
             const bpmPanel = document.getElementById('bpm-panel');
             if (bpmPanel) bpmPanel.classList.add('hidden');
             const tempoDrawer = document.getElementById('tempo-adjust-drawer');

@@ -102,6 +102,74 @@ class TestAudioAnalyzerContract(unittest.TestCase):
         self.assertIsNone(res["key1"])
         self.assertIsNone(res["waveform"])
 
+    def test_real_essentia_wasm_boots_in_worker_sandbox_without_document(self):
+        res = self._run_node("""
+            const fs = require('fs');
+            const path = require('path');
+            const vm = require('vm');
+
+            // Simulate a real browser Web Worker global scope (NO document global, native VM intrinsics!)
+            const workerGlobal = {
+                console,
+                TextDecoder,
+                WebAssembly,
+                setTimeout,
+                clearTimeout,
+                setInterval,
+                clearInterval,
+                location: { href: 'http://127.0.0.1:8000/static/audio_analyzer_worker.js' },
+                fetch: async (url) => {
+                    const localPath = path.join(process.cwd(), 'app', url.replace(/^\\//, ''));
+                    const bytes = fs.readFileSync(localPath);
+                    return {
+                        ok: true,
+                        status: 200,
+                        arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+                    };
+                },
+                postMessage() {}
+            };
+            workerGlobal.self = workerGlobal;
+            const ctx = vm.createContext(workerGlobal);
+            workerGlobal.importScripts = (...urls) => {
+                for (const u of urls) {
+                    const localPath = path.join(process.cwd(), 'app', u.replace(/^\\//, ''));
+                    vm.runInContext(fs.readFileSync(localPath, 'utf8'), ctx);
+                }
+            };
+
+            const workerSrc = fs.readFileSync('./app/static/audio_analyzer_worker.js', 'utf8');
+            vm.runInContext(workerSrc, ctx);
+
+            // Feed a 4-second synthetic 128 BPM + A minor chord PCM buffer through self.onmessage
+            const sr = 22050;
+            const pcm = new Float32Array(sr * 4);
+            const beatSamples = Math.round(sr * 60 / 128);
+            for (let i = 0; i < pcm.length; i++) {
+                // A minor triad (A3=220, C4=261.63, E4=329.63) + 128 BPM kick
+                const chord = 0.25 * (Math.sin(2*Math.PI*220*i/sr) + Math.sin(2*Math.PI*261.63*i/sr) + Math.sin(2*Math.PI*329.63*i/sr));
+                const beatPhase = i % beatSamples;
+                const kick = beatPhase < 350 ? 0.6 * Math.exp(-beatPhase / 80) * Math.sin(2*Math.PI*90*beatPhase/sr) : 0;
+                pcm[i] = chord + kick;
+            }
+            workerGlobal.postMessage = (msg) => {
+                console.log(JSON.stringify({
+                    ok: msg.ok,
+                    status: msg.result && msg.result.analysis_status,
+                    error: msg.result && msg.result.analysis_error,
+                    hasWaveform: Boolean(msg.result && msg.result.waveform && msg.result.waveform.low.length === 180),
+                    hasBpm: Boolean(msg.result && msg.result.bpm >= 40 && msg.result.bpm <= 300),
+                    key1: msg.result && msg.result.key1
+                }));
+            };
+            workerGlobal.onmessage({ data: { jobId: 1, pcm, sampleRate: sr, buckets: 180 } });
+        """)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["status"], "complete")
+        self.assertIsNone(res["error"])
+        self.assertTrue(res["hasWaveform"])
+        self.assertTrue(res["hasBpm"])
+
 
 if __name__ == "__main__":
     unittest.main()

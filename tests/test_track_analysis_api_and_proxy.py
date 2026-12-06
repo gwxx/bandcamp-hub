@@ -264,6 +264,40 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         worker_resp = self.client.get("/static/audio_analyzer_worker.js")
         self.assertEqual(worker_resp.status_code, 200)
 
+    def test_legacy_release_bpm_endpoint_updates_track_lock_and_completeness_coherently(self):
+        resp = self.client.patch("/api/releases/1/bpm", json={"bpm": 132.5})
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertEqual(data["bpm"], 132.5)
+        self.assertEqual(data["completeness"]["state"], "partial")
+
+        rel = self.client.get("/api/releases?filter=all").json()["weeks"][0]["releases"][0]
+        self.assertEqual(rel["tracks"][0]["bpm"], 132.5)
+        self.assertTrue(rel["tracks"][0]["bpm_locked"])
+
+    def test_representative_release_sync_preserves_locked_sibling_over_auto_analysis(self):
+        # User manually locks BPM=135 & Key=9A on Track 1
+        r_lock = self.client.patch(
+            "/api/releases/1/tracks/1/analysis",
+            json={"bpm": 135.0, "bpm_locked": True, "key1": "9A", "key_locked": True, "is_auto": False},
+        )
+        self.assertEqual(r_lock.status_code, 200)
+
+        # Auto-analysis finishes on Track 0 with 122 / 7A -> must NOT clobber locked Release BPM/Key!
+        r_auto = self.client.patch(
+            "/api/releases/1/tracks/0/analysis",
+            json={
+                "bpm": 122.0,
+                "key1": "7A",
+                "waveform": {"low": [10], "mid": [10], "high": [10]},
+                "analysis_status": "complete",
+                "is_auto": True,
+            },
+        )
+        self.assertEqual(r_auto.status_code, 200)
+        self.assertEqual(r_auto.json()["release_bpm"], 135.0)
+        self.assertEqual(r_auto.json()["release_key"], "9A")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -664,6 +664,54 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertIn("4_2", st["auditionHistory"])
         self.assertTrue(st["dockChecked"])
 
+    @patch("httpx.AsyncClient")
+    def test_close_in_compact_mode_preserves_tracklist_and_reanalyze_release_runs_with_preload_off(self, mock_client_cls):
+        from unittest.mock import MagicMock
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.headers = {}
+        async def fake_chunks(chunk_size=65536):
+            yield b"MOCK_MP3_BYTES"
+        mock_resp.aiter_bytes = fake_chunks
+
+        class StreamCtx:
+            async def __aenter__(self):
+                return mock_resp
+            async def __aexit__(self, *args):
+                pass
+
+        mock_client = MagicMock()
+        mock_client.stream.return_value = StreamCtx()
+
+        class ClientCtx:
+            async def __aenter__(self):
+                return mock_client
+            async def __aexit__(self, *args):
+                pass
+
+        mock_client_cls.return_value = ClientCtx()
+
+        s = self._new_session(
+            initial_storage={"bc_hub_auto_preload": "false"},
+            mock_worker_config={"delayMs": 50},
+        )
+        # Switch to compact, close, reopen, and expand back to full -> tracklist rows MUST remain visible!
+        s.act("click_card", releaseId=1)
+        s.act("click_deck_compact")
+        s.act("click_deck_close")
+        s.act("click_card", releaseId=1)
+        st = s.act("click_deck_compact")
+        self.assertEqual(st["deckMode"], "full")
+        self.assertTrue(st["deckTracklistVisible"])
+        self.assertEqual(len(st["deckTrackRows"]), 2)
+
+        # Explicit "Re-analyze entire Release" MUST analyze sibling Track 1 even when auto_preload is disabled!
+        s.act("click_reanalyze_release")
+        st = s.act("advance_time", ms=2000)
+        t1_calls = [e for e in st["fetchLog"] if "releases/1/stream-proxy?track_index=1" in e["url"]]
+        self.assertGreaterEqual(len(t1_calls), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

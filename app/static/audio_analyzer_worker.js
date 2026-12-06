@@ -234,6 +234,13 @@
     async function loadEssentiaWasm() {
         if (essentiaInstancePromise) return essentiaInstancePromise;
         essentiaInstancePromise = (async () => {
+            // essentia-wasm.web.js expects `document.currentScript` even inside Web Workers
+            if (typeof document === 'undefined' && typeof self !== 'undefined') {
+                self.document = {
+                    currentScript: { src: '/static/vendor/essentia/essentia-wasm.web.js' },
+                    title: ''
+                };
+            }
             if (typeof importScripts === 'function') {
                 importScripts('/static/vendor/essentia/essentia-wasm.web.js');
                 importScripts('/static/vendor/essentia/essentia.js-core.js');
@@ -247,7 +254,10 @@
                 ? await wasmFactory({ locateFile: (file) => `/static/vendor/essentia/${file}` })
                 : wasmFactory;
             return new EssentiaCtor(wasmModule);
-        })();
+        })().catch((err) => {
+            essentiaInstancePromise = null;
+            throw err;
+        });
         return essentiaInstancePromise;
     }
 
@@ -356,6 +366,7 @@
         classifyConfidence,
         computeThreeBandWaveform,
         estimateBpmPureJs,
+        loadEssentiaWasm,
         analyzePcmWithFallback
     };
 
@@ -372,7 +383,5 @@
                 self.postMessage({ jobId, ok: false, error: String(err && err.message || err) });
             }
         };
-    } else if (root) {
-        root.BandcampAnalyzerCore = api;
     }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
