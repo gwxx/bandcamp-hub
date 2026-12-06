@@ -45,12 +45,24 @@ _Avoid_: Database Cache, Ephemeral Store, Rolling Log
 ## DJ & Audition Concepts
 
 **Base BPM**:
-The canonical, inherent tempo (in beats per minute) of a Release, analyzed or manually set by the user, stored within the valid range of 40.0 to 300.0.
-_Avoid_: Song Speed, Song BPM, Track BPM, Master Tempo
+The canonical, inherent tempo (in beats per minute, stored within 40.0 to 300.0) of a **Track** (cached per-Track in `tracks_json`), with the representative **Track**'s value automatically synchronized to the parent **Release** when not manually locked.
+_Avoid_: Song Speed, Song BPM, Master Tempo
 
 **Effective BPM**:
-The real-time playback tempo after applying the master pitch rate multiplier (0.80x ~ 1.20x), calculated dynamically as `Base BPM * Pitch`.
+The real-time playback tempo after applying the pitch multiplier (`0.80x ~ 1.20x` standard, `0.92x ~ 1.08x` fine mode), calculated dynamically as `Base BPM * Pitch`.
 _Avoid_: Current BPM, Altered Speed, Staged Tempo
+
+**Dual Key (`K1` / `K2`)**:
+The primary (`K1`) and secondary (`K2`) tonal center estimates for a **Track**, persisted in canonical Camelot notation (`1A–12B`) with optional musical key display (`A minor`, `D major`) and per-key confidence indicators (`high`, `medium`, `low`).
+_Avoid_: Chord, Pitch Class, Single Key
+
+**Analysis Completeness**:
+The four-state analysis status shown on **Release** cards, **Track** rows, and the **Floating Deck** summary readout: **Complete** (green), **Partial** (amber, incomplete fields or subset of playable **Tracks** analyzed), **Unanalyzed** (gray / persisted `pending`), and **Failed** (red, paired with retry).
+_Avoid_: Cache Status, Scan Flag, Error State
+
+**Floating Deck**:
+The translucent, draggable floating player supporting three collapse modes (Full Deck, Compact Deck, Mini Pill), Dark/Light frosted-glass themes, 3-band frequency waveform scrubbing, collapsible Tempo Adjust (`Key Lock`), and sortable **Track** tables.
+_Avoid_: Bottom Bar, Mini Player, Overlay Popup
 
 **Audition History**:
 The audit record tracking individual **Tracks** within a **Release** that have been sampled, visually dimming their appearance until the parent **Release** is reset to unlistened.

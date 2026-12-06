@@ -774,7 +774,15 @@
         </div>
     </div>
 
-    <!-- JavaScript 核心控制邏輯 -->
+    <!-- JavaScript 核心控制邏輯
+         Section Map (for quick navigation):
+         1. Global State, Audition Timer & Completeness Helpers
+         2. Floating Deck Shell (Drag, 3-Stage Collapse, Dual Glass Theme, Tempo Adjust)
+         3. Dual-Key Editing, Manual Locking & Tracklist Sorting
+         4. 3-Band Waveform Canvas & Web Worker Serial Preload Queue (429 Backoff)
+         5. Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh
+         6. Timeline Rendering, Curation State Machine, Playback & Keyboard Shortcuts
+    -->
     <script>
         let currentFilter = 'unlistened';
         let currentQuery = '';

@@ -7,6 +7,8 @@
 //   click_filter { filter: 'unlistened'|'all'|'starred' } | press_key { key }
 //   advance_time { ms, duration? } | set_duration { duration } | audio_ended
 //   set_document_hidden { hidden } | clear_scroll_log | close_player
+const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 const readline = require('readline');
 
@@ -533,12 +535,21 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
     doc.body = new ElementNode('body', doc);
     doc.activeElement = doc.body;
 
-    // Extract body HTML without scripts, and extract the main inline script
+    // Extract body HTML without scripts, loading local /static/*.js scripts and inline scripts in order
     const bodyMatch = htmlSource.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
     const bodyFull = bodyMatch ? bodyMatch[1] : htmlSource;
     const scripts = [];
-    const bodyWithoutScripts = bodyFull.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gi, (_, code) => {
-        scripts.push(code);
+    const repoRoot = path.resolve(__dirname, '..');
+    const bodyWithoutScripts = bodyFull.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi, (_, attrs, code) => {
+        const srcMatch = attrs && attrs.match(/\bsrc=["']([^"']+)["']/i);
+        if (srcMatch && srcMatch[1].startsWith('/static/')) {
+            const localFile = path.join(repoRoot, 'app', srcMatch[1].replace(/^\//, ''));
+            if (fs.existsSync(localFile)) {
+                scripts.push(fs.readFileSync(localFile, 'utf8'));
+            }
+        } else if (code && code.trim()) {
+            scripts.push(code);
+        }
         return '';
     });
     parseHTMLInto(bodyWithoutScripts, doc.body, doc);

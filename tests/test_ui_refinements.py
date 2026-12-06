@@ -204,12 +204,13 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn('openSettings();', self.html_content)
 
     def test_progressive_escape_hierarchy_and_popover_cleanup(self):
-        """Verify closePlayer cleans up both bpm-panel and multi-track-drawer, and Escape handling has tiered hierarchy."""
+        """Verify closePlayer cleans up floating popovers and Escape handling preserves tiered hierarchy."""
         close_player_match = re.search(r'function closePlayer\(\)\s*\{([^}]+)\}', self.html_content)
         self.assertIsNotNone(close_player_match)
         close_player_body = close_player_match.group(1)
-        self.assertIn('multi-track-drawer', close_player_body)
         self.assertIn('bpm-panel', close_player_body)
+        self.assertIn('tempo-adjust-drawer', close_player_body)
+        self.assertIn('deck-settings-menu', close_player_body)
 
         # Tiered Escape hierarchy with preventDefault()
         self.assertIn("e.key === 'Escape'", self.html_content)
