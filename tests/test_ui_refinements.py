@@ -146,10 +146,9 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn('2000', self.html_content)
         # Verify T/t key event listener
         self.assertIn("e.key === 't' || e.key === 'T'", self.html_content)
-        # Verify explicit exclusion of half/double speed buttons
-        self.assertNotIn('>÷2<', self.html_content)
-        self.assertNotIn('>×2<', self.html_content)
-        self.assertNotIn('>x2<', self.html_content)
+        # Verify octave correction buttons (÷2 / ×2) per Floating Deck spec
+        self.assertIn('>÷2<', self.html_content)
+        self.assertIn('>×2<', self.html_content)
         # Ticket 02 remediation: no auto-focus trapping T key, clampBpm helper, and real-time staged BPM sync
         self.assertNotIn('customInput.focus()', self.html_content)
         self.assertIn('function clampBpm(val)', self.html_content)
@@ -182,25 +181,19 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn('bandcamp_hub_sync_limit', self.html_content)
         self.assertIn('limit=', self.html_content)
 
-    def test_player_dock_full_width_docked_at_bottom(self):
-        """Verify player dock is docked at bottom-0, full-width, with expanded track and center containers."""
+    def test_player_dock_floating_deck_layout(self):
+        """Verify player dock uses the translucent floating Deck anchored bottom-right instead of a full-width bottom bar."""
         self.assertIn('id="player-dock"', self.html_content)
-        # Check player-dock tag classes
         dock_match = re.search(r'<footer[^>]*id="player-dock"[^>]*>', self.html_content)
         self.assertIsNotNone(dock_match)
         dock_tag = dock_match.group(0)
-        self.assertIn('bottom-0', dock_tag)
-        self.assertIn('w-full', dock_tag)
-        self.assertNotIn('bottom-6', dock_tag)
-
-        # Check track title container has max-w-xs
-        self.assertIn('max-w-xs', self.html_content)
-        # Check center controls has max-w-4xl
-        self.assertIn('max-w-4xl', self.html_content)
-        # Check drawer has max-w-5xl
-        self.assertIn('max-w-5xl', self.html_content)
-        # Check bpm-panel has bottom-full mb-3
-        self.assertIn('bottom-full mb-3', self.html_content)
+        self.assertIn('bottom-6', dock_tag)
+        self.assertIn('right-6', dock_tag)
+        self.assertNotIn('inset-x-0', dock_tag)
+        self.assertIn('data-deck-mode="full"', dock_tag)
+        self.assertIn('data-deck-theme="dark"', dock_tag)
+        self.assertIn('id="deck-mini-pill"', self.html_content)
+        self.assertIn('id="tempo-adjust-drawer"', self.html_content)
 
     def test_sync_toast_banner_structure_and_behavior(self):
         """Verify #sync-toast-banner, openSettings link, close button, and showSyncToast handler."""
@@ -250,25 +243,19 @@ class TestUIRefinements(unittest.TestCase):
         # 4. Exit hooks (closePlayer and beforeunload) flush pending commit
         self.assertIn('beforeunload', self.html_content)
 
-    def test_player_dock_fixed_left_metadata_and_dynamic_tooltips(self):
-        """Ticket 01: Verify left metadata column has fixed w-80 max-w-xs min-w-0 width, inner flex shrink guards, and dynamic full-text hover tooltips."""
-        # 1. Left metadata container must lock fixed 320px width (w-80) alongside max-w-xs and min-w-0
-        metadata_block_match = re.search(
-            r'<div[^>]*class="([^"]*\bw-80\b[^"]*\bmax-w-xs\b[^"]*\bmin-w-0\b[^"]*)"[^>]*>\s*<div[^>]*class="([^"]*\bmin-w-0\b[^"]*)"[^>]*>\s*<button[^>]*id="dock-title-link"[^>]*class="([^"]*)"',
-            self.html_content,
-            re.DOTALL,
-        )
-        self.assertIsNotNone(metadata_block_match)
-        title_btn_classes = metadata_block_match.group(3)
+    def test_player_dock_header_truncation_and_dynamic_tooltips(self):
+        """Verify floating Deck header maintains flex shrink guards, truncation, and dynamic full-text hover tooltips."""
+        title_match = re.search(r'<button[^>]*id="dock-title-link"[^>]*class="([^"]*)"', self.html_content)
+        self.assertIsNotNone(title_match)
+        title_btn_classes = title_match.group(1)
         self.assertIn("min-w-0", title_btn_classes)
         self.assertIn("truncate", title_btn_classes)
 
-        # 2. Artist link must maintain single-line truncation
         artist_match = re.search(r'<a[^>]*id="dock-artist-link"[^>]*class="([^"]*)"', self.html_content)
         self.assertIsNotNone(artist_match)
         self.assertIn("truncate", artist_match.group(1))
 
-        # 3. playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
+        # playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
         self.assertIn("const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;", self.html_content)
         self.assertIn("titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;", self.html_content)
         self.assertIn("artistLink.title = `${rel.artist} — 前往藝人頁面`;", self.html_content)

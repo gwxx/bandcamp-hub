@@ -1,0 +1,15 @@
+# 05: Dual-Key Notation Toggle, Manual BPM/Key Locking & Four-Color Completeness Indicators
+
+**What to build:** Complete the DJ curation metadata and visual completeness experience across both the floating Deck and **Weekly Digest** timeline cards: display dual keys (`K1` and `K2`) in Camelot notation by default with musical key tooltips and a persisted Camelot ↔ Musical notation toggle; render three-tier confidence dots (`green` / `amber` / `gray`); allow click-to-edit BPM (`÷2`, `×2`, `-1`, `+1`, numeric entry, Tap Tempo `T`) and click-to-promote `K2 → K1` or manual Key selection with automatic manual-override locking (plus explicit unlock); and surface clear four-color analysis completeness indicators (Green complete, Amber partial/incomplete with `X/Y 已分析` detail, Gray unanalyzed, Red failed) on both timeline **Release** cards and floating Deck **Track** rows.
+
+**Blocked by:** 02 (Active-Track Auto-Analysis Tracer Bullet (Local WASM Worker, Proxy Resilience & SQLite Cache))
+
+**Status:** resolved
+
+- [x] Active **Track** and **Track** table rows display `K1` and `K2` in Camelot notation (e.g., `8A`, `10B`) by default with corresponding musical key names (e.g., `A minor`, `D major`) in hover tooltips, and a persisted Deck settings toggle switches notation between Camelot and Musical everywhere in the Deck and **Release** badges.
+- [x] Confidence dots next to BPM, `K1`, and `K2` visually distinguish high confidence (green), medium/ambiguous confidence (amber), and pending/unavailable (gray).
+- [x] Clicking the BPM readout opens inline edit controls supporting `÷2`, `×2`, `-1`, `+1`, direct numeric entry (`40.0–300.0`), and Tap Tempo (`T`), persisting directly to SQLite with `bpm_locked = true`; clicking `K2` allows one-click promotion (`K2 → K1`) or manual key entry persisted with `key_locked = true`.
+- [x] Re-analyzing a **Track** or **Release** never overwrites manually locked BPM or Key values until the user explicitly triggers unlock/reset inside the edit control.
+- [x] Each **Track** row in the floating Deck displays a four-color analysis completeness indicator: Green (BPM + Key + waveform complete), Amber (partial/incomplete, such as manual BPM-only or JS fallback missing Key/waveform), Gray (unanalyzed/pending), and Red (failed).
+- [x] Each **Release** card on the **Weekly Digest** timeline displays a matching four-color analysis completeness indicator alongside its BPM/Key badge without redesigning the main card layout: Green when 100% of playable **Tracks** are complete, Amber when partially analyzed or incomplete (with hover tooltip reporting exact counts such as `已分析 2/5 首` and failure count if any), Gray when unanalyzed, and Red when all attempted **Tracks** failed with zero completed results.
+- [x] Manual overrides and completeness colors stay coherent with representative `releases.bpm` / `releases.key` syncing and existing `PATCH /api/releases/{id}/bpm` compatibility, verified end-to-end in the unified player harness and API contract tests.

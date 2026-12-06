@@ -142,6 +142,56 @@
             backdrop-filter: blur(16px) saturate(180%);
             -webkit-backdrop-filter: blur(16px) saturate(180%);
         }
+
+        /* Floating Deck 雙主題磨砂玻璃樣式 */
+        .deck-glass-card {
+            background: rgba(16, 16, 24, 0.78);
+            backdrop-filter: blur(22px) saturate(180%);
+            -webkit-backdrop-filter: blur(22px) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            box-shadow: 0 24px 56px -12px rgba(0, 0, 0, 0.82), 0 0 24px -6px rgba(6, 182, 212, 0.22);
+            color: #f4f4f5;
+        }
+        .deck-subsurface {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+        }
+        .deck-divider {
+            border-color: rgba(255, 255, 255, 0.08);
+        }
+        .deck-muted {
+            color: #a1a1aa;
+        }
+        [data-deck-theme="light"] .deck-glass-card {
+            background: rgba(248, 248, 250, 0.84);
+            backdrop-filter: blur(22px) saturate(160%);
+            -webkit-backdrop-filter: blur(22px) saturate(160%);
+            border: 1px solid rgba(15, 23, 42, 0.14);
+            box-shadow: 0 24px 56px -14px rgba(0, 0, 0, 0.38);
+            color: #18181b;
+        }
+        [data-deck-theme="light"] .deck-subsurface {
+            background: rgba(15, 23, 42, 0.055);
+            border: 1px solid rgba(15, 23, 42, 0.09);
+        }
+        [data-deck-theme="light"] .deck-divider {
+            border-color: rgba(15, 23, 42, 0.10);
+        }
+        [data-deck-theme="light"] .deck-muted {
+            color: #52525b;
+        }
+        [data-deck-theme="light"] .deck-primary-text {
+            color: #18181b;
+        }
+        @keyframes deck-shimmer {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+        }
+        .deck-shimmer {
+            background: linear-gradient(90deg, rgba(6,182,212,0.06) 25%, rgba(6,182,212,0.22) 50%, rgba(6,182,212,0.06) 75%);
+            background-size: 200% 100%;
+            animation: deck-shimmer 1.6s linear infinite;
+        }
     </style>
 </head>
 <body class="bg-studio-950 text-zinc-100 min-h-screen flex flex-col font-sans select-none pb-40 custom-scrollbar antialiased">
@@ -297,280 +347,368 @@
         </button>
     </div>
 
-    <!-- 滿版貼底黑膠動態播放器 (Full-Width Docked Vinyl Player) -->
-    <footer id="player-dock" class="fixed bottom-0 inset-x-0 w-full z-50 transform translate-y-full transition-all duration-300 ease-out">
-        
-        <!-- 展開式多軌清單抽屜 (Multi-Track Drawer) -->
-        <div id="multi-track-drawer" class="hidden max-w-5xl mx-auto mb-2 rounded-2xl glass-panel border border-studio-border p-4 shadow-2xl space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
-            <div class="flex items-center justify-between border-b border-studio-border pb-2 px-1">
-                <span class="text-sm font-mono font-bold text-bc-400 flex items-center gap-1.5">
-                    <span>🎛️</span> <span id="drawer-release-title">Release Tracks</span>
-                </span>
-                <button onclick="toggleMultiTrackDrawer()" class="text-zinc-500 hover:text-zinc-300 text-sm">✕</button>
+    <!-- 半透明浮動 Deck 播放器 (Bandcamp Deck 風格，支援拖曳、三段收合與雙玻璃主題) -->
+    <footer id="player-dock" data-deck-mode="full" data-deck-theme="dark" data-tempo-range="standard" class="fixed bottom-6 right-6 w-[400px] max-w-[calc(100vw-2rem)] z-50 transform translate-y-full hidden transition-transform duration-300 ease-out">
+
+        <!-- 迷你膠囊模式 (Mini Pill) -->
+        <div id="deck-mini-pill" class="hidden deck-glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 select-none">
+            <img id="deck-mini-cover" src="" class="w-9 h-9 rounded-full object-cover border border-white/15 flex-shrink-0" onerror="handleImgError(this)">
+            <button id="deck-mini-play" onclick="togglePlayPause()" class="w-8 h-8 rounded-full bg-gradient-to-tr from-bc-500 to-bc-300 text-studio-950 font-black flex items-center justify-center flex-shrink-0 shadow-studio-glow" title="播放 / 暫停 (Space)">
+                <span id="deck-mini-play-icon" class="text-xs ml-0.5">▶</span>
+            </button>
+            <div class="flex-1 min-w-0">
+                <div id="deck-mini-title" class="text-xs font-bold truncate deck-primary-text">Title</div>
+                <div class="flex items-center justify-between gap-2 text-[10px] font-mono deck-muted mt-0.5">
+                    <span id="deck-mini-meta" class="truncate">-- BPM</span>
+                    <span id="deck-mini-time">0:00</span>
+                </div>
+                <div class="w-full h-1 rounded-full bg-studio-800/70 overflow-hidden mt-1">
+                    <div id="deck-mini-progress-fill" class="h-full w-0 bg-gradient-to-r from-bc-500 to-bc-300 rounded-full"></div>
+                </div>
             </div>
-            <div id="drawer-track-list" class="space-y-1">
-                <!-- 動態注入多軌 -->
-            </div>
+            <button id="deck-btn-restore" onclick="restoreDeckFromMini()" class="p-1.5 rounded-lg deck-subsurface hover:text-bc-400 transition text-xs font-mono" title="展開浮動 Deck">⤢</button>
+            <button onclick="closePlayer()" class="p-1.5 rounded-lg deck-subsurface hover:text-rose-400 transition text-xs font-mono" title="關閉播放器 (Esc)">✕</button>
         </div>
 
-        <!-- 滿版底部控制列主體 (頂部細邊框與毛玻璃暗色質感) -->
-        <div class="w-full bg-studio-900/95 backdrop-blur-xl border-t border-studio-border shadow-2xl px-6 py-3">
-            <div class="max-w-[1600px] w-full mx-auto flex items-center justify-between gap-6 relative group">
-            
-            <!-- 1. 左側：旋轉微型黑膠唱盤 + 曲目中繼資訊 -->
-            <div class="flex items-center space-x-3.5 min-w-0 flex-shrink-0">
-                <!-- 微型黑膠唱盤 -->
-                <div class="relative w-12 h-12 flex-shrink-0 flex items-center justify-center">
-                    <a id="dock-vinyl-link" href="#" target="_blank" rel="noopener noreferrer" title="在 Bandcamp 開啟">
-                        <div id="dock-vinyl-disc" class="w-12 h-12 rounded-full vinyl-grooves border border-zinc-800 flex items-center justify-center shadow-lg transition-transform duration-300">
-                            <img id="dock-cover" src="" class="w-6 h-6 rounded-full object-cover border border-zinc-900" onerror="handleImgError(this)">
+        <!-- 完整／精簡浮動卡片 (Full / Compact Deck) -->
+        <div id="deck-full-card" class="deck-glass-card rounded-2xl overflow-hidden flex flex-col max-h-[82vh]">
+
+            <!-- 1. 可拖曳標頭區 (Artist / Release / Track / 工具鍵) -->
+            <div id="deck-drag-handle" class="px-4 pt-3.5 pb-2.5 cursor-move select-none relative">
+                <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                        <!-- 微型黑膠唱盤 -->
+                        <div class="relative w-10 h-10 flex-shrink-0 flex items-center justify-center">
+                            <a id="dock-vinyl-link" href="#" target="_blank" rel="noopener noreferrer" title="在 Bandcamp 開啟">
+                                <div id="dock-vinyl-disc" class="w-10 h-10 rounded-full vinyl-grooves border border-zinc-800 flex items-center justify-center shadow-lg transition-transform duration-300">
+                                    <img id="dock-cover" src="" class="w-5 h-5 rounded-full object-cover border border-zinc-900" onerror="handleImgError(this)">
+                                </div>
+                            </a>
+                            <div id="dock-tonearm" class="tonearm-rest absolute -top-1 -right-1 w-3.5 h-4 pointer-events-none text-zinc-400 text-[10px]">\</div>
                         </div>
-                    </a>
-                    <!-- 微型唱針 -->
-                    <div id="dock-tonearm" class="tonearm-rest absolute -top-1 -right-1 w-4 h-5 pointer-events-none text-zinc-400 text-xs">
-                        \
+
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <a id="dock-artist-link" href="#" target="_blank" rel="noopener noreferrer" class="text-sm font-extrabold truncate hover:text-bc-400 transition deck-primary-text" title="前往藝人頁面">
+                                    Artist
+                                </a>
+                                <span id="dock-track-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded deck-subsurface text-bc-400 font-mono flex-shrink-0">多軌</span>
+                            </div>
+                            <button onclick="jumpToActiveReleaseCard()" id="dock-title-link" class="min-w-0 w-full text-xs font-semibold truncate deck-muted hover:text-bc-400 transition text-left block mt-0.5" title="點擊捲動至發行卡片">
+                                Title
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 右上角工具組：設定、最小化、關閉 -->
+                    <div class="flex items-center gap-1 flex-shrink-0">
+                        <button id="deck-btn-settings" onclick="toggleDeckSettings()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs" title="Deck 設定">🔧</button>
+                        <button id="deck-btn-minimize" onclick="minimizeDeckToMini()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs font-mono" title="收合為迷你膠囊">—</button>
+                        <button id="deck-btn-close" onclick="closePlayer()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-rose-400 transition flex items-center justify-center text-xs font-mono" title="關閉播放器 (Esc)">✕</button>
                     </div>
                 </div>
 
-                <!-- 曲目與藝人標題 (支援點擊展開多軌清單，固定寬度 w-80 / max-w-xs 防止播放鍵位移) -->
-                <div class="w-80 max-w-xs min-w-0">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                        <button onclick="jumpToActiveReleaseCard(); toggleMultiTrackDrawer();" id="dock-title-link" class="min-w-0 text-sm font-bold text-zinc-100 truncate hover:text-bc-400 transition text-left block" title="點擊展開全曲目清單並捲動至卡片">
-                            Title
+                <!-- 第二列快捷操作：收藏、已聽、原站外連 -->
+                <div class="flex items-center justify-between mt-2 pt-2 border-t deck-divider">
+                    <div id="drawer-release-title" class="text-[11px] font-mono deck-muted truncate pr-2">Release Tracks</div>
+                    <div class="flex items-center gap-1.5 flex-shrink-0">
+                        <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">⭐</button>
+                        <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽 (L)">
+                            <span id="dock-listen-icon-wrap">
+                                <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
+                            </span>
                         </button>
-                        <span id="dock-track-badge" class="hidden text-[11px] px-1.5 py-0.2 rounded bg-studio-800 text-bc-400 border border-studio-border font-mono flex-shrink-0">多軌</span>
+                        <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
+                            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/></svg>
+                        </a>
                     </div>
-                    <a id="dock-artist-link" href="#" target="_blank" class="block text-xs text-zinc-400 truncate hover:text-zinc-200 transition" title="前往藝人頁面">
-                        Artist
-                    </a>
+                </div>
+
+                <!-- Deck 設定浮出選單 -->
+                <div id="deck-settings-menu" class="hidden absolute right-4 top-12 w-60 deck-glass-card rounded-xl p-3 shadow-2xl space-y-2 z-50 text-xs font-mono">
+                    <div class="flex items-center justify-between border-b deck-divider pb-1.5">
+                        <span class="font-bold text-bc-400">Deck 設定</span>
+                        <button onclick="toggleDeckSettings()" class="deck-muted hover:text-bc-400">✕</button>
+                    </div>
+                    <button id="deck-btn-theme-toggle" onclick="toggleDeckTheme()" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg deck-subsurface hover:border-bc-500/40 transition">
+                        <span>玻璃主題</span>
+                        <span id="deck-theme-label" class="text-bc-400 font-bold">深色 Studio</span>
+                    </button>
+                    <button id="deck-btn-key-notation" onclick="toggleKeyNotation()" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg deck-subsurface hover:border-bc-500/40 transition">
+                        <span>調性記譜</span>
+                        <span id="deck-key-notation-label" class="text-bc-400 font-bold">Camelot</span>
+                    </button>
+                    <button id="deck-btn-preload-toggle" onclick="toggleAutoPreload()" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg deck-subsurface hover:border-bc-500/40 transition">
+                        <span>背景預載其餘曲目</span>
+                        <span id="deck-preload-label" class="text-emerald-400 font-bold">開啟</span>
+                    </button>
+                    <div class="pt-1 border-t deck-divider flex gap-1.5">
+                        <button id="deck-btn-reanalyze-track" onclick="reanalyzeCurrentTrack()" class="flex-1 py-1 px-2 rounded-lg deck-subsurface hover:text-bc-400 transition text-[11px]">重算本曲</button>
+                        <button id="deck-btn-reanalyze-release" onclick="reanalyzeActiveRelease()" class="flex-1 py-1 px-2 rounded-lg deck-subsurface hover:text-bc-400 transition text-[11px]">重算整張</button>
+                    </div>
                 </div>
             </div>
 
-            <!-- 2. 中間：核心控制鍵 + DJ BPM 變速膠囊 + 傳統進度條 (擴充至 max-w-4xl) -->
-            <div class="flex-1 max-w-4xl flex items-center space-x-4 px-2 min-w-0">
-                
-                <!-- 核心播放按鈕組 (圖示加大至 w-5 h-5，主播放鍵加大至 w-11 h-11) -->
-                <div class="flex items-center space-x-1.5">
-                    <!-- 倒帶 10 秒 (增大二度至 h-9 px-3 text-sm font-bold) -->
-                    <button onclick="seekRelative(-10)" class="text-zinc-400 hover:text-bc-400 hover:bg-studio-800 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-1 px-3 h-9 flex-shrink-0" title="倒帶 10 秒 (←)">
-                        <span class="text-sm">⏪</span><span>10</span>
-                    </button>
+            <!-- 2. 互動波形與進度條區域 -->
+            <div class="px-4 pb-2">
+                <div id="progress-bar-container" class="relative h-16 rounded-xl deck-subsurface overflow-hidden cursor-pointer group/progress select-none flex items-center px-2">
+                    <!-- 懸停時間預覽 Tooltip -->
+                    <div id="progress-hover-tooltip" class="absolute top-1 hidden -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-studio-900/95 border border-bc-500/40 text-[10px] font-mono text-bc-400 pointer-events-none shadow-lg z-30">
+                        0:00
+                    </div>
 
-                    <!-- 上一首 -->
-                    <button onclick="playPrevTrack()" class="p-2 text-zinc-400 hover:text-white hover:bg-studio-800 rounded-full transition" title="上一首 ([)">
-                        <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-                    </button>
-                    
-                    <!-- 播放 / 暫停按鈕 (加大至 w-11 h-11) -->
-                    <button id="btn-main-play" onclick="togglePlayPause()" class="w-11 h-11 bg-gradient-to-tr from-bc-500 to-bc-300 hover:from-bc-400 hover:to-bc-200 text-studio-950 font-black rounded-full flex items-center justify-center shadow-studio-glow transition transform hover:scale-105 active:scale-95 flex-shrink-0" title="播放 / 暫停 (Space)">
-                        <span id="play-icon" class="text-base ml-0.5">▶</span>
-                    </button>
-                    
-                    <!-- 下一首 -->
-                    <button onclick="playNextTrack()" class="p-2 text-zinc-400 hover:text-white hover:bg-studio-800 rounded-full transition" title="下一首 (])">
-                        <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-                    </button>
+                    <!-- 三頻段波形 Canvas (有資料時淡入顯示) -->
+                    <canvas id="deck-waveform-canvas" class="hidden absolute inset-0 w-full h-full z-10 pointer-events-none transition-opacity duration-300"></canvas>
 
-                    <!-- 快轉 10 秒 (增大二度至 h-9 px-3 text-sm font-bold) -->
-                    <button onclick="seekRelative(10)" class="text-zinc-400 hover:text-bc-400 hover:bg-studio-800 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-1 px-3 h-9 flex-shrink-0" title="快轉 10 秒 (→)">
-                        <span>10</span><span class="text-sm">⏩</span>
-                    </button>
+                    <!-- 分析前／降級即時可拖曳線性進度條 -->
+                    <div id="deck-fallback-progress" class="relative w-full h-2 rounded-full bg-studio-800/80 overflow-hidden border border-studio-border z-10">
+                        <span class="absolute left-[33.33%] top-0 bottom-0 w-0.5 bg-white/20 z-10 pointer-events-none"></span>
+                        <span class="absolute left-[50%] top-0 bottom-0 w-0.5 bg-white/25 z-10 pointer-events-none"></span>
+                        <span class="absolute left-[66.66%] top-0 bottom-0 w-0.5 bg-white/20 z-10 pointer-events-none"></span>
+                        <div id="progress-bar-fill" class="bg-gradient-to-r from-bc-500 to-bc-300 h-full w-0 rounded-full relative"></div>
+                    </div>
+
+                    <!-- 發光滑塊 Thumb -->
+                    <span id="progress-bar-thumb" class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full opacity-0 group-hover/progress:opacity-100 transition-opacity shadow-studio-glow pointer-events-none z-20"></span>
+
+                    <!-- 下載／分析階段覆層標籤 -->
+                    <div id="deck-analysis-stage" class="hidden absolute bottom-1.5 right-2 px-2 py-0.5 rounded-md bg-studio-950/85 border border-bc-500/40 text-[10px] font-mono text-bc-300 z-20 pointer-events-none">
+                        分析中...
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 播放控制膠囊列 -->
+            <div class="px-4 pb-2 space-y-2">
+                <div class="rounded-xl deck-subsurface px-2.5 py-1.5 flex items-center justify-between gap-1.5">
+                    <!-- 靜音與音量 -->
+                    <div class="flex items-center gap-1">
+                        <button id="btn-mute" onclick="toggleMute()" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 text-base transition" title="靜音 (M)">🔊</button>
+                        <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" class="w-12 h-1.5" oninput="changeVolume(this.value)">
+                    </div>
+
+                    <!-- 核心播放組 -->
+                    <div class="flex items-center gap-0.5">
+                        <button onclick="seekRelative(-10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="倒帶 10 秒 (←)">
+                            <span class="text-xs">⏪</span><span>10</span>
+                        </button>
+                        <button onclick="playPrevTrack()" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="上一首 ([)">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                        </button>
+                        <button id="btn-main-play" onclick="togglePlayPause()" class="w-9 h-9 bg-gradient-to-tr from-bc-500 to-bc-300 hover:from-bc-400 hover:to-bc-200 text-studio-950 font-black rounded-full flex items-center justify-center shadow-studio-glow transition transform hover:scale-105 active:scale-95 flex-shrink-0" title="播放 / 暫停 (Space)">
+                            <span id="play-icon" class="text-sm ml-0.5">▶</span>
+                        </button>
+                        <button onclick="playNextTrack()" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="下一首 (])">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                        </button>
+                        <button onclick="seekRelative(10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="快轉 10 秒 (→)">
+                            <span>10</span><span class="text-xs">⏩</span>
+                        </button>
+                    </div>
+
+                    <!-- 轉盤 Tempo 開關 -->
+                    <button id="deck-btn-tempo" onclick="toggleTempoDrawer()" class="w-8 h-8 rounded-full deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-sm flex-shrink-0" title="展開 / 收折 TEMPO ADJUST">🎛️</button>
                 </div>
 
-                <!-- 比例跳轉 Cue 標籤、DJ BPM 控制器與傳統線性進度條 -->
-                <div class="flex-1 flex flex-col justify-center space-y-1.5 min-w-0">
-                    <div class="flex items-center justify-between px-0.5">
-                        <!-- 快速比例跳轉 Cue 點 + DJ BPM 控制器膠囊 -->
-                        <div class="flex items-center space-x-1.5">
-                            <button onclick="jumpToFraction(1/3)" class="px-2 py-0.5 rounded bg-studio-800/80 hover:bg-bc-500/20 text-[11px] font-mono text-zinc-400 hover:text-bc-400 border border-studio-border hover:border-bc-500/40 transition" title="跳至 1/3 (數字鍵 1)">
-                                1/3
+                <!-- Cue 跳轉、時間與隨機/循環 -->
+                <div class="flex items-center justify-between text-[11px] font-mono px-0.5">
+                    <div class="flex items-center gap-1">
+                        <button onclick="jumpToFraction(1/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/3 (數字鍵 1)">1/3</button>
+                        <button onclick="jumpToFraction(0.5)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/2 (數字鍵 2)">1/2</button>
+                        <button onclick="jumpToFraction(2/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 2/3 (數字鍵 3)">2/3</button>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span>
+                            <span id="time-current" class="deck-primary-text">0:00</span>
+                            <span class="deck-muted">/</span>
+                            <span id="time-duration" class="deck-muted">0:00</span>
+                        </span>
+                        <button id="btn-shuffle" onclick="toggleShuffle()" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="隨機播放">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                        </button>
+                        <button id="btn-loop" onclick="toggleLoop()" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="循環播放">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 4. 可折疊 TEMPO ADJUST 面板 -->
+            <div id="tempo-adjust-drawer" class="hidden px-4 pb-2.5">
+                <div class="rounded-xl deck-subsurface p-3 space-y-2 text-xs font-mono">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold tracking-wider deck-muted uppercase">TEMPO ADJUST</span>
+                        <div class="flex items-center gap-2">
+                            <label class="flex items-center gap-1.5 cursor-pointer text-[11px]">
+                                <input id="tempo-key-lock" type="checkbox" checked onchange="toggleKeyLock(this.checked)" class="accent-bc-500 cursor-pointer">
+                                <span>Key Lock</span>
+                            </label>
+                            <div class="flex rounded-lg overflow-hidden border deck-divider text-[10px]">
+                                <button id="tempo-range-standard" onclick="setTempoRange('standard')" class="px-1.5 py-0.5 bg-bc-500 text-white font-bold">±20%</button>
+                                <button id="tempo-range-fine" onclick="setTempoRange('fine')" class="px-1.5 py-0.5 deck-muted">±8%</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[11px]">
+                        <span class="deck-muted">速度: <strong id="bpm-pitch-val" class="deck-primary-text font-bold">+0.0 BPM (1.00x)</strong></span>
+                        <span class="deck-muted">實時: <strong id="bpm-effective-val" class="text-bc-400 font-bold">-- BPM</strong></span>
+                    </div>
+
+                    <div>
+                        <input type="range" min="0.80" max="1.20" step="0.005" value="1.0" id="bpm-pitch-slider" class="w-full h-1.5" oninput="changePitch(this.value)">
+                        <div class="flex justify-between text-[10px] deck-muted mt-0.5">
+                            <span id="slider-label-min">-24 BPM</span>
+                            <span>原速 (1.0x)</span>
+                            <span id="slider-label-max">+24 BPM</span>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between gap-1.5 pt-0.5">
+                        <button onclick="nudgeBpmPitch(-1)" class="flex-1 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition">-1 BPM</button>
+                        <button onclick="resetPitch()" class="flex-1 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-xs transition">原速 (1.0x)</button>
+                        <button onclick="nudgeBpmPitch(1)" class="flex-1 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition">+1 BPM</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. BPM & 雙調性 (K1/K2) 顯示與內嵌編輯區 -->
+            <div class="px-4 pb-2.5 relative">
+                <div class="flex items-center justify-between text-xs font-mono py-1.5 border-y deck-divider">
+                    <button id="btn-bpm-toggle" onclick="toggleBpmPanel()" class="flex items-center gap-1.5 hover:text-bc-400 transition" title="點擊校正目前曲目 BPM">
+                        <span class="deck-muted">BPM</span>
+                        <span id="deck-bpm-dot" class="w-2 h-2 rounded-full bg-zinc-500 inline-block"></span>
+                        <span id="dock-bpm-text" class="font-bold deck-primary-text">-- BPM (1.00x)</span>
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <span class="deck-muted">KEY</span>
+                        <button id="deck-btn-key1" onclick="openKeyEditor('key1')" class="flex items-center gap-1 hover:text-bc-400 transition" title="主調性 (點擊手動編輯)">
+                            <span id="deck-key1-dot" class="w-2 h-2 rounded-full bg-zinc-500 inline-block"></span>
+                            <span id="deck-key1-text" class="font-bold">---</span>
+                        </button>
+                        <button id="deck-btn-key2" onclick="promoteOrEditKey2()" class="flex items-center gap-1 hover:text-bc-400 transition" title="次調性 (點擊升為主調性或編輯)">
+                            <span id="deck-key2-dot" class="w-2 h-2 rounded-full bg-zinc-500 inline-block"></span>
+                            <span id="deck-key2-text" class="deck-muted">---</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- BPM 分析與手動微調面板 (內嵌展開 w-80) -->
+                <div id="bpm-panel" class="hidden mt-2 w-80 mx-auto rounded-xl deck-subsurface p-3 space-y-2 text-xs font-mono select-none">
+                    <div class="flex items-center justify-between border-b deck-divider pb-1.5">
+                        <span class="text-xs font-bold text-bc-400 flex items-center gap-1.5"><span>🎛️</span> DJ TEMPO & BPM</span>
+                        <button onclick="toggleBpmPanel()" class="deck-muted hover:text-bc-400 text-xs">✕</button>
+                    </div>
+                    <div class="space-y-2">
+                        <div class="flex items-center justify-between deck-muted text-[11px]">
+                            <span>基準節奏 (Base BPM)</span>
+                            <span id="bpm-status-tag" class="text-[10px] text-zinc-500">未設定</span>
+                        </div>
+                        <div id="bpm-action-container">
+                            <button id="btn-analyze-bpm" onclick="startBpmAnalysis()" title="此 BPM 將作為此 Release 之基準節奏" class="w-full py-1.5 px-3 rounded-lg bg-bc-500/20 hover:bg-bc-500/30 text-bc-400 border border-bc-500/40 text-xs font-bold transition flex items-center justify-center gap-1.5">
+                                <span id="analyze-icon">🔍</span>
+                                <span id="analyze-text">分析目前播放曲目 BPM</span>
                             </button>
-                            <button onclick="jumpToFraction(0.5)" class="px-2 py-0.5 rounded bg-studio-800/80 hover:bg-bc-500/20 text-[11px] font-mono text-zinc-400 hover:text-bc-400 border border-studio-border hover:border-bc-500/40 transition" title="跳至 1/2 (數字鍵 2)">
-                                1/2
-                            </button>
-                            <button onclick="jumpToFraction(2/3)" class="px-2 py-0.5 rounded bg-studio-800/80 hover:bg-bc-500/20 text-[11px] font-mono text-zinc-400 hover:text-bc-400 border border-studio-border hover:border-bc-500/40 transition" title="跳至 2/3 (數字鍵 3)">
-                                2/3
-                            </button>
-
-                            <!-- DJ BPM / 變速控制器膠囊 -->
-                            <div class="relative inline-block ml-1">
-                                <button id="btn-bpm-toggle" onclick="toggleBpmPanel()" class="px-2.5 py-0.5 rounded-lg bg-studio-800/90 hover:bg-bc-500/20 border border-studio-border hover:border-bc-500/40 text-[11px] font-mono text-zinc-300 hover:text-bc-400 transition flex items-center gap-1.5 shadow-sm" title="DJ 變速控制與 BPM 設定">
-                                    <span class="text-bc-400 text-xs">⚡</span>
-                                    <span id="dock-bpm-text">-- BPM (1.0x)</span>
-                                </button>
-                                
-                                <!-- DJ 變速微調與智慧分析面板 (Popover，向上彈出) -->
-                                <div id="bpm-panel" class="hidden absolute bottom-full mb-3 left-0 w-80 glass-panel border border-studio-border rounded-2xl p-4 shadow-2xl space-y-3 z-50 text-xs font-mono select-none">
-                                    <div class="flex items-center justify-between border-b border-studio-border pb-2">
-                                        <span class="text-xs font-bold text-bc-400 flex items-center gap-1.5">
-                                            <span>🎛️</span> DJ TEMPO & BPM
-                                        </span>
-                                        <button onclick="toggleBpmPanel()" class="text-zinc-500 hover:text-zinc-300 text-xs">✕</button>
-                                    </div>
-                                    
-                                    <!-- 1. 基準 BPM 智慧分析與編輯區塊 -->
-                                    <div class="p-2.5 rounded-xl bg-studio-900/90 border border-studio-border/80 space-y-2">
-                                        <div class="flex items-center justify-between text-zinc-400 text-[11px]">
-                                            <span>基準節奏 (Base BPM)</span>
-                                            <span id="bpm-status-tag" class="text-[10px] text-zinc-500">未設定</span>
-                                        </div>
-
-                                         <!-- 自動分析按鈕 -->
-                                        <div id="bpm-action-container">
-                                            <button id="btn-analyze-bpm" onclick="startBpmAnalysis()" title="此 BPM 將作為此 Release 之基準節奏" class="w-full py-1.5 px-3 rounded-lg bg-bc-500/20 hover:bg-bc-500/30 text-bc-400 border border-bc-500/40 text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-sm active:scale-95">
-                                                <span id="analyze-icon">🔍</span>
-                                                <span id="analyze-text">分析目前播放曲目 BPM</span>
-                                            </button>
-                                        </div>
-
-                                        <!-- 暫存檢視與微調區塊 (-2 / +2, Edit, Save) -->
-                                        <div id="bpm-staged-container" class="space-y-2 pt-1 hidden">
-                                            <!-- 數值顯示與微調 (-2 / +2) -->
-                                            <div id="bpm-display-mode" class="flex items-center justify-between gap-1.5">
-                                                <button onclick="nudgeStagedBpm(-2)" class="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition active:scale-95" title="減少 2 BPM">
-                                                    -2
-                                                </button>
-                                                <div class="flex-1 text-center font-bold text-base text-bc-400 tracking-wider">
-                                                    <span id="staged-bpm-val">124</span> <span class="text-[11px] text-zinc-400 font-normal">BPM</span>
-                                                </div>
-                                                <button onclick="nudgeStagedBpm(2)" class="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition active:scale-95" title="增加 2 BPM">
-                                                    +2
-                                                </button>
-                                                <button onclick="toggleBpmEditMode()" class="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-white border border-studio-border text-[11px] transition" title="自訂輸入 BPM">
-                                                    ✏️ Edit
-                                                </button>
-                                            </div>
-
-                                            <!-- 手動自訂輸入與 Tap 測速模式 (點擊 Edit 切換) -->
-                                            <div id="bpm-edit-mode" class="hidden space-y-2 pt-1 border-t border-studio-border/60">
-                                                <div class="flex items-center gap-1.5">
-                                                    <span class="text-zinc-400 text-[11px] flex-shrink-0">數值:</span>
-                                                    <input id="custom-bpm-input" type="number" min="40" max="300" step="0.5" placeholder="124" class="flex-1 min-w-0 bg-studio-950 border border-bc-500/50 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
-                                                    <button onclick="nudgeCustomBpmInput(-2)" class="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition active:scale-95" title="減少 2 BPM">
-                                                        -2
-                                                    </button>
-                                                    <button onclick="nudgeCustomBpmInput(2)" class="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition active:scale-95" title="增加 2 BPM">
-                                                        +2
-                                                    </button>
-                                                </div>
-                                                <div class="flex items-center justify-between gap-1.5">
-                                                    <button id="btn-tap-tempo" onclick="handleTapTempo()" class="flex-1 py-1 px-2 rounded-lg bg-studio-800 hover:bg-bc-500/20 text-zinc-300 hover:text-bc-400 border border-studio-border hover:border-bc-500/40 text-xs font-bold transition flex items-center justify-center gap-1 active:scale-95" title="點擊打拍或按鍵盤 T 鍵">
-                                                        <span>🥁</span> <span id="tap-tempo-label">Tap (T)</span>
-                                                    </button>
-                                                    <button onclick="applyCustomBpmInput()" class="px-3 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-semibold text-xs transition active:scale-95">
-                                                        套用
-                                                    </button>
-                                                    <button onclick="toggleBpmEditMode()" class="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-400 hover:text-zinc-200 border border-studio-border text-xs transition" title="取消">
-                                                        ✕
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            <!-- 確認儲存按鈕 (動態顯示，僅在有微調未儲存時顯示) -->
-                                            <button onclick="commitStagedBpm()" id="btn-save-staged-bpm" class="hidden w-full py-1.5 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs shadow-sm transition active:scale-95 flex items-center justify-center gap-1">
-                                                ✓ 確認儲存至資料庫
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <!-- 2. 即時播放速度推桿 (Master Tempo 變速不變調) -->
-                                    <div class="space-y-1.5 pt-1 border-t border-studio-border/70">
-                                        <div class="flex items-center justify-between text-xs">
-                                            <span class="text-zinc-400">速度微調: <strong id="bpm-pitch-val" class="text-zinc-100 font-bold">+0.0 BPM (1.00x)</strong></span>
-                                            <span class="text-zinc-400">實時: <strong id="bpm-effective-val" class="text-bc-400 font-bold">-- BPM</strong></span>
-                                        </div>
-                                        
-                                        <div>
-                                            <input type="range" min="0.80" max="1.20" step="0.005" value="1.0" id="bpm-pitch-slider" class="w-full h-1" oninput="changePitch(this.value)">
-                                            <div class="flex justify-between text-[10px] text-zinc-500 font-mono mt-0.5">
-                                                <span id="slider-label-min">-24 BPM</span>
-                                                <span>原速 (1.0x)</span>
-                                                <span id="slider-label-max">+24 BPM</span>
-                                            </div>
-                                        </div>
-                                        
-                                        <div class="flex items-center justify-between gap-1.5 pt-1">
-                                            <button onclick="nudgeBpmPitch(-1)" class="flex-1 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition">-1 BPM</button>
-                                            <button onclick="resetPitch()" class="flex-1 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-white border border-studio-border text-xs transition">原速 (1.0x)</button>
-                                            <button onclick="nudgeBpmPitch(1)" class="flex-1 py-1 rounded-lg bg-studio-800 hover:bg-studio-750 text-zinc-300 hover:text-bc-400 border border-studio-border text-xs font-bold transition">+1 BPM</button>
-                                        </div>
-                                    </div>
+                        </div>
+                        <div id="bpm-staged-container" class="space-y-2 pt-1 hidden">
+                            <div id="bpm-display-mode" class="flex items-center justify-between gap-1">
+                                <button id="btn-bpm-half" onclick="scaleActiveTrackBpm(0.5)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="半速校正 (÷2)">÷2</button>
+                                <button id="btn-bpm-minus1" onclick="nudgeActiveTrackBpm(-1)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="減少 1 BPM">-1</button>
+                                <div class="flex-1 text-center font-bold text-sm text-bc-400 tracking-wider">
+                                    <span id="staged-bpm-val">124</span> <span class="text-[10px] deck-muted font-normal">BPM</span>
+                                </div>
+                                <button id="btn-bpm-plus1" onclick="nudgeActiveTrackBpm(1)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="增加 1 BPM">+1</button>
+                                <button id="btn-bpm-double" onclick="scaleActiveTrackBpm(2)" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="倍速校正 (×2)">×2</button>
+                                <button onclick="toggleBpmEditMode()" class="px-1.5 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] transition" title="自訂輸入 BPM">✏️</button>
+                            </div>
+                            <div class="flex items-center justify-between gap-1 text-[10px]">
+                                <button onclick="nudgeStagedBpm(-2)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400">-2</button>
+                                <button id="btn-unlock-bpm" onclick="unlockActiveTrackBpm()" class="hidden px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 transition" title="解除手動鎖定以允許重新分析">🔓 解鎖 BPM</button>
+                                <button onclick="nudgeStagedBpm(2)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400">+2</button>
+                            </div>
+                            <div id="bpm-edit-mode" class="hidden space-y-2 pt-1 border-t deck-divider">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="deck-muted text-[11px] flex-shrink-0">數值:</span>
+                                    <input id="custom-bpm-input" type="number" min="40" max="300" step="0.5" placeholder="124" class="flex-1 min-w-0 bg-studio-950 border border-bc-500/50 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                                    <button onclick="nudgeCustomBpmInput(-2)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition" title="減少 2 BPM">-2</button>
+                                    <button onclick="nudgeCustomBpmInput(2)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition" title="增加 2 BPM">+2</button>
+                                </div>
+                                <div class="flex items-center justify-between gap-1.5">
+                                    <button id="btn-tap-tempo" onclick="handleTapTempo()" class="flex-1 py-1 px-2 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition flex items-center justify-center gap-1" title="點擊打拍或按鍵盤 T 鍵">
+                                        <span>🥁</span> <span id="tap-tempo-label">Tap (T)</span>
+                                    </button>
+                                    <button onclick="applyCustomBpmInput()" class="px-3 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-semibold text-xs transition">套用</button>
+                                    <button onclick="toggleBpmEditMode()" class="px-2 py-1 rounded-lg deck-subsurface text-xs transition" title="取消">✕</button>
                                 </div>
                             </div>
+                            <button onclick="commitStagedBpm()" id="btn-save-staged-bpm" class="hidden w-full py-1.5 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs shadow-sm transition flex items-center justify-center gap-1">
+                                ✓ 確認儲存至資料庫
+                            </button>
                         </div>
-                        <div class="flex items-center space-x-1 text-xs font-mono">
-                            <span id="time-current" class="text-zinc-300">0:00</span>
-                            <span class="text-zinc-600">/</span>
-                            <span id="time-duration" class="text-zinc-500">0:00</span>
-                        </div>
-                    </div>
-                    
-                    <!-- 傳統線性進度條 -->
-                    <div class="relative h-4 flex items-center cursor-pointer group/progress select-none" id="progress-bar-container">
-                        <!-- 懸停時間預覽 Tooltip -->
-                        <div id="progress-hover-tooltip" class="absolute -top-7 hidden -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-studio-900 border border-bc-500/40 text-[10px] font-mono text-bc-400 pointer-events-none shadow-lg z-20">
-                            0:00
-                        </div>
-
-                        <!-- 軌道本體 -->
-                        <div class="w-full bg-studio-800 h-1.5 rounded-full relative overflow-hidden border border-studio-border">
-                            <span class="absolute left-[33.33%] top-0 bottom-0 w-0.5 bg-white/20 z-10 pointer-events-none"></span>
-                            <span class="absolute left-[50%] top-0 bottom-0 w-0.5 bg-white/25 z-10 pointer-events-none"></span>
-                            <span class="absolute left-[66.66%] top-0 bottom-0 w-0.5 bg-white/20 z-10 pointer-events-none"></span>
-
-                            <!-- 電光青進度填滿條 -->
-                            <div id="progress-bar-fill" class="bg-gradient-to-r from-bc-500 to-bc-300 h-full w-0 rounded-full relative">
-                            </div>
-                        </div>
-
-                        <!-- 發光滑塊 Thumb -->
-                        <span id="progress-bar-thumb" class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full opacity-0 group-hover/progress:opacity-100 transition-opacity shadow-studio-glow pointer-events-none z-20"></span>
                     </div>
                 </div>
 
-            </div>
-
-            <!-- 3. 右側：隨機/循環、音量推桿、收藏星號、已聽(打勾圈Icon)、原站外連(BC Logo) (加大安全邊距與圖示至 w-5 h-5) -->
-            <div class="flex items-center space-x-3 flex-shrink-0">
-                
-                <!-- 隨機播放 (加大至 w-5 h-5) -->
-                <button id="btn-shuffle" onclick="toggleShuffle()" class="p-1.5 text-zinc-500 hover:text-white transition" title="隨機播放">
-                    <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
-                </button>
-                
-                <!-- 循環播放 (加大至 w-5 h-5) -->
-                <button id="btn-loop" onclick="toggleLoop()" class="p-1.5 text-zinc-500 hover:text-white transition" title="循環播放">
-                    <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
-                </button>
-
-                <!-- 音量控制 -->
-                <div class="flex items-center space-x-1.5 pl-1">
-                    <button id="btn-mute" onclick="toggleMute()" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-white text-base transition" title="靜音 (M)">
-                        🔊
-                    </button>
-                    <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" class="w-20 h-1.5" oninput="changeVolume(this.value)">
+                <!-- 調性手動編輯面板 -->
+                <div id="deck-key-editor" class="hidden mt-2 rounded-xl deck-subsurface p-2.5 space-y-2 text-xs font-mono">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold text-bc-400">手動設定主調性 (K1)</span>
+                        <div class="flex items-center gap-1.5">
+                            <button id="btn-unlock-key" onclick="unlockActiveTrackKey()" class="hidden px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px]">🔓 解鎖</button>
+                            <button onclick="closeKeyEditor()" class="deck-muted hover:text-bc-400 text-xs">✕</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <select id="deck-key-select" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono">
+                            <option value="1A">1A (Ab minor)</option><option value="1B">1B (B major)</option>
+                            <option value="2A">2A (Eb minor)</option><option value="2B">2B (F# major)</option>
+                            <option value="3A">3A (Bb minor)</option><option value="3B">3B (Db major)</option>
+                            <option value="4A">4A (F minor)</option><option value="4B">4B (Ab major)</option>
+                            <option value="5A">5A (C minor)</option><option value="5B">5B (Eb major)</option>
+                            <option value="6A">6A (G minor)</option><option value="6B">6B (Bb major)</option>
+                            <option value="7A">7A (D minor)</option><option value="7B">7B (F major)</option>
+                            <option value="8A">8A (A minor)</option><option value="8B">8B (C major)</option>
+                            <option value="9A">9A (E minor)</option><option value="9B">9B (G major)</option>
+                            <option value="10A">10A (B minor)</option><option value="10B">10B (D major)</option>
+                            <option value="11A">11A (F# minor)</option><option value="11B">11B (A major)</option>
+                            <option value="12A">12A (C# minor)</option><option value="12B">12B (E major)</option>
+                        </select>
+                        <button id="btn-apply-manual-key" onclick="applyManualKeySelection()" class="px-2.5 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs">套用</button>
+                    </div>
                 </div>
-
-                <!-- 收藏愛心 (Star / Heart) (加大至 text-lg) -->
-                <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">
-                    ⭐
-                </button>
-
-                <!-- 標記已聽 (打勾圓圈單一 Icon，加大至 w-5 h-5) -->
-                <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽 (L)">
-                    <span id="dock-listen-icon-wrap">
-                        <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
-                    </span>
-                </button>
-
-                <!-- Bandcamp 原站外連 (Bandcamp Logo SVG，加大至 w-5 h-5，保留邊界保護距) -->
-                <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
-                    <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/></svg>
-                </a>
             </div>
+
+            <!-- 6. 限速退避非侵入式提示列 (HTTP 429 時顯示) -->
+            <div id="deck-ratelimit-banner" class="hidden mx-4 mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-mono flex items-center justify-between gap-2">
+                <span id="deck-ratelimit-text" class="truncate">Bandcamp 限速中，預載已暫停</span>
+                <div class="flex items-center gap-1 flex-shrink-0">
+                    <button id="deck-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-1.5 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 font-bold">立即重試</button>
+                    <button id="deck-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-1.5 py-0.5 rounded bg-studio-800/70 hover:bg-studio-700 text-zinc-300">關閉預載</button>
+                </div>
+            </div>
+
+            <!-- 7. 可捲動與可排序曲目清單區 (Compact 模式時收折) -->
+            <div id="deck-tracklist-section" class="flex-1 min-h-0 flex flex-col border-t deck-divider">
+                <div id="multi-track-drawer" class="px-4 py-2 overflow-y-auto max-h-48 custom-scrollbar space-y-1">
+                    <div class="grid grid-cols-[24px_1fr_34px_34px_38px_40px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
+                        <button id="deck-sort-num" onclick="setTracklistSort('num')" class="text-left hover:text-bc-400"># ↑</button>
+                        <span>TITLE</span>
+                        <button id="deck-sort-key1" onclick="setTracklistSort('key1')" class="text-center hover:text-bc-400">K1</button>
+                        <span class="text-center">K2</span>
+                        <button id="deck-sort-bpm" onclick="setTracklistSort('bpm')" class="text-right hover:text-bc-400">BPM</button>
+                        <span class="text-right">T</span>
+                    </div>
+                    <div id="drawer-track-list" class="space-y-0.5">
+                        <!-- 動態注入多軌 -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8. 底部展開／收折曲目清單箭頭 -->
+            <button id="deck-btn-compact" onclick="toggleDeckCompactMode()" class="w-full py-1.5 border-t deck-divider hover:text-bc-400 deck-muted transition flex items-center justify-center text-xs font-mono" title="收折 / 展開曲目清單">
+                <span id="deck-compact-chevron">⌄</span>
+            </button>
         </div>
-    </div>
-</footer>
+    </footer>
 
     <!-- 設定 Modal -->
     <div id="settings-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
@@ -666,7 +804,94 @@
         let hudTimer = null;
         let currentPitch = 1.0;
         let isRefreshingStream = false;
+        let deckMode = 'full';
+        let deckPreMiniMode = 'full';
+        let deckTheme = 'dark';
+        let keyLockEnabled = true;
+        let tempoRangeMode = 'standard';
+        let keyNotationMode = 'camelot';
+        let autoPreloadEnabled = true;
+        let deckCustomPos = null;
+        let analyzerWorker = null;
+        let analyzerJobSeq = 1;
+        const analyzerPendingJobs = new Map();
+        const activeAnalysisStages = new Map();
         const tabChannelId = Math.random().toString(36).substring(2);
+
+        const CAMELOT_TO_MUSICAL_UI = {
+            '1A': 'Ab minor',  '1B': 'B major',
+            '2A': 'Eb minor',  '2B': 'F# major',
+            '3A': 'Bb minor',  '3B': 'Db major',
+            '4A': 'F minor',   '4B': 'Ab major',
+            '5A': 'C minor',   '5B': 'Eb major',
+            '6A': 'G minor',   '6B': 'Bb major',
+            '7A': 'D minor',   '7B': 'F major',
+            '8A': 'A minor',   '8B': 'C major',
+            '9A': 'E minor',   '9B': 'G major',
+            '10A': 'B minor',  '10B': 'D major',
+            '11A': 'F# minor', '11B': 'A major',
+            '12A': 'C# minor', '12B': 'E major'
+        };
+
+        function formatKeyDisplay(camelotCode) {
+            if (!camelotCode) return '---';
+            const norm = String(camelotCode).trim().toUpperCase();
+            if (keyNotationMode === 'musical') {
+                const mus = CAMELOT_TO_MUSICAL_UI[norm];
+                if (mus) {
+                    return mus.replace(' minor', 'm').replace(' major', '');
+                }
+            }
+            return norm;
+        }
+
+        function formatKeyTooltip(camelotCode, fallbackLabel) {
+            if (!camelotCode) return fallbackLabel;
+            const norm = String(camelotCode).trim().toUpperCase();
+            const mus = CAMELOT_TO_MUSICAL_UI[norm];
+            return mus ? `${norm} (${mus})` : norm;
+        }
+
+        function getConfidenceDotClass(conf) {
+            if (conf === 'high') return 'w-2 h-2 rounded-full bg-emerald-400 inline-block';
+            if (conf === 'medium') return 'w-2 h-2 rounded-full bg-amber-400 inline-block';
+            return 'w-2 h-2 rounded-full bg-zinc-500 inline-block';
+        }
+
+        function getTrackCompletenessState(track) {
+            if (!track) return 'unanalyzed';
+            const status = track.analysis_status;
+            const hasBpm = track.bpm !== undefined && track.bpm !== null && !isNaN(parseFloat(track.bpm));
+            const hasKey = Boolean(track.key1);
+            const hasWf = Boolean(track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
+            if (status === 'complete' && hasBpm && hasWf) return 'complete';
+            if (status === 'failed' && !hasBpm && !hasKey && !hasWf) return 'failed';
+            if (hasBpm || hasKey || hasWf || status === 'partial') return 'partial';
+            if (status === 'failed') return 'failed';
+            return 'unanalyzed';
+        }
+
+        function getReleaseCompletenessSummary(rel) {
+            if (!rel) return { state: 'unanalyzed', completed: 0, partial: 0, failed: 0, total: 0 };
+            const tracks = rel.tracks || [];
+            const playable = tracks.filter(t => t && t.stream_url);
+            const total = playable.length;
+            let completed = 0;
+            let partial = 0;
+            let failed = 0;
+            for (const t of playable) {
+                const st = getTrackCompletenessState(t);
+                if (st === 'complete') completed++;
+                else if (st === 'partial') partial++;
+                else if (st === 'failed') failed++;
+            }
+            let state = 'unanalyzed';
+            if (total > 0 && completed === total) state = 'complete';
+            else if (completed > 0 || partial > 0) state = 'partial';
+            else if (failed > 0) state = 'failed';
+            else if ((rel.bpm !== null && rel.bpm !== undefined) || rel.key) state = 'partial';
+            return { state, completed, partial, failed, total };
+        }
         let stagedBpm = null;
         let isAnalyzingBpm = false;
         let pendingListenedReleaseId = null;
@@ -912,14 +1137,513 @@
             return idx >= 0 ? idx : -1;
         }
 
+        // Floating Deck 模式、主題、拖曳與 Tempo Adjust 控制
+        function getTempoBounds() {
+            return tempoRangeMode === 'fine'
+                ? { min: 0.92, max: 1.08, pct: 0.08 }
+                : { min: 0.80, max: 1.20, pct: 0.20 };
+        }
+
+        function initFloatingDeckPrefs() {
+            const savedTheme = localStorage.getItem('bc_hub_deck_theme');
+            applyDeckTheme(savedTheme === 'light' ? 'light' : 'dark', false);
+
+            const savedKeyLock = localStorage.getItem('bc_hub_key_lock');
+            keyLockEnabled = savedKeyLock === null ? true : savedKeyLock !== 'false';
+            const keyLockInput = document.getElementById('tempo-key-lock');
+            if (keyLockInput) keyLockInput.checked = keyLockEnabled;
+            if (audio) audio.preservesPitch = keyLockEnabled;
+
+            const savedRange = localStorage.getItem('bc_hub_tempo_range');
+            setTempoRange(savedRange === 'fine' ? 'fine' : 'standard', false);
+
+            const savedNotation = localStorage.getItem('bc_hub_key_notation');
+            keyNotationMode = savedNotation === 'musical' ? 'musical' : 'camelot';
+            const notationLbl = document.getElementById('deck-key-notation-label');
+            if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+
+            const savedPreload = localStorage.getItem('bc_hub_auto_preload');
+            autoPreloadEnabled = savedPreload === null ? true : savedPreload !== 'false';
+            const preloadLbl = document.getElementById('deck-preload-label');
+            if (preloadLbl) {
+                preloadLbl.innerText = autoPreloadEnabled ? '開啟' : '關閉';
+                preloadLbl.className = autoPreloadEnabled ? 'text-emerald-400 font-bold' : 'text-zinc-500 font-bold';
+            }
+
+            const savedMode = localStorage.getItem('bc_hub_deck_mode');
+            if (savedMode === 'compact' || savedMode === 'mini' || savedMode === 'full') {
+                deckPreMiniMode = savedMode === 'compact' ? 'compact' : 'full';
+                applyDeckMode(savedMode, false);
+            } else {
+                applyDeckMode('full', false);
+            }
+
+            try {
+                const rawPos = localStorage.getItem('bc_hub_deck_pos');
+                if (rawPos) {
+                    const parsed = JSON.parse(rawPos);
+                    if (parsed && typeof parsed.left === 'number' && typeof parsed.top === 'number') {
+                        deckCustomPos = { left: parsed.left, top: parsed.top };
+                        applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
+                    }
+                }
+            } catch (e) {}
+
+            setupDeckDragging();
+            window.addEventListener('resize', () => {
+                if (deckCustomPos) {
+                    applyDeckPosition(deckCustomPos.left, deckCustomPos.top, true);
+                }
+            });
+        }
+
+        function applyDeckPosition(left, top, persist = true) {
+            const dock = document.getElementById('player-dock');
+            if (!dock) return;
+            const rect = dock.getBoundingClientRect();
+            const winW = window.innerWidth || 1280;
+            const winH = window.innerHeight || 800;
+            const width = rect.width || (deckMode === 'mini' ? 300 : 400);
+            const height = rect.height || (deckMode === 'mini' ? 56 : 420);
+            const clampedLeft = Math.max(0, Math.min(Math.max(0, winW - width), Math.round(left)));
+            const clampedTop = Math.max(0, Math.min(Math.max(0, winH - height), Math.round(top)));
+            dock.style.left = `${clampedLeft}px`;
+            dock.style.top = `${clampedTop}px`;
+            dock.style.right = 'auto';
+            dock.style.bottom = 'auto';
+            deckCustomPos = { left: clampedLeft, top: clampedTop };
+            if (persist) {
+                try {
+                    localStorage.setItem('bc_hub_deck_pos', JSON.stringify(deckCustomPos));
+                } catch (e) {}
+            }
+        }
+
+        function setupDeckDragging() {
+            const handle = document.getElementById('deck-drag-handle');
+            const dock = document.getElementById('player-dock');
+            if (!handle || !dock) return;
+
+            let isDragging = false;
+            let offsetX = 0;
+            let offsetY = 0;
+
+            handle.addEventListener('mousedown', (e) => {
+                if (e.button !== undefined && e.button !== 0) return;
+                if (e.target && e.target.closest && e.target.closest('button, a, input, select')) return;
+                const rect = dock.getBoundingClientRect();
+                isDragging = true;
+                offsetX = (e.clientX || 0) - rect.left;
+                offsetY = (e.clientY || 0) - rect.top;
+                if (e.preventDefault) e.preventDefault();
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (!isDragging) return;
+                applyDeckPosition((e.clientX || 0) - offsetX, (e.clientY || 0) - offsetY, false);
+            });
+
+            window.addEventListener('mouseup', () => {
+                if (!isDragging) return;
+                isDragging = false;
+                if (deckCustomPos) {
+                    applyDeckPosition(deckCustomPos.left, deckCustomPos.top, true);
+                }
+            });
+        }
+
+        function applyDeckMode(mode, persist = true) {
+            deckMode = mode;
+            const dock = document.getElementById('player-dock');
+            const fullCard = document.getElementById('deck-full-card');
+            const miniPill = document.getElementById('deck-mini-pill');
+            const tracklistSection = document.getElementById('deck-tracklist-section');
+            const chevron = document.getElementById('deck-compact-chevron');
+
+            if (dock) dock.dataset.deckMode = mode;
+            if (mode === 'mini') {
+                if (fullCard) fullCard.classList.add('hidden');
+                if (miniPill) miniPill.classList.remove('hidden');
+            } else {
+                deckPreMiniMode = mode;
+                if (fullCard) fullCard.classList.remove('hidden');
+                if (miniPill) miniPill.classList.add('hidden');
+                if (tracklistSection) tracklistSection.classList.toggle('hidden', mode === 'compact');
+                if (chevron) chevron.innerText = mode === 'compact' ? '⌃' : '⌄';
+            }
+
+            if (deckCustomPos) {
+                applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
+            }
+            if (persist) {
+                try {
+                    localStorage.setItem('bc_hub_deck_mode', mode);
+                } catch (e) {}
+            }
+        }
+
+        function toggleDeckCompactMode() {
+            applyDeckMode(deckMode === 'compact' ? 'full' : 'compact', true);
+        }
+
+        function minimizeDeckToMini() {
+            if (deckMode !== 'mini') deckPreMiniMode = deckMode;
+            const menu = document.getElementById('deck-settings-menu');
+            if (menu) menu.classList.add('hidden');
+            applyDeckMode('mini', true);
+        }
+
+        function restoreDeckFromMini() {
+            applyDeckMode(deckPreMiniMode === 'compact' ? 'compact' : 'full', true);
+        }
+
+        function toggleDeckSettings() {
+            const menu = document.getElementById('deck-settings-menu');
+            if (menu) menu.classList.toggle('hidden');
+        }
+
+        function applyDeckTheme(theme, persist = true) {
+            deckTheme = theme === 'light' ? 'light' : 'dark';
+            const dock = document.getElementById('player-dock');
+            if (dock) dock.dataset.deckTheme = deckTheme;
+            const lbl = document.getElementById('deck-theme-label');
+            if (lbl) lbl.innerText = deckTheme === 'light' ? '淺色 Deck' : '深色 Studio';
+            if (persist) {
+                try {
+                    localStorage.setItem('bc_hub_deck_theme', deckTheme);
+                } catch (e) {}
+            }
+            renderDeckWaveform();
+        }
+
+        function toggleDeckTheme() {
+            applyDeckTheme(deckTheme === 'dark' ? 'light' : 'dark', true);
+        }
+
+        function toggleTempoDrawer() {
+            const drawer = document.getElementById('tempo-adjust-drawer');
+            if (drawer) drawer.classList.toggle('hidden');
+        }
+
+        function toggleKeyLock(enabled) {
+            keyLockEnabled = Boolean(enabled);
+            const input = document.getElementById('tempo-key-lock');
+            if (input) input.checked = keyLockEnabled;
+            if (audio) audio.preservesPitch = keyLockEnabled;
+            try {
+                localStorage.setItem('bc_hub_key_lock', keyLockEnabled ? 'true' : 'false');
+            } catch (e) {}
+            triggerHUD('🔒', keyLockEnabled ? 'KEY LOCK: ON' : 'KEY LOCK: OFF');
+        }
+
+        function setTempoRange(mode, persist = true) {
+            tempoRangeMode = mode === 'fine' ? 'fine' : 'standard';
+            const dock = document.getElementById('player-dock');
+            if (dock) dock.dataset.tempoRange = tempoRangeMode;
+
+            const bounds = getTempoBounds();
+            const slider = document.getElementById('bpm-pitch-slider');
+            if (slider) {
+                slider.min = String(bounds.min);
+                slider.max = String(bounds.max);
+                slider.setAttribute('min', String(bounds.min));
+                slider.setAttribute('max', String(bounds.max));
+                slider.step = tempoRangeMode === 'fine' ? '0.002' : '0.005';
+            }
+
+            const stdBtn = document.getElementById('tempo-range-standard');
+            const fineBtn = document.getElementById('tempo-range-fine');
+            if (stdBtn && fineBtn) {
+                stdBtn.className = tempoRangeMode === 'standard' ? 'px-1.5 py-0.5 bg-bc-500 text-white font-bold' : 'px-1.5 py-0.5 deck-muted';
+                fineBtn.className = tempoRangeMode === 'fine' ? 'px-1.5 py-0.5 bg-bc-500 text-white font-bold' : 'px-1.5 py-0.5 deck-muted';
+            }
+
+            const clampedPitch = Math.max(bounds.min, Math.min(bounds.max, currentPitch));
+            if (clampedPitch !== currentPitch) {
+                currentPitch = clampedPitch;
+                if (audio) {
+                    audio.playbackRate = currentPitch;
+                    audio.preservesPitch = keyLockEnabled;
+                }
+            }
+            if (slider) slider.value = String(currentPitch);
+
+            if (persist) {
+                try {
+                    localStorage.setItem('bc_hub_tempo_range', tempoRangeMode);
+                } catch (e) {}
+            }
+            updateBpmUI();
+        }
+
+        function syncMiniPillUI() {
+            const miniTitle = document.getElementById('deck-mini-title');
+            const miniCover = document.getElementById('deck-mini-cover');
+            const miniMeta = document.getElementById('deck-mini-meta');
+            if (activeRelease) {
+                const tracks = activeRelease.tracks || [];
+                const tr = tracks[activeTrackIndex];
+                const fullTitle = tracks.length > 1 && tr ? `${tr.title} (${activeRelease.title})` : activeRelease.title;
+                if (miniTitle) miniTitle.innerText = fullTitle;
+                if (miniCover) miniCover.src = activeRelease.cover_image_url || SVG_FALLBACK;
+            }
+            if (miniMeta) {
+                const bpmText = document.getElementById('dock-bpm-text');
+                const k1Text = document.getElementById('deck-key1-text');
+                const bpmLabel = bpmText ? bpmText.innerText : '-- BPM';
+                const k1Label = k1Text && k1Text.innerText !== '---' ? ` · ${k1Text.innerText}` : '';
+                miniMeta.innerText = `${bpmLabel}${k1Label}`;
+            }
+        }
+
+        // 雙調性記譜切換、手動 BPM/Key 鎖定與四色完整度同步
+        function toggleKeyNotation() {
+            keyNotationMode = keyNotationMode === 'camelot' ? 'musical' : 'camelot';
+            try {
+                localStorage.setItem('bc_hub_key_notation', keyNotationMode);
+            } catch (e) {}
+            const notationLbl = document.getElementById('deck-key-notation-label');
+            if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            updateDeckAnalysisReadout();
+            if (activeRelease) renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            for (const c of flatCards) {
+                syncReleaseCardCompletenessUI(c.data.id);
+            }
+        }
+
+        async function applyManualTrackBpmOverride(nextBpm) {
+            if (!activeRelease) return;
+            const val = validateBpm(nextBpm);
+            if (val === null) return;
+            stagedBpm = val;
+            const stagedValEl = document.getElementById('staged-bpm-val');
+            if (stagedValEl) stagedValEl.innerText = val;
+            await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                bpm: val,
+                bpm_confidence: 'high',
+                bpm_locked: true,
+                force_override: true,
+                is_auto: false
+            });
+            triggerHUD('🔒', `BPM 已手動鎖定: ${val}`);
+        }
+
+        function scaleActiveTrackBpm(factor) {
+            const base = hasBaseBpm() ? getBaseBpm() : 120;
+            const next = clampBpm(Math.round(base * factor * 10) / 10);
+            applyManualTrackBpmOverride(next);
+        }
+
+        function nudgeActiveTrackBpm(delta) {
+            const base = hasBaseBpm() ? getBaseBpm() : 120;
+            const next = clampBpm(Math.round((base + delta) * 10) / 10);
+            applyManualTrackBpmOverride(next);
+        }
+
+        async function unlockActiveTrackBpm() {
+            if (!activeRelease) return;
+            await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                bpm_locked: false,
+                force_override: true,
+                is_auto: false
+            });
+            triggerHUD('🔓', '已解除 BPM 鎖定');
+        }
+
+        function openKeyEditor() {
+            const editor = document.getElementById('deck-key-editor');
+            if (!editor) return;
+            editor.classList.toggle('hidden');
+            const tr = getActiveTrackObj();
+            const sel = document.getElementById('deck-key-select');
+            if (sel && tr && tr.key1) sel.value = tr.key1;
+            const unlockBtn = document.getElementById('btn-unlock-key');
+            if (unlockBtn) unlockBtn.classList.toggle('hidden', !(tr && tr.key_locked));
+        }
+
+        function closeKeyEditor() {
+            const editor = document.getElementById('deck-key-editor');
+            if (editor) editor.classList.add('hidden');
+        }
+
+        async function applyManualKeySelection() {
+            if (!activeRelease) return;
+            const sel = document.getElementById('deck-key-select');
+            if (!sel || !sel.value) return;
+            await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                key1: sel.value,
+                key1_confidence: 'high',
+                key_locked: true,
+                force_override: true,
+                is_auto: false
+            });
+            closeKeyEditor();
+            triggerHUD('🔒', `主調性已鎖定: ${formatKeyDisplay(sel.value)}`);
+        }
+
+        async function promoteOrEditKey2() {
+            if (!activeRelease) return;
+            const tr = getActiveTrackObj();
+            if (tr && tr.key2) {
+                const nextK1 = tr.key2;
+                const nextK2 = tr.key1 || null;
+                await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                    key1: nextK1,
+                    key1_confidence: 'high',
+                    key2: nextK2,
+                    key2_confidence: nextK2 ? 'medium' : null,
+                    key_locked: true,
+                    force_override: true,
+                    is_auto: false
+                });
+                triggerHUD('🔒', `次調性已升為主調性: ${formatKeyDisplay(nextK1)}`);
+            } else {
+                openKeyEditor();
+            }
+        }
+
+        async function unlockActiveTrackKey() {
+            if (!activeRelease) return;
+            await persistTrackAnalysis(activeRelease, activeTrackIndex, {
+                key_locked: false,
+                force_override: true,
+                is_auto: false
+            });
+            closeKeyEditor();
+            triggerHUD('🔓', '已解除調性鎖定');
+        }
+
+        function buildReleaseCompletenessBadge(rel) {
+            const summary = getReleaseCompletenessSummary(rel);
+            const state = summary.state;
+            const dotColors = {
+                complete: 'bg-emerald-400',
+                partial: 'bg-amber-400',
+                failed: 'bg-rose-500',
+                unanalyzed: 'bg-zinc-500/70'
+            };
+            let title = '尚未分析';
+            if (state === 'complete') {
+                title = `分析完整 (${summary.completed}/${summary.total} 首)`;
+            } else if (state === 'partial') {
+                const failNote = summary.failed > 0 ? `，${summary.failed} 首失敗` : '';
+                title = `部分分析／未完整：已分析 ${summary.completed}/${summary.total} 首${failNote}`;
+            } else if (state === 'failed') {
+                title = `分析失敗 (${summary.failed}/${summary.total} 首失敗)`;
+            }
+            const parts = [];
+            if (rel.bpm) parts.push(`${Math.round(parseFloat(rel.bpm))}`);
+            if (rel.key) parts.push(formatKeyDisplay(rel.key));
+            const metaText = parts.length > 0 ? parts.join(' · ') : (state === 'partial' ? `${summary.completed}/${summary.total}` : '');
+            return {
+                state,
+                title,
+                dotClass: dotColors[state] || dotColors.unanalyzed,
+                metaText
+            };
+        }
+
+        function renderReleaseCompletenessBadgeHtml(rel) {
+            const b = buildReleaseCompletenessBadge(rel);
+            return `<span class="release-completeness-badge inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md bg-studio-800/90 border border-studio-border font-mono text-zinc-300 flex-shrink-0" data-completeness-state="${b.state}" title="${b.title}"><span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${b.metaText ? `<span>${b.metaText}</span>` : ''}</span>`;
+        }
+
+        function syncReleaseCardCompletenessUI(relId) {
+            const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            if (!rel) return;
+            const card = document.querySelector(`.release-card[data-id="${relId}"]`);
+            if (!card) return;
+            const badge = card.querySelector('.release-completeness-badge');
+            if (!badge) return;
+            const b = buildReleaseCompletenessBadge(rel);
+            badge.dataset.completenessState = b.state;
+            badge.title = b.title;
+            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${b.metaText ? `<span>${b.metaText}</span>` : ''}`;
+        }
+
+        let tracklistSort = { col: 'num', dir: 'asc' };
+
+        function camelotSortIndexUI(code) {
+            if (!code) return null;
+            const m = String(code).trim().toUpperCase().match(/^(\d{1,2})([AB])$/);
+            if (!m) return null;
+            const n = parseInt(m[1], 10);
+            if (n < 1 || n > 12) return null;
+            return (n - 1) * 2 + (m[2] === 'B' ? 1 : 0);
+        }
+
+        function getSortedTrackIndices(rel) {
+            const tracks = (rel && rel.tracks) || [];
+            const indices = tracks.map((_, i) => i);
+            const { col, dir } = tracklistSort;
+            const sign = dir === 'desc' ? -1 : 1;
+
+            if (col === 'num') {
+                return dir === 'desc' ? indices.slice().reverse() : indices;
+            }
+
+            return indices.slice().sort((a, b) => {
+                const ta = tracks[a];
+                const tb = tracks[b];
+                let va = null;
+                let vb = null;
+                if (col === 'bpm') {
+                    va = (ta && ta.bpm !== undefined && ta.bpm !== null && !isNaN(parseFloat(ta.bpm))) ? parseFloat(ta.bpm) : null;
+                    vb = (tb && tb.bpm !== undefined && tb.bpm !== null && !isNaN(parseFloat(tb.bpm))) ? parseFloat(tb.bpm) : null;
+                } else if (col === 'key1') {
+                    va = camelotSortIndexUI(ta && ta.key1);
+                    vb = camelotSortIndexUI(tb && tb.key1);
+                }
+                // Always pin unanalyzed/null rows at the bottom regardless of asc/desc
+                if (va === null && vb === null) return a - b;
+                if (va === null) return 1;
+                if (vb === null) return -1;
+                if (va !== vb) return (va - vb) * sign;
+                return a - b;
+            });
+        }
+
+        function updateTracklistSortHeaders() {
+            const arrow = tracklistSort.dir === 'desc' ? '↓' : '↑';
+            const numBtn = document.getElementById('deck-sort-num');
+            const keyBtn = document.getElementById('deck-sort-key1');
+            const bpmBtn = document.getElementById('deck-sort-bpm');
+            if (numBtn) numBtn.innerText = tracklistSort.col === 'num' ? `# ${arrow}` : '#';
+            if (keyBtn) keyBtn.innerText = tracklistSort.col === 'key1' ? `K1 ${arrow}` : 'K1';
+            if (bpmBtn) bpmBtn.innerText = tracklistSort.col === 'bpm' ? `BPM ${arrow}` : 'BPM';
+        }
+
+        function setTracklistSort(col) {
+            if (tracklistSort.col === col) {
+                tracklistSort.dir = tracklistSort.dir === 'asc' ? 'desc' : 'asc';
+            } else {
+                tracklistSort.col = col;
+                tracklistSort.dir = 'asc';
+            }
+            updateTracklistSortHeaders();
+            if (activeRelease) {
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+        }
+
         // DJ BPM 控制邏輯
         function toggleBpmPanel() {
             const panel = document.getElementById('bpm-panel');
             if (panel) panel.classList.toggle('hidden');
         }
 
+        function getActiveTrackObj() {
+            if (!activeRelease) return null;
+            const tracks = activeRelease.tracks || [];
+            return (tracks.length > 0 && tracks[activeTrackIndex]) ? tracks[activeTrackIndex] : null;
+        }
+
         function getBaseBpm() {
             if (stagedBpm !== null && !isNaN(stagedBpm) && stagedBpm > 0) return stagedBpm;
+            const tr = getActiveTrackObj();
+            if (tr && tr.bpm && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) {
+                return parseFloat(tr.bpm);
+            }
             if (activeRelease && activeRelease.bpm && !isNaN(parseFloat(activeRelease.bpm)) && parseFloat(activeRelease.bpm) > 0) {
                 return parseFloat(activeRelease.bpm);
             }
@@ -927,15 +1651,625 @@
         }
 
         function hasBaseBpm() {
+            const tr = getActiveTrackObj();
             return (stagedBpm !== null && !isNaN(stagedBpm) && stagedBpm > 0) ||
+                   (tr && tr.bpm && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) ||
                    (activeRelease && activeRelease.bpm && !isNaN(parseFloat(activeRelease.bpm)) && parseFloat(activeRelease.bpm) > 0);
         }
 
+        function renderDeckWaveform(explicitPct = null) {
+            const canvas = document.getElementById('deck-waveform-canvas');
+            const fallback = document.getElementById('deck-fallback-progress');
+            if (!canvas) return;
+            const tr = getActiveTrackObj();
+            const wf = tr && tr.waveform;
+            const hasWaveform = Boolean(wf && Array.isArray(wf.low) && wf.low.length > 0);
+
+            if (!hasWaveform) {
+                canvas.classList.add('hidden');
+                if (fallback) fallback.classList.remove('hidden');
+                return;
+            }
+
+            canvas.classList.remove('hidden');
+            if (fallback) fallback.classList.add('hidden');
+
+            const container = document.getElementById('progress-bar-container');
+            const rect = container ? container.getBoundingClientRect() : { width: 360, height: 64 };
+            const cssW = Math.max(120, Math.round(rect.width || 360));
+            const cssH = Math.max(48, Math.round(rect.height || 64));
+            const dpr = window.devicePixelRatio || 1;
+            if (canvas.width !== Math.round(cssW * dpr)) canvas.width = Math.round(cssW * dpr);
+            if (canvas.height !== Math.round(cssH * dpr)) canvas.height = Math.round(cssH * dpr);
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return;
+
+            ctx.save();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, cssW, cssH);
+
+            let pct = explicitPct;
+            if (pct === null || isNaN(pct)) {
+                pct = (audio && audio.duration > 0) ? Math.max(0, Math.min(1, audio.currentTime / audio.duration)) : 0;
+            } else {
+                pct = Math.max(0, Math.min(1, pct));
+            }
+            const playheadX = pct * cssW;
+
+            const isLight = deckTheme === 'light';
+            const palette = isLight
+                ? {
+                    low: '#4f3f69', mid: '#7d6ba6', high: '#a99ad0',
+                    playedLow: '#8a8a93', playedMid: '#a7a7b0', playedHigh: '#c4c4cc',
+                    playhead: '#18181b', cue: 'rgba(24,24,27,0.18)'
+                }
+                : {
+                    low: '#0e7490', mid: '#06b6d4', high: '#818cf8',
+                    playedLow: '#3f3f46', playedMid: '#52525b', playedHigh: '#71717a',
+                    playhead: '#f4f4f5', cue: 'rgba(255,255,255,0.20)'
+                };
+
+            const lowArr = wf.low;
+            const midArr = Array.isArray(wf.mid) && wf.mid.length === lowArr.length ? wf.mid : lowArr;
+            const highArr = Array.isArray(wf.high) && wf.high.length === lowArr.length ? wf.high : lowArr;
+            const count = lowArr.length;
+            const stepW = cssW / count;
+            const barW = Math.max(1, stepW - 0.5);
+            const bottomY = cssH - 2;
+            const maxH = cssH - 8;
+
+            for (let i = 0; i < count; i++) {
+                const x = i * stepW;
+                const isPlayed = x + barW <= playheadX;
+                const hLow = (Math.max(0, Math.min(255, lowArr[i])) / 255) * maxH * 0.55;
+                const hMid = (Math.max(0, Math.min(255, midArr[i])) / 255) * maxH * 0.28;
+                const hHigh = (Math.max(0, Math.min(255, highArr[i])) / 255) * maxH * 0.17;
+                const totalH = Math.min(maxH, hLow + hMid + hHigh);
+                const midTop = bottomY - Math.min(maxH, hLow + hMid);
+                const highTop = bottomY - totalH;
+
+                ctx.fillStyle = isPlayed ? palette.playedHigh : palette.high;
+                ctx.fillRect(x, highTop, barW, Math.max(1, midTop - highTop));
+
+                ctx.fillStyle = isPlayed ? palette.playedMid : palette.mid;
+                ctx.fillRect(x, midTop, barW, Math.max(1, (bottomY - hLow) - midTop));
+
+                ctx.fillStyle = isPlayed ? palette.playedLow : palette.low;
+                ctx.fillRect(x, bottomY - hLow, barW, Math.max(1, hLow));
+            }
+
+            // 1/3, 1/2, 2/3 subtle reference cue markers
+            ctx.fillStyle = palette.cue;
+            for (const frac of [1 / 3, 0.5, 2 / 3]) {
+                ctx.fillRect(Math.round(cssW * frac), 2, 1, cssH - 4);
+            }
+
+            // Vertical playhead line
+            ctx.fillStyle = palette.playhead;
+            ctx.fillRect(Math.max(0, Math.min(cssW - 2, Math.round(playheadX))), 0, 2, cssH);
+            ctx.restore();
+        }
+
+        function updateDeckAnalysisReadout() {
+            const tr = getActiveTrackObj();
+            const bpmDot = document.getElementById('deck-bpm-dot');
+            const k1Dot = document.getElementById('deck-key1-dot');
+            const k1Text = document.getElementById('deck-key1-text');
+            const k2Dot = document.getElementById('deck-key2-dot');
+            const k2Text = document.getElementById('deck-key2-text');
+            const k1Btn = document.getElementById('deck-btn-key1');
+            const k2Btn = document.getElementById('deck-btn-key2');
+
+            const bpmConf = tr && tr.bpm_confidence ? tr.bpm_confidence : (hasBaseBpm() ? 'high' : null);
+            if (bpmDot) bpmDot.className = getConfidenceDotClass(bpmConf);
+
+            const k1 = (tr && tr.key1) || (activeRelease && activeRelease.key) || null;
+            const k2 = (tr && tr.key2) || null;
+            if (k1Text) k1Text.innerText = formatKeyDisplay(k1);
+            if (k2Text) k2Text.innerText = formatKeyDisplay(k2);
+            if (k1Dot) k1Dot.className = getConfidenceDotClass(k1 ? ((tr && tr.key1_confidence) || 'high') : null);
+            if (k2Dot) k2Dot.className = getConfidenceDotClass(k2 ? ((tr && tr.key2_confidence) || 'medium') : null);
+            if (k1Btn) k1Btn.title = formatKeyTooltip(k1, '主調性 (點擊手動編輯)');
+            if (k2Btn) k2Btn.title = k2 ? `${formatKeyTooltip(k2, '')} — 點擊升為主調性` : '次調性 (無)';
+
+            const stageEl = document.getElementById('deck-analysis-stage');
+            const fallbackEl = document.getElementById('deck-fallback-progress');
+            if (activeRelease && stageEl) {
+                const trackKey = `${activeRelease.id}_${activeTrackIndex}`;
+                const stageText = activeAnalysisStages.get(trackKey);
+                if (stageText) {
+                    stageEl.innerText = stageText;
+                    stageEl.classList.remove('hidden');
+                    if (fallbackEl) fallbackEl.classList.add('deck-shimmer');
+                } else {
+                    stageEl.classList.add('hidden');
+                    if (fallbackEl) fallbackEl.classList.remove('deck-shimmer');
+                }
+            }
+            const unlockBpmBtn = document.getElementById('btn-unlock-bpm');
+            if (unlockBpmBtn) unlockBpmBtn.classList.toggle('hidden', !(tr && tr.bpm_locked));
+            const statusTag = document.getElementById('bpm-status-tag');
+            if (statusTag && tr) {
+                if (tr.bpm_locked) {
+                    statusTag.innerText = '已手動鎖定';
+                    statusTag.className = 'text-[10px] text-amber-400 font-bold';
+                } else if (tr.bpm) {
+                    statusTag.innerText = '已自動快取';
+                    statusTag.className = 'text-[10px] text-emerald-400 font-semibold';
+                }
+            }
+            syncMiniPillUI();
+            renderDeckWaveform();
+        }
+
+        function setTrackAnalysisStage(relId, trackIdx, stageText) {
+            const key = `${relId}_${trackIdx}`;
+            if (stageText) {
+                activeAnalysisStages.set(key, stageText);
+            } else {
+                activeAnalysisStages.delete(key);
+            }
+            if (activeRelease && activeRelease.id === relId && activeTrackIndex === trackIdx) {
+                updateDeckAnalysisReadout();
+            }
+        }
+
+        function getAnalysisWorker() {
+            if (typeof Worker === 'undefined') return null;
+            if (!analyzerWorker) {
+                try {
+                    analyzerWorker = new Worker('/static/audio_analyzer_worker.js');
+                    analyzerWorker.onmessage = (event) => {
+                        const { jobId, ok, result, error } = event.data || {};
+                        const pending = analyzerPendingJobs.get(jobId);
+                        if (!pending) return;
+                        analyzerPendingJobs.delete(jobId);
+                        if (ok) pending.resolve(result);
+                        else pending.reject(new Error(error || 'Worker analysis failed'));
+                    };
+                    analyzerWorker.onerror = (err) => {
+                        for (const [id, pending] of analyzerPendingJobs.entries()) {
+                            analyzerPendingJobs.delete(id);
+                            pending.reject(err);
+                        }
+                        analyzerWorker = null;
+                    };
+                } catch (e) {
+                    analyzerWorker = null;
+                }
+            }
+            return analyzerWorker;
+        }
+
+        function runAudioAnalysisInWorker(decodedBuffer, trackKey) {
+            return new Promise((resolve, reject) => {
+                const worker = getAnalysisWorker();
+                if (!worker) {
+                    reject(new Error('Web Worker unavailable'));
+                    return;
+                }
+                const jobId = analyzerJobSeq++;
+                analyzerPendingJobs.set(jobId, { resolve, reject });
+                const pcm = decodedBuffer.getChannelData(0);
+                const sampleRate = decodedBuffer.sampleRate || 44100;
+                const copy = new Float32Array(pcm.length);
+                copy.set(pcm);
+                worker.postMessage({ jobId, trackKey, pcm: copy, sampleRate, buckets: 180 });
+            });
+        }
+
+        async function persistTrackAnalysis(rel, trackIdx, payload) {
+            const res = await fetch(`/api/releases/${rel.id}/tracks/${trackIdx}/analysis`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            if (!res.ok) return null;
+            const data = await res.json();
+            const targetRel = findReleaseById(rel.id) || rel;
+            if (targetRel.tracks && targetRel.tracks[trackIdx]) {
+                targetRel.tracks[trackIdx] = data.track;
+            }
+            if (data.release_bpm !== undefined && data.release_bpm !== null) {
+                targetRel.bpm = data.release_bpm;
+            }
+            if (data.release_key !== undefined && data.release_key !== null) {
+                targetRel.key = data.release_key;
+            }
+            targetRel.analysis_completeness = data.completeness;
+            if (activeRelease && activeRelease.id === rel.id) {
+                activeRelease.tracks = targetRel.tracks;
+                activeRelease.bpm = targetRel.bpm;
+                activeRelease.key = targetRel.key;
+                activeRelease.analysis_completeness = data.completeness;
+                if (activeTrackIndex === trackIdx && data.track && data.track.bpm) {
+                    stagedBpm = parseFloat(data.track.bpm);
+                }
+                updateBpmUI();
+                updateDeckAnalysisReadout();
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+            syncReleaseCardCompletenessUI(rel.id);
+            return data;
+        }
+
+        async function analyzeSingleTrack(rel, trackIdx, { isAuto = true, forceOverride = false, signal = null } = {}) {
+            if (!rel) return { ok: false, error: 'no_release' };
+            const tracks = rel.tracks || [];
+            const tr = tracks[trackIdx];
+            if (!tr || !tr.stream_url) return { ok: false, error: 'no_stream' };
+
+            const trackKey = `${rel.id}_${trackIdx}`;
+            setTrackAnalysisStage(rel.id, trackIdx, '下載音訊中...');
+            let slowTimer = setTimeout(() => {
+                if (activeAnalysisStages.get(trackKey) === '下載音訊中...') {
+                    setTrackAnalysisStage(rel.id, trackIdx, 'Bandcamp 回應較慢...');
+                }
+            }, 4000);
+
+            let arrayBuffer = null;
+            try {
+                const proxyUrl = `/api/releases/${rel.id}/stream-proxy?track_index=${trackIdx}`;
+                const resp = await fetch(proxyUrl, signal ? { signal } : {});
+                clearTimeout(slowTimer);
+                slowTimer = null;
+
+                if (resp.status === 429) {
+                    setTrackAnalysisStage(rel.id, trackIdx, null);
+                    const retryAfter = resp.headers && resp.headers.get ? parseInt(resp.headers.get('Retry-After') || '0', 10) : 0;
+                    return { ok: false, rateLimited: true, retryAfter: isNaN(retryAfter) ? 0 : retryAfter };
+                }
+                if (!resp.ok) {
+                    throw new Error(`Proxy status ${resp.status}`);
+                }
+                arrayBuffer = await resp.arrayBuffer();
+            } catch (err) {
+                if (slowTimer) clearTimeout(slowTimer);
+                setTrackAnalysisStage(rel.id, trackIdx, null);
+                if (err && err.name === 'AbortError') {
+                    return { ok: false, aborted: true };
+                }
+                await persistTrackAnalysis(rel, trackIdx, {
+                    analysis_status: 'failed',
+                    analysis_error: 'stream_unavailable',
+                    is_auto: isAuto
+                }).catch(() => {});
+                return { ok: false, error: 'stream_unavailable' };
+            }
+
+            if (signal && signal.aborted) {
+                setTrackAnalysisStage(rel.id, trackIdx, null);
+                return { ok: false, aborted: true };
+            }
+
+            setTrackAnalysisStage(rel.id, trackIdx, '分析 BPM / Key / 波形...');
+            try {
+                const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+                const audioCtx = new AudioCtxClass();
+                const decodedBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                try { await audioCtx.close(); } catch (e) {}
+
+                let result = null;
+                try {
+                    result = await runAudioAnalysisInWorker(decodedBuffer, trackKey);
+                } catch (workerErr) {
+                    const fallbackBpm = await analyzeAudioBpm(decodedBuffer);
+                    result = {
+                        bpm: fallbackBpm,
+                        bpm_confidence: fallbackBpm ? 'medium' : null,
+                        key1: null,
+                        key1_confidence: null,
+                        key2: null,
+                        key2_confidence: null,
+                        waveform: null,
+                        analysis_status: fallbackBpm ? 'partial' : 'failed',
+                        analysis_error: fallbackBpm ? 'wasm_fallback' : 'decode_failed'
+                    };
+                }
+
+                if (signal && signal.aborted) {
+                    setTrackAnalysisStage(rel.id, trackIdx, null);
+                    return { ok: false, aborted: true };
+                }
+
+                await persistTrackAnalysis(rel, trackIdx, Object.assign({}, result, {
+                    is_auto: isAuto,
+                    force_override: forceOverride
+                }));
+                setTrackAnalysisStage(rel.id, trackIdx, null);
+                return { ok: true, result };
+            } catch (decodeErr) {
+                setTrackAnalysisStage(rel.id, trackIdx, null);
+                await persistTrackAnalysis(rel, trackIdx, {
+                    analysis_status: 'failed',
+                    analysis_error: 'decode_failed',
+                    is_auto: isAuto
+                }).catch(() => {});
+                return { ok: false, error: 'decode_failed' };
+            }
+        }
+
+        const analysisQueueState = {
+            releaseId: null,
+            queue: [],
+            currentJob: null,
+            throttleTimer: null,
+            backoffTimer: null,
+            backoffCountdownTimer: null,
+            backoffRemainingSec: 0,
+            backoffStepIndex: 0
+        };
+        const PRELOAD_THROTTLE_MS = 900;
+        const RATE_LIMIT_BACKOFF_STEPS = [15, 30, 60];
+
+        function isTrackQueuedForAnalysis(relId, trackIdx) {
+            return analysisQueueState.queue.some(j => j.relId === relId && j.trackIdx === trackIdx);
+        }
+
+        function clearRateLimitBackoffUI() {
+            if (analysisQueueState.backoffTimer) {
+                clearTimeout(analysisQueueState.backoffTimer);
+                analysisQueueState.backoffTimer = null;
+            }
+            if (analysisQueueState.backoffCountdownTimer) {
+                clearInterval(analysisQueueState.backoffCountdownTimer);
+                analysisQueueState.backoffCountdownTimer = null;
+            }
+            analysisQueueState.backoffRemainingSec = 0;
+            const banner = document.getElementById('deck-ratelimit-banner');
+            if (banner) banner.classList.add('hidden');
+        }
+
+        function cancelOutgoingReleasePreloads(newReleaseId) {
+            if (analysisQueueState.throttleTimer) {
+                clearTimeout(analysisQueueState.throttleTimer);
+                analysisQueueState.throttleTimer = null;
+            }
+            clearRateLimitBackoffUI();
+            analysisQueueState.queue = analysisQueueState.queue.filter(j => j.relId === newReleaseId);
+            if (analysisQueueState.currentJob && analysisQueueState.currentJob.relId !== newReleaseId) {
+                try {
+                    if (analysisQueueState.currentJob.abortController) {
+                        analysisQueueState.currentJob.abortController.abort();
+                    }
+                } catch (e) {}
+                analysisQueueState.currentJob = null;
+            }
+            analysisQueueState.releaseId = newReleaseId;
+        }
+
+        function showRateLimitBackoff(retryAfterSec = 0) {
+            clearRateLimitBackoffUI();
+            const stepIdx = Math.min(analysisQueueState.backoffStepIndex, RATE_LIMIT_BACKOFF_STEPS.length - 1);
+            const waitSec = Math.max(RATE_LIMIT_BACKOFF_STEPS[stepIdx], retryAfterSec || 0);
+            analysisQueueState.backoffStepIndex = Math.min(analysisQueueState.backoffStepIndex + 1, RATE_LIMIT_BACKOFF_STEPS.length - 1);
+            analysisQueueState.backoffRemainingSec = waitSec;
+
+            const banner = document.getElementById('deck-ratelimit-banner');
+            const textEl = document.getElementById('deck-ratelimit-text');
+            const renderBannerText = () => {
+                if (textEl) {
+                    textEl.innerText = `Bandcamp 限速中，預載已暫停（${analysisQueueState.backoffRemainingSec}s 後自動續跑）`;
+                }
+            };
+            renderBannerText();
+            if (banner) banner.classList.remove('hidden');
+
+            analysisQueueState.backoffCountdownTimer = setInterval(() => {
+                analysisQueueState.backoffRemainingSec = Math.max(0, analysisQueueState.backoffRemainingSec - 1);
+                renderBannerText();
+            }, 1000);
+
+            analysisQueueState.backoffTimer = setTimeout(() => {
+                clearRateLimitBackoffUI();
+                processAnalysisQueue();
+            }, waitSec * 1000);
+        }
+
+        function enqueueReleaseAnalysis(rel, activeIdx, { forceCurrent = false, forceAll = false } = {}) {
+            if (!rel) return;
+            if (analysisQueueState.releaseId !== rel.id) {
+                cancelOutgoingReleasePreloads(rel.id);
+            }
+
+            const tracks = rel.tracks || [];
+            const activeTr = tracks[activeIdx];
+            if (activeTr && activeTr.stream_url) {
+                const needsActive = forceCurrent || forceAll || getTrackCompletenessState(activeTr) !== 'complete';
+                const alreadyRunningActive = analysisQueueState.currentJob &&
+                    analysisQueueState.currentJob.relId === rel.id &&
+                    analysisQueueState.currentJob.trackIdx === activeIdx;
+                if (needsActive && !alreadyRunningActive) {
+                    // Remove any queued duplicate and cut directly to front
+                    analysisQueueState.queue = analysisQueueState.queue.filter(
+                        j => !(j.relId === rel.id && j.trackIdx === activeIdx)
+                    );
+                    analysisQueueState.queue.unshift({
+                        relId: rel.id,
+                        trackIdx: activeIdx,
+                        isAuto: true,
+                        forceOverride: false,
+                        isBackground: false
+                    });
+                }
+            }
+
+            if (autoPreloadEnabled || forceAll) {
+                for (let idx = 0; idx < tracks.length; idx++) {
+                    if (idx === activeIdx) continue;
+                    const t = tracks[idx];
+                    if (!t || !t.stream_url) continue;
+                    const needsRun = forceAll || getTrackCompletenessState(t) !== 'complete';
+                    if (!needsRun) continue;
+                    const inQueue = analysisQueueState.queue.some(j => j.relId === rel.id && j.trackIdx === idx);
+                    const isRunning = analysisQueueState.currentJob &&
+                        analysisQueueState.currentJob.relId === rel.id &&
+                        analysisQueueState.currentJob.trackIdx === idx;
+                    if (!inQueue && !isRunning) {
+                        analysisQueueState.queue.push({
+                            relId: rel.id,
+                            trackIdx: idx,
+                            isAuto: true,
+                            forceOverride: false,
+                            isBackground: true
+                        });
+                    }
+                }
+            }
+
+            if (activeRelease && activeRelease.id === rel.id) {
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+            processAnalysisQueue();
+        }
+
+        async function processAnalysisQueue() {
+            if (analysisQueueState.currentJob || analysisQueueState.throttleTimer || analysisQueueState.backoffTimer) {
+                return;
+            }
+            while (analysisQueueState.queue.length > 0) {
+                const job = analysisQueueState.queue.shift();
+                if (!activeRelease || job.relId !== activeRelease.id) {
+                    continue;
+                }
+                if (job.isBackground && !autoPreloadEnabled) {
+                    continue;
+                }
+                const rel = findReleaseById(job.relId) || activeRelease;
+                const tr = (rel.tracks || [])[job.trackIdx];
+                if (!tr || !tr.stream_url) continue;
+
+                const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+                analysisQueueState.currentJob = Object.assign({}, job, { abortController });
+                if (activeRelease && activeRelease.id === rel.id) {
+                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                }
+
+                const outcome = await analyzeSingleTrack(rel, job.trackIdx, {
+                    isAuto: job.isAuto,
+                    forceOverride: job.forceOverride,
+                    signal: abortController ? abortController.signal : null
+                });
+
+                const wasSameJob = analysisQueueState.currentJob &&
+                    analysisQueueState.currentJob.relId === job.relId &&
+                    analysisQueueState.currentJob.trackIdx === job.trackIdx;
+                if (wasSameJob) {
+                    analysisQueueState.currentJob = null;
+                }
+
+                if (outcome && outcome.aborted) {
+                    break;
+                }
+
+                if (outcome && outcome.rateLimited) {
+                    analysisQueueState.queue.unshift(job);
+                    showRateLimitBackoff(outcome.retryAfter);
+                    if (activeRelease && activeRelease.id === rel.id) {
+                        renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                    }
+                    return;
+                }
+
+                if (outcome && outcome.ok) {
+                    analysisQueueState.backoffStepIndex = 0;
+                    clearRateLimitBackoffUI();
+                }
+
+                if (activeRelease && activeRelease.id === rel.id) {
+                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                }
+
+                if (analysisQueueState.queue.length > 0) {
+                    const nextJob = analysisQueueState.queue[0];
+                    if (nextJob.isBackground) {
+                        analysisQueueState.throttleTimer = setTimeout(() => {
+                            analysisQueueState.throttleTimer = null;
+                            processAnalysisQueue();
+                        }, PRELOAD_THROTTLE_MS);
+                        return;
+                    }
+                    // Active-track cut-in runs immediately
+                    continue;
+                }
+                return;
+            }
+        }
+
+        function triggerTrackAutoAnalysis(rel, trackIdx) {
+            enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
+        }
+
+        function retryRateLimitedQueue() {
+            clearRateLimitBackoffUI();
+            processAnalysisQueue();
+        }
+
+        function toggleAutoPreload() {
+            autoPreloadEnabled = !autoPreloadEnabled;
+            try {
+                localStorage.setItem('bc_hub_auto_preload', autoPreloadEnabled ? 'true' : 'false');
+            } catch (e) {}
+            const preloadLbl = document.getElementById('deck-preload-label');
+            if (preloadLbl) {
+                preloadLbl.innerText = autoPreloadEnabled ? '開啟' : '關閉';
+                preloadLbl.className = autoPreloadEnabled ? 'text-emerald-400 font-bold' : 'text-zinc-500 font-bold';
+            }
+            if (!autoPreloadEnabled) {
+                analysisQueueState.queue = analysisQueueState.queue.filter(j => !j.isBackground);
+                clearRateLimitBackoffUI();
+            } else if (activeRelease) {
+                enqueueReleaseAnalysis(activeRelease, activeTrackIndex);
+            }
+            if (activeRelease) renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+        }
+
+        function disableAutoPreloadFromBanner() {
+            if (autoPreloadEnabled) {
+                toggleAutoPreload();
+            } else {
+                clearRateLimitBackoffUI();
+            }
+        }
+
+        function reanalyzeCurrentTrack() {
+            if (!activeRelease) return;
+            const menu = document.getElementById('deck-settings-menu');
+            if (menu) menu.classList.add('hidden');
+            enqueueReleaseAnalysis(activeRelease, activeTrackIndex, { forceCurrent: true, forceAll: false });
+        }
+
+        function reanalyzeActiveRelease() {
+            if (!activeRelease) return;
+            const menu = document.getElementById('deck-settings-menu');
+            if (menu) menu.classList.add('hidden');
+            enqueueReleaseAnalysis(activeRelease, activeTrackIndex, { forceCurrent: true, forceAll: true });
+        }
+
+        function retryFailedTrack(relId, trackIdx) {
+            const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            if (!rel) return;
+            analysisQueueState.queue = analysisQueueState.queue.filter(
+                j => !(j.relId === rel.id && j.trackIdx === trackIdx)
+            );
+            analysisQueueState.queue.unshift({
+                relId: rel.id,
+                trackIdx,
+                isAuto: true,
+                forceOverride: false,
+                isBackground: false
+            });
+            clearRateLimitBackoffUI();
+            processAnalysisQueue();
+        }
+
         function changePitch(val) {
-            currentPitch = parseFloat(val);
+            const bounds = getTempoBounds();
+            currentPitch = Math.max(bounds.min, Math.min(bounds.max, parseFloat(val)));
             if (audio) {
                 audio.playbackRate = currentPitch;
-                audio.preservesPitch = true;
+                audio.preservesPitch = keyLockEnabled;
             }
             updateBpmUI();
             const base = getBaseBpm();
@@ -947,9 +2281,10 @@
 
         function nudgeBpmPitch(deltaBpm) {
             const base = getBaseBpm();
+            const bounds = getTempoBounds();
             const currentEffBpm = base * currentPitch;
             const targetEffBpm = currentEffBpm + deltaBpm;
-            const nextPitch = Math.max(0.80, Math.min(1.20, Math.round((targetEffBpm / base) * 1000) / 1000));
+            const nextPitch = Math.max(bounds.min, Math.min(bounds.max, Math.round((targetEffBpm / base) * 1000) / 1000));
             const slider = document.getElementById('bpm-pitch-slider');
             if (slider) slider.value = nextPitch;
             changePitch(nextPitch);
@@ -970,6 +2305,7 @@
             const sliderMaxEl = document.getElementById('slider-label-max');
 
             const base = getBaseBpm();
+            const bounds = getTempoBounds();
             const isBaseDefined = hasBaseBpm();
             const effBpm = (base * currentPitch).toFixed(1);
             const deltaBpm = (base * (currentPitch - 1.0)).toFixed(1);
@@ -980,8 +2316,8 @@
                 pitchValEl.innerText = `${deltaStr} BPM (${currentPitch.toFixed(2)}x)${fallbackNote}`;
             }
 
-            if (sliderMinEl) sliderMinEl.innerText = `-${(base * 0.20).toFixed(0)} BPM`;
-            if (sliderMaxEl) sliderMaxEl.innerText = `+${(base * 0.20).toFixed(0)} BPM`;
+            if (sliderMinEl) sliderMinEl.innerText = `-${(base * bounds.pct).toFixed(0)} BPM`;
+            if (sliderMaxEl) sliderMaxEl.innerText = `+${(base * bounds.pct).toFixed(0)} BPM`;
 
             const isStagedUnsaved = stagedBpm !== null && (!activeRelease || activeRelease.bpm !== stagedBpm);
 
@@ -999,6 +2335,8 @@
             if (saveBtn) {
                 saveBtn.classList.toggle('hidden', !isStagedUnsaved);
             }
+
+            syncMiniPillUI();
 
             // 更新分析按鈕狀態與文案
             if (!isAnalyzingBpm) {
@@ -1467,25 +2805,42 @@
             if (val === null) return;
 
             try {
-                const res = await fetch(`/api/releases/${activeRelease.id}/bpm`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ bpm: val })
-                });
+                const tracks = activeRelease.tracks || [];
+                const res = tracks.length > 0
+                    ? await fetch(`/api/releases/${activeRelease.id}/tracks/${activeTrackIndex}/analysis`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ bpm: val, bpm_confidence: 'high', bpm_locked: true, force_override: true, is_auto: false })
+                    })
+                    : await fetch(`/api/releases/${activeRelease.id}/bpm`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ bpm: val })
+                    });
                 if (res.ok) {
-                    activeRelease.bpm = val;
+                    const data = await res.json();
+                    activeRelease.bpm = data.release_bpm !== undefined ? data.release_bpm : val;
                     stagedBpm = val;
                     const r = findReleaseById(activeRelease.id);
-                    if (r) r.bpm = val;
+                    if (r) {
+                        r.bpm = activeRelease.bpm;
+                        if (data.track && r.tracks && r.tracks[activeTrackIndex]) {
+                            r.tracks[activeTrackIndex] = data.track;
+                            activeRelease.tracks = r.tracks;
+                        }
+                    }
 
                     const statusTag = document.getElementById('bpm-status-tag');
                     if (statusTag) {
-                        statusTag.innerText = '已儲存至庫';
-                        statusTag.className = 'text-[10px] text-emerald-400 font-semibold';
+                        statusTag.innerText = '已手動鎖定';
+                        statusTag.className = 'text-[10px] text-amber-400 font-semibold';
                     }
 
                     updateBpmUI();
-                    triggerHUD('✓', `BPM 已確認儲存: ${val}`);
+                    updateDeckAnalysisReadout();
+                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                    syncReleaseCardCompletenessUI(activeRelease.id);
+                    triggerHUD('✓', `BPM 已確認儲存並鎖定: ${val}`);
                     hubChannel.postMessage({ action: 'UPDATE_STATE' });
                 } else {
                     alert("儲存失敗，請檢查網路連線");
@@ -1518,7 +2873,7 @@
                     if (freshUrl) {
                         audio.src = freshUrl;
                         audio.playbackRate = currentPitch;
-                        audio.preservesPitch = true;
+                        audio.preservesPitch = keyLockEnabled;
                         await audio.play();
                         triggerHUD('✓', '音訊連結已自動更新');
                         renderAccordion();
@@ -1561,6 +2916,7 @@
         // 初始化
         window.addEventListener('DOMContentLoaded', () => {
             initSyncLimit();
+            initFloatingDeckPrefs();
             initAudioEvents();
             fetchReleases();
             checkAuthStatus();
@@ -1598,11 +2954,13 @@
 
         // 音訊事件
         function initAudioEvents() {
-            audio.preservesPitch = true;
+            audio.preservesPitch = keyLockEnabled;
             audio.addEventListener('error', handleAudioError);
 
             audio.addEventListener('play', () => {
                 document.getElementById('play-icon').innerText = '⏸';
+                const miniPlayIcon = document.getElementById('deck-mini-play-icon');
+                if (miniPlayIcon) miniPlayIcon.innerText = '⏸';
                 document.getElementById('dock-vinyl-disc').classList.add('animate-vinyl-spin');
                 const tonearm = document.getElementById('dock-tonearm');
                 tonearm.classList.remove('tonearm-rest');
@@ -1618,6 +2976,8 @@
 
             audio.addEventListener('pause', () => {
                 document.getElementById('play-icon').innerText = '▶';
+                const miniPlayIcon = document.getElementById('deck-mini-play-icon');
+                if (miniPlayIcon) miniPlayIcon.innerText = '▶';
                 document.getElementById('dock-vinyl-disc').classList.remove('animate-vinyl-spin');
                 const tonearm = document.getElementById('dock-tonearm');
                 tonearm.classList.remove('tonearm-active');
@@ -1660,11 +3020,16 @@
         function updateProgressUI(pct, time) {
             const fill = document.getElementById('progress-bar-fill');
             if (fill) fill.style.width = `${pct}%`;
+            const miniFill = document.getElementById('deck-mini-progress-fill');
+            if (miniFill) miniFill.style.width = `${pct}%`;
             const thumb = document.getElementById('progress-bar-thumb');
             if (thumb) thumb.style.left = `${pct}%`;
             if (time !== undefined) {
                 document.getElementById('time-current').innerText = formatTime(time);
+                const miniTime = document.getElementById('deck-mini-time');
+                if (miniTime) miniTime.innerText = formatTime(time);
             }
+            renderDeckWaveform(pct / 100);
         }
 
         // 傳統線性進度條控制器
@@ -1829,11 +3194,14 @@
         function playPrevTrack() {
             if (!activeRelease) return;
             const tracks = activeRelease.tracks || [];
-            // 1. 先在當前發行內向前尋找有串流的曲目
-            if (tracks.length > 1 && activeTrackIndex > 0) {
-                for (let i = activeTrackIndex - 1; i >= 0; i--) {
-                    if (tracks[i].stream_url) {
-                        activeTrackIndex = i;
+            // 1. 依目前清單檢視順序在當前發行內向前尋找有串流的曲目
+            if (tracks.length > 1) {
+                const ordered = getSortedTrackIndices(activeRelease);
+                const curPos = ordered.indexOf(activeTrackIndex);
+                for (let p = curPos - 1; p >= 0; p--) {
+                    const candidateIdx = ordered[p];
+                    if (tracks[candidateIdx] && tracks[candidateIdx].stream_url) {
+                        activeTrackIndex = candidateIdx;
                         playTrack(activeRelease, activeTrackIndex);
                         triggerHUD('⏮', `TRACK: ${activeTrackIndex + 1}`);
                         return;
@@ -1847,11 +3215,14 @@
         function playNextTrack() {
             if (!activeRelease) return;
             const tracks = activeRelease.tracks || [];
-            // 1. 先在當前發行內向後尋找有串流的曲目
+            // 1. 依目前清單檢視順序在當前發行內向後尋找有串流的曲目
             if (tracks.length > 1) {
-                for (let i = activeTrackIndex + 1; i < tracks.length; i++) {
-                    if (tracks[i].stream_url) {
-                        activeTrackIndex = i;
+                const ordered = getSortedTrackIndices(activeRelease);
+                const curPos = ordered.indexOf(activeTrackIndex);
+                for (let p = curPos + 1; p < ordered.length; p++) {
+                    const candidateIdx = ordered[p];
+                    if (tracks[candidateIdx] && tracks[candidateIdx].stream_url) {
+                        activeTrackIndex = candidateIdx;
                         playTrack(activeRelease, activeTrackIndex);
                         triggerHUD('⏭', `TRACK: ${activeTrackIndex + 1}`);
                         return;
@@ -2159,11 +3530,12 @@
                         </div>
                         
                         <!-- 標題與藝人 (點擊觸發播放) -->
-                        <div class="flex items-center justify-between mb-1">
+                        <div class="flex items-center justify-between gap-1.5 mb-1">
                             <span class="text-sm font-bold text-zinc-100 hover:text-bc-400 truncate block transition flex-1 cursor-pointer" title="${rel.title}">
                                 ${rel.title}
                             </span>
-                            <span class="text-[11px] px-1.5 py-0.2 rounded-md bg-studio-800 text-bc-400 border border-studio-border ml-2 flex-shrink-0 font-mono">${trackCount} 首</span>
+                            ${renderReleaseCompletenessBadgeHtml(rel)}
+                            <span class="text-[11px] px-1.5 py-0.2 rounded-md bg-studio-800 text-bc-400 border border-studio-border flex-shrink-0 font-mono">${trackCount} 首</span>
                         </div>
                         <span class="text-xs text-zinc-400 hover:text-zinc-200 truncate mb-1 block transition font-sans cursor-pointer" title="藝人: ${rel.artist}">
                             ${rel.artist}
@@ -2297,6 +3669,8 @@
             let triggeredRefetch = false;
             if (activeRelease && activeRelease.id !== rel.id) {
                 triggeredRefetch = flushDeferredPlayerState();
+                tracklistSort = { col: 'num', dir: 'asc' };
+                updateTracklistSortHeaders();
             }
             activeRelease = rel;
             activeTrackIndex = trackIdx;
@@ -2363,7 +3737,15 @@
             if (dispMode) dispMode.classList.remove('hidden');
             if (editMode) editMode.classList.add('hidden');
 
-            if (rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
+            if (track && track.bpm && !isNaN(parseFloat(track.bpm)) && parseFloat(track.bpm) > 0) {
+                stagedBpm = parseFloat(track.bpm);
+                if (stagedContainer) stagedContainer.classList.remove('hidden');
+                if (stagedValEl) stagedValEl.innerText = stagedBpm;
+                if (statusTag) {
+                    statusTag.innerText = track.bpm_locked ? '已手動鎖定' : '已儲存';
+                    statusTag.className = 'text-[10px] text-bc-400 font-semibold';
+                }
+            } else if (rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
                 stagedBpm = parseFloat(rel.bpm);
                 if (stagedContainer) stagedContainer.classList.remove('hidden');
                 if (stagedValEl) stagedValEl.innerText = stagedBpm;
@@ -2380,8 +3762,9 @@
                 }
             }
 
-            // 更新 DJ BPM 顯示與輸入框
+            // 更新 DJ BPM、雙調性顯示與分析狀態
             updateBpmUI();
+            updateDeckAnalysisReadout();
 
             // 更新多軌清單抽屜
             renderMultiTrackDrawer(rel, trackIdx);
@@ -2392,60 +3775,109 @@
             resetTrackAuditionTimer();
             audio.src = streamUrl;
             audio.playbackRate = currentPitch;
-            audio.preservesPitch = true;
+            audio.preservesPitch = keyLockEnabled;
             audio.play().catch(e => {
                 console.log("Playback error, triggering auto-refresh:", e);
                 handleAudioError(e);
             });
 
-            dock.classList.remove('translate-y-full', 'translate-y-36');
+            dock.classList.remove('hidden', 'translate-y-full', 'translate-y-36');
             dock.classList.add('translate-y-0');
+            if (deckCustomPos) {
+                applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
+            }
+            syncMiniPillUI();
+            triggerTrackAutoAnalysis(rel, trackIdx);
         }
 
-        // 多軌清單抽屜
+        // 多軌清單抽屜 (相容性切換：收折／展開 Compact 模式)
         function toggleMultiTrackDrawer() {
-            const drawer = document.getElementById('multi-track-drawer');
-            drawer.classList.toggle('hidden');
+            toggleDeckCompactMode();
+        }
+
+        function getCompletenessDotHtml(state, titleText = '') {
+            const colors = {
+                complete: 'bg-emerald-400',
+                partial: 'bg-amber-400',
+                failed: 'bg-rose-500',
+                unanalyzed: 'bg-zinc-500/70'
+            };
+            const cls = colors[state] || colors.unanalyzed;
+            return `<span data-completeness-state="${state}" title="${titleText}" class="w-1.5 h-1.5 rounded-full ${cls} inline-block flex-shrink-0"></span>`;
         }
 
         function renderMultiTrackDrawer(rel, activeIdx) {
             const drawerTitle = document.getElementById('drawer-release-title');
             const drawerList = document.getElementById('drawer-track-list');
-            drawerTitle.innerText = `${rel.artist} - ${rel.title}`;
-            
+            if (drawerTitle) drawerTitle.innerText = `${rel.artist} - ${rel.title}`;
+            if (!drawerList) return;
+
             const tracks = rel.tracks || [];
             if (tracks.length === 0) {
-                drawerList.innerHTML = `<div class="text-xs text-zinc-500 font-mono py-1">單曲發行</div>`;
+                drawerList.innerHTML = `<div class="text-xs deck-muted font-mono py-1">單曲發行</div>`;
                 return;
             }
 
-            drawerList.innerHTML = tracks.map((t, idx) => {
+            const indices = getSortedTrackIndices(rel);
+            drawerList.innerHTML = indices.map((idx) => {
+                const t = tracks[idx];
                 const isPlayable = Boolean(t.stream_url);
                 const isPlayed = isTrackPlayed(rel.id, idx);
                 const isCurrent = idx === activeIdx;
+                const compState = getTrackCompletenessState(t);
+                const isQueued = isTrackQueuedForAnalysis(rel.id, idx);
+                const isRunning = Boolean(
+                    analysisQueueState.currentJob &&
+                    analysisQueueState.currentJob.relId === rel.id &&
+                    analysisQueueState.currentJob.trackIdx === idx
+                );
 
                 if (!isPlayable) {
                     return `
-                        <div onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')" 
-                             class="flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-mono transition cursor-not-allowed text-zinc-600 select-none">
-                            <span class="truncate">${t.track_num || idx + 1}. ${t.title}</span>
-                            <span class="text-zinc-600 text-[11px] ml-2 flex-shrink-0">無試聽 🔒</span>
+                        <div data-orig-track-idx="${idx}" data-track-completeness="unanalyzed" data-track-queued="false"
+                             onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"
+                             class="grid grid-cols-[24px_1fr_34px_34px_38px_40px] gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-not-allowed text-zinc-600 select-none">
+                            <span>${t.track_num || idx + 1}</span>
+                            <span class="truncate">${t.title}</span>
+                            <span class="text-center">---</span>
+                            <span class="text-center">---</span>
+                            <span class="text-right">---</span>
+                            <span class="text-right">🔒</span>
                         </div>
                     `;
                 }
 
-                let rowClass = 'hover:bg-studio-800 text-zinc-300';
+                let rowClass = 'hover:bg-white/5 deck-primary-text';
                 if (isCurrent) {
-                    rowClass = 'bg-bc-500/20 text-bc-400 font-bold border border-bc-500/40';
+                    rowClass = 'bg-bc-500/20 text-bc-400 font-bold border border-bc-500/35';
                 } else if (isPlayed) {
-                    rowClass = 'text-zinc-500 opacity-60 hover:text-zinc-300 hover:opacity-100';
+                    rowClass = 'deck-muted opacity-60 hover:opacity-100';
                 }
 
+                const k1Text = formatKeyDisplay(t.key1);
+                const k2Text = formatKeyDisplay(t.key2);
+                const bpmCell = compState === 'failed'
+                    ? `<button data-retry-track-idx="${idx}" onclick="event.stopPropagation(); retryFailedTrack(${rel.id}, ${idx})" class="text-rose-400 hover:text-rose-300 font-bold" title="分析失敗，點擊重試">⚠️重試</button>`
+                    : (isRunning
+                        ? `<span class="text-bc-400 animate-pulse">···</span>`
+                        : (t.bpm ? `${Math.round(t.bpm)}` : (isQueued ? `<span class="deck-muted">···</span>` : '---')));
+
+                const compTooltip = compState === 'complete'
+                    ? '分析完整 (BPM + Key + 波形)'
+                    : (compState === 'partial'
+                        ? '部分分析／未完整'
+                        : (compState === 'failed' ? '分析失敗' : '尚未分析'));
+
                 return `
-                    <div onclick="playTrackDirect(${rel.id}, ${idx})" 
-                         class="flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-mono transition cursor-pointer ${rowClass}">
-                        <span class="truncate">${t.track_num || idx + 1}. ${t.title}</span>
-                        <span class="text-zinc-500 text-[11px] ml-2 flex-shrink-0">${formatTime(t.duration)} ${isCurrent && !audio.paused ? '⏸' : '▶'}</span>
+                    <div data-orig-track-idx="${idx}" data-track-completeness="${compState}" data-track-queued="${isQueued ? 'true' : 'false'}"
+                         onclick="playTrackDirect(${rel.id}, ${idx})"
+                         class="grid grid-cols-[24px_1fr_34px_34px_38px_40px] gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${rowClass}">
+                        <span class="flex items-center gap-1">${getCompletenessDotHtml(compState, compTooltip)}<span>${t.track_num || idx + 1}</span></span>
+                        <span class="truncate" title="${t.title}">${t.title}</span>
+                        <span class="text-center text-[10px]" title="${formatKeyTooltip(t.key1, '')}">${k1Text}</span>
+                        <span class="text-center text-[10px] deck-muted" title="${formatKeyTooltip(t.key2, '')}">${k2Text}</span>
+                        <span class="text-right">${bpmCell}</span>
+                        <span class="text-right deck-muted text-[10px]">${formatTime(t.duration)}</span>
                     </div>
                 `;
             }).join('');
@@ -2461,12 +3893,19 @@
         }
 
         function closePlayer() {
+            cancelOutgoingReleasePreloads(null);
             flushDeferredPlayerState();
-            document.getElementById('player-dock').classList.remove('translate-y-0');
-            document.getElementById('player-dock').classList.add('translate-y-full');
-            document.getElementById('multi-track-drawer').classList.add('hidden');
+            const dock = document.getElementById('player-dock');
+            dock.classList.remove('translate-y-0');
+            dock.classList.add('translate-y-full', 'hidden');
+            const drawer = document.getElementById('multi-track-drawer');
+            if (drawer && deckMode === 'compact') drawer.classList.add('hidden');
             const bpmPanel = document.getElementById('bpm-panel');
             if (bpmPanel) bpmPanel.classList.add('hidden');
+            const tempoDrawer = document.getElementById('tempo-adjust-drawer');
+            if (tempoDrawer) tempoDrawer.classList.add('hidden');
+            const settingsMenu = document.getElementById('deck-settings-menu');
+            if (settingsMenu) settingsMenu.classList.add('hidden');
             document.getElementById('progress-bar-fill').style.width = '0%';
             audio.pause();
             audio.src = '';
@@ -2733,8 +4172,9 @@
                 } else if (e.key === 'Escape') {
                     const settingsModal = document.getElementById('settings-modal');
                     const helpModal = document.getElementById('help-modal');
+                    const deckSettings = document.getElementById('deck-settings-menu');
                     const bpmPanel = document.getElementById('bpm-panel');
-                    const drawer = document.getElementById('multi-track-drawer');
+                    const tempoDrawer = document.getElementById('tempo-adjust-drawer');
                     const dock = document.getElementById('player-dock');
 
                     if (settingsModal && !settingsModal.classList.contains('hidden')) {
@@ -2743,6 +4183,9 @@
                     } else if (helpModal && !helpModal.classList.contains('hidden')) {
                         e.preventDefault();
                         closeHelp();
+                    } else if (deckSettings && !deckSettings.classList.contains('hidden')) {
+                        e.preventDefault();
+                        deckSettings.classList.add('hidden');
                     } else if (bpmPanel && !bpmPanel.classList.contains('hidden')) {
                         e.preventDefault();
                         const editMode = document.getElementById('bpm-edit-mode');
@@ -2751,9 +4194,9 @@
                         } else {
                             bpmPanel.classList.add('hidden');
                         }
-                    } else if (drawer && !drawer.classList.contains('hidden')) {
+                    } else if (tempoDrawer && !tempoDrawer.classList.contains('hidden')) {
                         e.preventDefault();
-                        drawer.classList.add('hidden');
+                        tempoDrawer.classList.add('hidden');
                     } else if (dock && dock.classList.contains('translate-y-0')) {
                         e.preventDefault();
                         closePlayer();
