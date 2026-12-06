@@ -610,6 +610,30 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertIn("127", st_ok["dockBpmText"])
 
     @patch("httpx.AsyncClient")
+    def test_disable_preload_from_banner_preserves_foreground_429_retry_countdown(self, mock_client_cls):
+        # Foreground Track 0 hits 429 while Auto-Preload is enabled; Track 1 sibling is queued in background
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[429, 200])
+
+        s = self._new_session(mock_worker_config={"delayMs": 50})
+        s.act("click_card", releaseId=1)
+        st_429 = s.act("advance_time", ms=200)
+        self.assertTrue(st_429["rateLimitBannerVisible"])
+
+        # Clicking "關閉預載" disables Auto-Preload but MUST keep the banner & retry for foreground Track 0
+        st_disabled = s.act("click_ratelimit_disable")
+        self.assertEqual(st_disabled["localStorageSnapshot"].get("bc_hub_auto_preload"), "false")
+        self.assertTrue(st_disabled["rateLimitBannerVisible"])
+
+        # Clicking Immediate Retry still recovers foreground Track 0 without fetching background Track 1
+        s.act("click_ratelimit_retry")
+        st_ok = s.act("advance_time", ms=1500)
+        self.assertFalse(st_ok["rateLimitBannerVisible"])
+        t0_ok = [e for e in st_ok["fetchLog"] if "releases/1/stream-proxy?track_index=0" in e["url"] and e["status"] == 200]
+        t1_any = [e for e in st_ok["fetchLog"] if "releases/1/stream-proxy?track_index=1" in e["url"]]
+        self.assertEqual(len(t0_ok), 1)
+        self.assertEqual(len(t1_any), 0)
+
+    @patch("httpx.AsyncClient")
     def test_dual_key_notation_manual_locking_and_four_color_completeness_indicators(self, mock_client_cls):
         mock_client_cls.return_value = make_mock_httpx_client_factory()
 

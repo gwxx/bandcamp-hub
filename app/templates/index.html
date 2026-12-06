@@ -1080,6 +1080,14 @@
             return playableCount > 0;
         }
 
+        function resolveReleaseById(relId) {
+            return findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+        }
+
+        function isMiniWaveformVisible(canvas) {
+            return Boolean(canvas) && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(canvas));
+        }
+
         function isActiveTrack(relId, trackIdx) {
             return Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === trackIdx);
         }
@@ -1139,16 +1147,17 @@
                     if (row.classList.contains('cursor-not-allowed')) return;
                     const origIdx = parseInt(row.dataset.origTrackIdx, 10);
                     const isCur = isActiveTrack(rId, origIdx);
-                    const isPlayed = isTrackPlayed(rId, origIdx);
+                    const isAudited = isTrackPlayed(rId, origIdx);
                     row.dataset.isCurrent = isCur ? 'true' : 'false';
                     const iconSpan = row.querySelector('.track-play-icon');
 
                     row.classList.toggle('bg-bc-500/15', isCur);
                     row.classList.toggle('text-bc-300', isCur);
                     row.classList.toggle('font-bold', isCur);
-                    row.classList.toggle('opacity-60', !isCur && isPlayed);
-                    row.classList.toggle('text-zinc-500', !isCur && isPlayed);
-                    row.classList.toggle('text-zinc-200', !isCur && !isPlayed);
+                    row.classList.toggle('hover:bg-studio-800/70', !isCur);
+                    row.classList.toggle('opacity-60', !isCur && isAudited);
+                    row.classList.toggle('text-zinc-500', !isCur && isAudited);
+                    row.classList.toggle('text-zinc-200', !isCur && !isAudited);
 
                     if (iconSpan) {
                         iconSpan.innerText = (isCur && audio && !audio.paused) ? '⏸' : '▶';
@@ -1284,11 +1293,18 @@
                 if (deckCustomPos) {
                     applyDeckPosition(deckCustomPos.left, deckCustomPos.top, true);
                 }
-                if (browseViewMode === 'list' && visibleMiniWaveformCanvases.size > 0 && !miniWfResizeRaf && typeof requestAnimationFrame === 'function') {
-                    miniWfResizeRaf = requestAnimationFrame(() => {
-                        miniWfResizeRaf = null;
-                        visibleMiniWaveformCanvases.forEach(c => renderMiniWaveformCanvas(c));
+                if (browseViewMode === 'list') {
+                    document.querySelectorAll('.list-mini-waveform-canvas').forEach(c => {
+                        if (!visibleMiniWaveformCanvases.has(c)) {
+                            c.dataset.wfDrawn = 'false';
+                        }
                     });
+                    if (visibleMiniWaveformCanvases.size > 0 && !miniWfResizeRaf && typeof requestAnimationFrame === 'function') {
+                        miniWfResizeRaf = requestAnimationFrame(() => {
+                            miniWfResizeRaf = null;
+                            visibleMiniWaveformCanvases.forEach(c => renderMiniWaveformCanvas(c));
+                        });
+                    }
                 }
             });
         }
@@ -1377,7 +1393,7 @@
 
             const onMouseDown = (e) => {
                 if (e.button !== undefined && e.button !== 0) return;
-                if (e.target && e.target.closest && e.target.closest('button, a, input, select, [data-no-drag]')) return;
+                if (e.target && e.target.closest && e.target.closest('button, a, input, select')) return;
                 const rect = dock.getBoundingClientRect();
                 pendingDrag = true;
                 isDragging = false;
@@ -1822,7 +1838,7 @@
         }
 
         function syncReleaseCardCompletenessUI(relId) {
-            const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            const rel = resolveReleaseById(relId);
             if (!rel) return;
             const b = buildReleaseCompletenessBadge(rel);
             const card = document.querySelector(`.release-card[data-id="${relId}"]`);
@@ -1867,8 +1883,10 @@
                             observeListMiniWaveforms(wfCell);
                         } else {
                             const existingCanvas = wfCell.querySelector('.list-mini-waveform-canvas');
-                            if (existingCanvas && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(existingCanvas))) {
+                            if (isMiniWaveformVisible(existingCanvas)) {
                                 renderMiniWaveformCanvas(existingCanvas);
+                            } else if (existingCanvas) {
+                                existingCanvas.dataset.wfDrawn = 'false';
                             }
                         }
                     }
@@ -2078,7 +2096,7 @@
             if (!canvas) return;
             const tr = getActiveTrackObj();
             const wf = tr && tr.waveform;
-            const hasWaveform = Boolean(wf && Array.isArray(wf.low) && wf.low.length > 0);
+            const hasWaveform = hasTrackWaveform(tr);
 
             if (!hasWaveform) {
                 canvas.classList.add('hidden');
@@ -2115,7 +2133,7 @@
             const relId = parseInt(canvas.dataset.releaseId, 10);
             const origIdx = parseInt(canvas.dataset.origTrackIdx, 10);
             if (isNaN(relId) || isNaN(origIdx)) return;
-            const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            const rel = resolveReleaseById(relId);
             if (!rel) return;
             const tracks = rel.tracks || [];
             const tr = tracks[origIdx];
@@ -2214,16 +2232,17 @@
                 const prevCanvas = document.querySelector(
                     `.list-mini-waveform-canvas[data-release-id="${lastRenderedActiveMiniTarget.relId}"][data-orig-track-idx="${lastRenderedActiveMiniTarget.trackIdx}"]`
                 );
-                if (prevCanvas && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(prevCanvas))) {
+                if (isMiniWaveformVisible(prevCanvas)) {
                     renderMiniWaveformCanvas(prevCanvas, null);
+                } else if (prevCanvas) {
+                    prevCanvas.dataset.wfDrawn = 'false';
                 }
             }
             lastRenderedActiveMiniTarget = currentTarget;
 
             if (!activeRelease) return;
             const activeCanvas = document.querySelector(`.list-mini-waveform-canvas[data-release-id="${activeRelease.id}"][data-orig-track-idx="${activeTrackIndex}"]`);
-            if (!activeCanvas) return;
-            if (typeof IntersectionObserver === 'function' && !visibleMiniWaveformCanvases.has(activeCanvas)) {
+            if (!isMiniWaveformVisible(activeCanvas)) {
                 return;
             }
             lastMiniPlayheadDrawMs = now;
@@ -2629,7 +2648,7 @@
                 if (job.isBackground && !job.rateLimitRetry && !autoPreloadEnabled) {
                     continue;
                 }
-                const rel = findReleaseById(job.relId) || (activeRelease && activeRelease.id === job.relId ? activeRelease : null);
+                const rel = resolveReleaseById(job.relId);
                 if (!rel) continue;
                 const tr = (rel.tracks || [])[job.trackIdx];
                 if (!tr || !tr.stream_url) continue;
@@ -2716,7 +2735,9 @@
             }
             if (!autoPreloadEnabled) {
                 analysisQueueState.queue = analysisQueueState.queue.filter(j => !j.isBackground);
-                clearRateLimitBackoffUI();
+                if (analysisQueueState.queue.length === 0) {
+                    clearRateLimitBackoffUI();
+                }
             } else if (activeRelease) {
                 enqueueReleaseAnalysis(activeRelease, activeTrackIndex);
             }
@@ -3881,12 +3902,19 @@
             renderAccordion();
         }
 
+        function getWeekExpandState(group) {
+            const expandableIds = (group && group.releases ? group.releases : [])
+                .filter(r => hasPlayableTrack(r))
+                .map(r => r.id);
+            const allExpanded = expandableIds.length > 0 && expandableIds.every(id => expandedReleaseIds.has(id));
+            return { expandableIds, allExpanded };
+        }
+
         function toggleWeekExpandAll(weekStr) {
             const group = releasesData.find(g => g.week === weekStr);
             if (!group) return;
-            const expandableIds = group.releases.filter(r => hasPlayableTrack(r)).map(r => r.id);
+            const { expandableIds, allExpanded } = getWeekExpandState(group);
             if (expandableIds.length === 0) return;
-            const allExpanded = expandableIds.every(id => expandedReleaseIds.has(id));
             if (allExpanded) {
                 expandableIds.forEach(id => expandedReleaseIds.delete(id));
             } else {
@@ -3933,7 +3961,7 @@
                         ${orderedPairs.map(({ track: t, origIdx }) => {
                             const isPlayable = Boolean(t.stream_url);
                             const isCur = isActiveTrack(rel.id, origIdx);
-                            const isPlayed = isTrackPlayed(rel.id, origIdx);
+                            const isAudited = isTrackPlayed(rel.id, origIdx);
                             const trackNum = t.track_num || (origIdx + 1);
                             const meta = resolveTrackDisplayMeta(rel, t);
                             const bpmText = formatInlineBpmValue(meta.bpm) || '—';
@@ -3961,7 +3989,7 @@
 
                             const stateCls = isCur
                                 ? 'bg-bc-500/15 text-bc-300 font-bold'
-                                : (isPlayed ? 'opacity-60 text-zinc-500 hover:bg-studio-800/70 hover:text-zinc-200' : 'text-zinc-200 hover:bg-studio-800/70');
+                                : (isAudited ? 'opacity-60 text-zinc-500 hover:bg-studio-800/70 hover:text-zinc-200' : 'text-zinc-200 hover:bg-studio-800/70');
 
                             return `
                                 <div data-release-id="${rel.id}" data-orig-track-idx="${origIdx}" data-track-num="${trackNum}" data-is-current="${isCur ? 'true' : 'false'}"
@@ -4074,8 +4102,7 @@
                 
                 const unlistenedInWeek = group.releases.filter(r => !r.is_listened).length;
                 const weekRange = getIsoWeekRange(group.week);
-                const expandableIds = group.releases.filter(r => hasPlayableTrack(r)).map(r => r.id);
-                const weekAllExpanded = expandableIds.length > 0 && expandableIds.every(id => expandedReleaseIds.has(id));
+                const { expandableIds, allExpanded: weekAllExpanded } = getWeekExpandState(group);
                 const weekExpandBtnHtml = (browseViewMode === 'list' && expandableIds.length > 0)
                     ? `<button type="button" data-week-toggle-expand="${group.week}" onclick="toggleWeekExpandAll('${group.week}')" class="px-2.5 py-1 rounded-xl bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-zinc-300 hover:text-bc-400 transition">${weekAllExpanded ? '▴ 全部收合' : '▾ 全部展開'}</button>`
                     : '';

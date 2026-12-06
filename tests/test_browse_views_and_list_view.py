@@ -388,6 +388,23 @@ class TestBrowseViewsAndListView(unittest.TestCase):
         self.assertGreater(r1_after["tracks"][1]["miniWaveformDrawOps"], t1_ops_before)
         self.assertEqual(r1_after["tracks"][0]["miniWaveformDrawOps"], t0_ops_before)
 
+        # Off-screen active track invalidates wfDrawn on track switch so scrolling back clears ghost playhead
+        st_off = s.act("trigger_waveform_intersect", releaseId=1, trackIndex=1, isIntersecting=False)
+        t1_ops_off = [r for r in st_off["listReleases"] if r["id"] == 1][0]["tracks"][1]["miniWaveformDrawOps"]
+        st_switched = s.act("click_list_track", releaseId=1, trackIndex=0)
+        t1_ops_after_switch = [r for r in st_switched["listReleases"] if r["id"] == 1][0]["tracks"][1]["miniWaveformDrawOps"]
+        self.assertEqual(t1_ops_after_switch, t1_ops_off)
+        st_back_in_view = s.act("trigger_waveform_intersect", releaseId=1, trackIndex=1, isIntersecting=True)
+        t1_ops_back = [r for r in st_back_in_view["listReleases"] if r["id"] == 1][0]["tracks"][1]["miniWaveformDrawOps"]
+        self.assertGreater(t1_ops_back, t1_ops_off)
+
+        # Off-screen canvas also invalidates on window resize and redraws when scrolled back in
+        s.act("trigger_waveform_intersect", releaseId=1, trackIndex=1, isIntersecting=False)
+        s.act("resize_window", width=1440, height=900)
+        st_resized_back = s.act("trigger_waveform_intersect", releaseId=1, trackIndex=1, isIntersecting=True)
+        t1_ops_resized = [r for r in st_resized_back["listReleases"] if r["id"] == 1][0]["tracks"][1]["miniWaveformDrawOps"]
+        self.assertGreater(t1_ops_resized, t1_ops_back)
+
     def test_list_view_20_plus_expanded_releases_lazy_observes_and_throttles_redraws(self):
         from app.database import get_db_connection
 
