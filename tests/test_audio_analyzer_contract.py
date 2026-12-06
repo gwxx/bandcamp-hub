@@ -170,6 +170,46 @@ class TestAudioAnalyzerContract(unittest.TestCase):
         self.assertTrue(res["hasWaveform"])
         self.assertTrue(res["hasBpm"])
 
+    def test_index_html_inline_scripts_valid_javascript_syntax(self):
+        res = self._run_node("""
+            const fs = require('fs');
+            const vm = require('vm');
+            const html = fs.readFileSync('./app/templates/index.html', 'utf8');
+            const scriptRe = /<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi;
+            let checked = 0;
+            let match;
+            while ((match = scriptRe.exec(html)) !== null) {
+                const attrs = match[1] || '';
+                const code = match[2] || '';
+                if (/\\bsrc\\s*=/.test(attrs) || !code.trim()) continue;
+                new vm.Script(code, { filename: `index.html#script-${checked}` });
+                checked++;
+            }
+            console.log(JSON.stringify({ checked }));
+        """)
+        self.assertGreaterEqual(res["checked"], 1)
+
+    def test_camelot_to_musical_tables_in_sync_across_backend_frontend_and_worker(self):
+        from app.routers.api import CAMELOT_TO_MUSICAL as backend_map
+
+        res = self._run_node("""
+            const fs = require('fs');
+            const vm = require('vm');
+            const worker = require('./app/static/audio_analyzer_worker.js');
+            const html = fs.readFileSync('./app/templates/index.html', 'utf8');
+            const m = html.match(/const\\s+CAMELOT_TO_MUSICAL_UI\\s*=\\s*(\\{[\\s\\S]*?\\});/);
+            if (!m) throw new Error('CAMELOT_TO_MUSICAL_UI not found in index.html');
+            const uiMap = vm.runInNewContext('(' + m[1] + ')');
+            const workerMap = {};
+            for (const key of Object.keys(uiMap)) {
+                workerMap[key] = worker.camelotToMusical(key);
+            }
+            console.log(JSON.stringify({ uiMap, workerMap }));
+        """)
+        self.assertEqual(len(backend_map), 24)
+        self.assertEqual(res["uiMap"], backend_map)
+        self.assertEqual(res["workerMap"], backend_map)
+
 
 if __name__ == "__main__":
     unittest.main()

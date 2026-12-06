@@ -18,4 +18,7 @@ These intentional architecture choices override the default Fowler smell baselin
 
 - **Asymmetric one-way promotion**: Per `docs/adr/0004-one-way-promotion-curation-state-machine.md`, starring a Release promotes it to `Listened`; unstarring preserves `Listened`.
 - **Active Release anchoring**: Defer timeline removal of the `Active Release` in `unlistened` view until playback transitions to another Release or the player closes.
+- **Server-authoritative analysis sync**: After audio analysis persists, update UI readouts from the server-merged `Release` track record (`rel.tracks[idx]`) so manual `bpm_locked` / `key_locked` overrides stay authoritative over raw worker output.
+- **Lazy observer invalidation**: When `IntersectionObserver` defers off-screen canvas/DOM updates, invalidate cached drawn state (`dataset.wfDrawn = 'false'`) on track switch, re-analysis, or viewport resize so returning rows redraw cleanly.
+- **Keyboard focus isolation**: Guard global `keydown` handlers against `input`, `textarea`, `select`, and open modals so native form controls retain arrow/text key behavior.
 - **Behavioral verification**: Client playback/curation logic changes must include executable behavioral tests through `tests/js_player_harness.js` rather than relying solely on HTML substring assertions.

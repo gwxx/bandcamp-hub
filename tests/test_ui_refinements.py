@@ -204,17 +204,53 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn('openSettings();', self.html_content)
 
     def test_progressive_escape_hierarchy_and_popover_cleanup(self):
-        """Verify closePlayer cleans up floating popovers and Escape handling preserves tiered hierarchy."""
-        close_player_match = re.search(r'function closePlayer\(\)\s*\{([^}]+)\}', self.html_content)
-        self.assertIsNotNone(close_player_match)
-        close_player_body = close_player_match.group(1)
-        self.assertIn('bpm-panel', close_player_body)
-        self.assertIn('tempo-adjust-drawer', close_player_body)
-        self.assertIn('deck-settings-menu', close_player_body)
+        """Verify closePlayer cleans up floating popovers and Escape dismisses layers in strict tiered order."""
+        from tests.test_floating_deck_behavior import DeckHarnessSession
 
-        # Tiered Escape hierarchy with preventDefault()
-        self.assertIn("e.key === 'Escape'", self.html_content)
-        self.assertIn('e.preventDefault()', self.html_content)
+        s = DeckHarnessSession(self.client)
+        try:
+            # Open player and all three floating Deck popovers
+            s.act("click_card", releaseId=1)
+            s.act("click_deck_tempo")
+            s.act("click_bpm_toggle")
+            st = s.act("click_deck_settings")
+            self.assertTrue(st["dockOpen"])
+            self.assertTrue(st["deckSettingsOpen"])
+            self.assertTrue(st["bpmPanelOpen"])
+            self.assertTrue(st["tempoDrawerOpen"])
+
+            # Tiered Escape hierarchy: deck-settings-menu -> bpm-panel -> tempo-adjust-drawer -> player-dock
+            st1 = s.act("press_key", key="Escape")
+            self.assertTrue(st1["lastKeyDefaultPrevented"])
+            self.assertFalse(st1["deckSettingsOpen"])
+            self.assertTrue(st1["bpmPanelOpen"])
+            self.assertTrue(st1["tempoDrawerOpen"])
+            self.assertTrue(st1["dockOpen"])
+
+            st2 = s.act("press_key", key="Escape")
+            self.assertFalse(st2["bpmPanelOpen"])
+            self.assertTrue(st2["tempoDrawerOpen"])
+            self.assertTrue(st2["dockOpen"])
+
+            st3 = s.act("press_key", key="Escape")
+            self.assertFalse(st3["tempoDrawerOpen"])
+            self.assertTrue(st3["dockOpen"])
+
+            st4 = s.act("press_key", key="Escape")
+            self.assertFalse(st4["dockOpen"])
+
+            # Closing player directly via closePlayer() cleans up all open popovers at once
+            s.act("click_card", releaseId=1)
+            s.act("click_deck_tempo")
+            s.act("click_bpm_toggle")
+            s.act("click_deck_settings")
+            st_closed = s.act("click_deck_close")
+            self.assertFalse(st_closed["dockOpen"])
+            self.assertFalse(st_closed["deckSettingsOpen"])
+            self.assertFalse(st_closed["bpmPanelOpen"])
+            self.assertFalse(st_closed["tempoDrawerOpen"])
+        finally:
+            s.close()
 
     def test_absolute_bpm_pitch_stepper_and_fallback(self):
         """Ticket 03: Verify absolute BPM pitch stepper [-1 BPM]/[+1 BPM], 120 fallback, and absence of %."""

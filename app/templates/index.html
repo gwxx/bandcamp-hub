@@ -804,15 +804,18 @@
     </div>
 
     <!-- JavaScript 核心控制邏輯
-         Section Map (for quick navigation):
-         1. Global State, Audition Timer & Completeness Helpers
-         2. Floating Deck Shell (Drag, 3-Stage Collapse, Dual Glass Theme, Tempo Adjust)
-         3. Dual-Key Editing, Manual Locking & Tracklist Sorting
-         4. 3-Band Waveform Canvas & Web Worker Serial Preload Queue (429 Backoff)
-         5. Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh
-         6. Timeline Rendering, Curation State Machine, Playback & Keyboard Shortcuts
+         Section Map (search "// === [SECTION" for instant jump):
+         [SECTION 1] Global State, Audition History & Completeness Helpers
+         [SECTION 2] Floating Deck Shell (Drag, Mini Pill, 3-Stage Collapse, Glass Theme, Tempo Adjust)
+         [SECTION 3] Dual-Key Notation, Manual Locking, Card/List Meta Sync & Tracklist Sorting
+         [SECTION 4] Shared 3-Band Waveform Core, Lazy Mini Waveforms & 429 Preload Queue
+         [SECTION 5] Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh
+         [SECTION 6] DOMContentLoaded Init, Audio Events, Progress & Cross-Release Playback
+         [SECTION 7] Browse View Switcher, Release Card View & Release List View Rendering
+         [SECTION 8] Starred Export, Curation Actions, Keyboard Shortcuts & Sync Controls
     -->
     <script>
+        // === [SECTION 1] Global State, Audition History & Completeness Helpers ===
         let currentFilter = 'unlistened';
         let browseViewMode = 'card';
         const expandedReleaseIds = new Set();
@@ -1234,6 +1237,7 @@
                 : { min: 0.80, max: 1.20, pct: 0.20 };
         }
 
+        // === [SECTION 2] Floating Deck Shell (Drag, Mini Pill, 3-Stage Collapse, Glass Theme, Tempo Adjust) ===
         function initFloatingDeckPrefs() {
             const savedTheme = localStorage.getItem('bc_hub_deck_theme');
             applyDeckTheme(savedTheme === 'light' ? 'light' : 'dark', false);
@@ -1575,6 +1579,7 @@
             }
         }
 
+        // === [SECTION 3] Dual-Key Notation, Manual Locking, Card/List Meta Sync & Tracklist Sorting ===
         // 雙調性記譜切換、手動 BPM/Key 鎖定與四色完整度同步
         function toggleKeyNotation() {
             keyNotationMode = keyNotationMode === 'camelot' ? 'musical' : 'camelot';
@@ -2006,6 +2011,7 @@
         let pendingSeekFraction = null;
         let lastRenderedActiveMiniTarget = null;
 
+        // === [SECTION 4] Shared 3-Band Waveform Core, Lazy Mini Waveforms & 429 Preload Queue ===
         function drawThreeBandWaveformCanvas(canvas, wf, {
             cssW = 240,
             cssH = 28,
@@ -3034,6 +3040,7 @@
             }
         }
 
+        // === [SECTION 5] Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh ===
         // 手動觸發目前播放曲目分析 (統一委派至 Web Worker 佇列管線，避免阻塞主執行緒)
         async function startBpmAnalysis() {
             if (!activeRelease) {
@@ -3384,6 +3391,7 @@
             img.src = SVG_FALLBACK;
         }
 
+        // === [SECTION 6] DOMContentLoaded Init, Audio Events, Progress & Cross-Release Playback ===
         // 初始化
         window.addEventListener('DOMContentLoaded', () => {
             initSyncLimit();
@@ -3865,6 +3873,7 @@
             document.getElementById('stats-total').innerText = totalReleases;
         }
 
+        // === [SECTION 7] Browse View Switcher, Release Card View & Release List View Rendering ===
         function syncBrowseViewButtons() {
             const cardBtn = document.getElementById('btn-view-card');
             const listBtn = document.getElementById('btn-view-list');
@@ -4814,6 +4823,7 @@
             );
         }
 
+        // === [SECTION 8] Starred Export, Curation Actions, Keyboard Shortcuts & Sync Controls ===
         // 鍵盤操作監聽
         function setupKeyboard() {
             window.addEventListener('keydown', (e) => {

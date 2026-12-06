@@ -1,12 +1,31 @@
 // Lightweight deterministic browser/DOM/audio host for testing index.html behavior in Node vm
 // Supported actions (action -> params):
-//   click_card { releaseId } | click_track { releaseId, trackIndex }
-//   click_card_star { releaseId } | click_card_listen { releaseId }
-//   click_dock_star | click_dock_listen | click_play_pause | click_next | click_prev
-//   click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
-//   click_filter { filter: 'unlistened'|'all'|'starred' } | press_key { key }
-//   advance_time { ms, duration? } | set_duration { duration } | audio_ended
-//   set_document_hidden { hidden } | clear_scroll_log | close_player
+//   Card & List Views:
+//     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' }
+//     click_card { releaseId } | click_track { releaseId, trackIndex }
+//     click_card_star { releaseId } | click_card_listen { releaseId }
+//     click_list_header { releaseId } | click_list_expand { releaseId } | click_list_cover_play { releaseId }
+//     click_week_expand_all { week } | click_list_track { releaseId, trackIndex }
+//     click_list_waveform { releaseId, trackIndex, pct } | trigger_waveform_intersect { releaseId, trackIndex, isIntersecting }
+//   Floating Deck & Transport:
+//     click_dock_star | click_dock_listen | click_play_pause | click_next | click_prev
+//     click_deck_compact | click_deck_minimize | click_deck_restore | click_deck_close | click_mini_play_pause
+//     click_deck_settings | toggle_deck_theme | click_deck_tempo | click_bpm_toggle | toggle_key_notation
+//     toggle_key_lock | set_tempo_range { mode } | set_pitch { value }
+//     click_bpm_octave { op } | click_bpm_nudge { delta } | click_promote_key2 | click_unlock_bpm
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload
+//     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
+//     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
+//     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
+//   Browser / Timing / Input:
+//     drag_deck { targetId?, selector?, startX, startY, endX, endY } | set_mock_full_deck_height { height }
+//     resize_window { width, height } | focus_element { id } | press_key { key, code? }
+//     advance_time { ms, duration? } | set_duration { duration } | dispatch_loadedmetadata { duration? } | audio_ended
+//     set_document_hidden { hidden } | clear_scroll_log | beforeunload
+// Browser-stub contracts:
+//   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' preserving target.
+//   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
+//   - mockWorkerConfig.deferAudioMetadata = true leaves audio.duration as NaN on src change until dispatch_loadedmetadata fires.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -490,10 +509,23 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             el.paused = true;
             el.ended = false;
             el.currentTime = 0;
-            el.duration = 180;
+            el.duration = workerConfig.deferAudioMetadata ? NaN : 180;
             el.volume = 0.8;
             el.playbackRate = 1.0;
             el.preservesPitch = true;
+            if (workerConfig.deferAudioMetadata) {
+                let rawSrc = '';
+                Object.defineProperty(el, 'src', {
+                    get() { return rawSrc; },
+                    set(v) {
+                        rawSrc = String(v || '');
+                        el.currentTime = 0;
+                        el.duration = NaN;
+                    },
+                    configurable: true,
+                    enumerable: true
+                });
+            }
             el.play = () => {
                 if (!el.src) return Promise.reject(new Error('No audio src'));
                 el.paused = false;
@@ -831,6 +863,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const miniPill = doc.getElementById('deck-mini-pill');
         const fullCard = doc.getElementById('deck-full-card');
         const tempoDrawer = doc.getElementById('tempo-adjust-drawer');
+        const bpmPanel = doc.getElementById('bpm-panel');
         const keyLockInput = doc.getElementById('tempo-key-lock');
         const settingsMenu = doc.getElementById('deck-settings-menu');
         const dockBpmText = doc.getElementById('dock-bpm-text');
@@ -951,6 +984,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             deckTracklistVisible: Boolean(tracklistSection && !tracklistSection.classList.contains('hidden') && (!fullCard || !fullCard.classList.contains('hidden'))),
             deckMiniPillVisible: Boolean(miniPill && !miniPill.classList.contains('hidden')),
             deckSettingsOpen: Boolean(settingsMenu && !settingsMenu.classList.contains('hidden')),
+            bpmPanelOpen: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden')),
             tempoDrawerOpen: Boolean(tempoDrawer && !tempoDrawer.classList.contains('hidden')),
             keyLock: Boolean(keyLockInput ? keyLockInput.checked : (audioEl ? audioEl.preservesPitch : true)),
             tempoRange: dock ? (dock.dataset.tempoRange || 'standard') : 'standard',
