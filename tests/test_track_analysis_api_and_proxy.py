@@ -298,6 +298,27 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         self.assertEqual(r_auto.json()["release_bpm"], 135.0)
         self.assertEqual(r_auto.json()["release_key"], "9A")
 
+    def test_failed_status_takes_precedence_over_partial_and_cleared_persists_pending(self):
+        # Track 0 has partial BPM-only data
+        self.client.patch(
+            "/api/releases/1/tracks/0/analysis",
+            json={"bpm": 126.0, "analysis_status": "partial"},
+        )
+        # Re-analysis fails -> must stay 'failed' (red) rather than masked as 'partial'
+        r_fail = self.client.patch(
+            "/api/releases/1/tracks/0/analysis",
+            json={"analysis_status": "failed", "analysis_error": "stream_unavailable", "is_auto": True},
+        )
+        self.assertEqual(r_fail.status_code, 200)
+        self.assertEqual(r_fail.json()["track"]["analysis_status"], "failed")
+        self.assertEqual(r_fail.json()["completeness"]["failed"], 1)
+
+        # Clearing BPM via legacy endpoint persists valid 'pending' (never invalid 'unanalyzed')
+        r_clear = self.client.patch("/api/releases/1/bpm", json={"bpm": None})
+        self.assertEqual(r_clear.status_code, 200)
+        rel = self.client.get("/api/releases?filter=all").json()["weeks"][0]["releases"][0]
+        self.assertIn(rel["tracks"][0]["analysis_status"], {"complete", "partial", "failed", "pending"})
+
 
 if __name__ == "__main__":
     unittest.main()

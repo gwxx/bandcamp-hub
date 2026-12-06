@@ -408,9 +408,12 @@
                     </div>
                 </div>
 
-                <!-- 第二列快捷操作：收藏、已聽、原站外連 -->
-                <div class="flex items-center justify-between mt-2 pt-2 border-t deck-divider">
-                    <div id="drawer-release-title" class="text-[11px] font-mono deck-muted truncate pr-2">Release Tracks</div>
+                <!-- 第二列快捷操作：Release 完整度標示、收藏、已聽、原站外連 -->
+                <div class="flex items-center justify-between mt-2 pt-2 border-t deck-divider gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span id="deck-release-completeness" data-completeness-state="unanalyzed" title="尚未分析" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md deck-subsurface font-mono flex-shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500/70 inline-block"></span></span>
+                        <div id="drawer-release-title" class="text-[11px] font-mono deck-muted truncate">Release Tracks</div>
+                    </div>
                     <div class="flex items-center gap-1.5 flex-shrink-0">
                         <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">⭐</button>
                         <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽 (L)">
@@ -658,20 +661,7 @@
                         </div>
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <select id="deck-key-select" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono">
-                            <option value="1A">1A (Ab minor)</option><option value="1B">1B (B major)</option>
-                            <option value="2A">2A (Eb minor)</option><option value="2B">2B (F# major)</option>
-                            <option value="3A">3A (Bb minor)</option><option value="3B">3B (Db major)</option>
-                            <option value="4A">4A (F minor)</option><option value="4B">4B (Ab major)</option>
-                            <option value="5A">5A (C minor)</option><option value="5B">5B (Eb major)</option>
-                            <option value="6A">6A (G minor)</option><option value="6B">6B (Bb major)</option>
-                            <option value="7A">7A (D minor)</option><option value="7B">7B (F major)</option>
-                            <option value="8A">8A (A minor)</option><option value="8B">8B (C major)</option>
-                            <option value="9A">9A (E minor)</option><option value="9B">9B (G major)</option>
-                            <option value="10A">10A (B minor)</option><option value="10B">10B (D major)</option>
-                            <option value="11A">11A (F# minor)</option><option value="11B">11B (A major)</option>
-                            <option value="12A">12A (C# minor)</option><option value="12B">12B (E major)</option>
-                        </select>
+                        <select id="deck-key-select" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono"></select>
                         <button id="btn-apply-manual-key" onclick="applyManualKeySelection()" class="px-2.5 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs">套用</button>
                     </div>
                 </div>
@@ -872,8 +862,8 @@
             const hasKey = Boolean(track.key1);
             const hasWf = Boolean(track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
             if (status === 'complete' && hasBpm && hasWf) return 'complete';
-            if (hasBpm || hasKey || hasWf || status === 'partial') return 'partial';
             if (status === 'failed') return 'failed';
+            if (hasBpm || hasKey || hasWf || status === 'partial') return 'partial';
             return 'unanalyzed';
         }
 
@@ -1194,6 +1184,13 @@
                     }
                 }
             } catch (e) {}
+
+            const keySelect = document.getElementById('deck-key-select');
+            if (keySelect && keySelect.children.length === 0) {
+                keySelect.innerHTML = Object.entries(CAMELOT_TO_MUSICAL_UI)
+                    .map(([code, mus]) => `<option value="${code}">${code} (${mus})</option>`)
+                    .join('');
+            }
 
             setupDeckDragging();
             window.addEventListener('resize', () => {
@@ -1546,22 +1543,42 @@
             };
         }
 
+        function buildCompletenessBadgeInnerHtml(badge) {
+            return `<span class="w-1.5 h-1.5 rounded-full ${badge.dotClass} inline-block"></span>${badge.metaText ? `<span>${badge.metaText}</span>` : ''}`;
+        }
+
         function renderReleaseCompletenessBadgeHtml(rel) {
             const b = buildReleaseCompletenessBadge(rel);
-            return `<span class="release-completeness-badge inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md bg-studio-800/90 border border-studio-border font-mono text-zinc-300 flex-shrink-0" data-completeness-state="${b.state}" title="${b.title}"><span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${b.metaText ? `<span>${b.metaText}</span>` : ''}</span>`;
+            return `<span class="release-completeness-badge inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md bg-studio-800/90 border border-studio-border font-mono text-zinc-300 flex-shrink-0" data-completeness-state="${b.state}" title="${b.title}">${buildCompletenessBadgeInnerHtml(b)}</span>`;
+        }
+
+        function syncDeckSummaryCompletenessUI(rel) {
+            const el = document.getElementById('deck-release-completeness');
+            if (!el || !rel) return;
+            const summary = getReleaseCompletenessSummary(rel);
+            const b = buildReleaseCompletenessBadge(rel);
+            el.dataset.completenessState = b.state;
+            el.title = b.title;
+            const countLabel = summary.total > 0 ? `${summary.completed}/${summary.total}` : '';
+            el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${countLabel ? `<span>${countLabel}</span>` : ''}`;
         }
 
         function syncReleaseCardCompletenessUI(relId) {
             const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
             if (!rel) return;
-            const card = document.querySelector(`.release-card[data-id="${relId}"]`);
-            if (!card) return;
-            const badge = card.querySelector('.release-completeness-badge');
-            if (!badge) return;
             const b = buildReleaseCompletenessBadge(rel);
-            badge.dataset.completenessState = b.state;
-            badge.title = b.title;
-            badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${b.metaText ? `<span>${b.metaText}</span>` : ''}`;
+            const card = document.querySelector(`.release-card[data-id="${relId}"]`);
+            if (card) {
+                const badge = card.querySelector('.release-completeness-badge');
+                if (badge) {
+                    badge.dataset.completenessState = b.state;
+                    badge.title = b.title;
+                    badge.innerHTML = buildCompletenessBadgeInnerHtml(b);
+                }
+            }
+            if (activeRelease && activeRelease.id === relId) {
+                syncDeckSummaryCompletenessUI(rel);
+            }
         }
 
         let tracklistSort = { col: 'num', dir: 'asc' };
@@ -1641,23 +1658,29 @@
             return (tracks.length > 0 && tracks[activeTrackIndex]) ? tracks[activeTrackIndex] : null;
         }
 
-        function getBaseBpm() {
+        function isSingleTrackRelease(rel) {
+            return !rel || !Array.isArray(rel.tracks) || rel.tracks.length <= 1;
+        }
+
+        function getResolvedBaseBpmOrNull() {
             if (stagedBpm !== null && !isNaN(stagedBpm) && stagedBpm > 0) return stagedBpm;
             const tr = getActiveTrackObj();
-            if (tr && tr.bpm && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) {
+            if (tr && tr.bpm !== undefined && tr.bpm !== null && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) {
                 return parseFloat(tr.bpm);
             }
-            if (activeRelease && activeRelease.bpm && !isNaN(parseFloat(activeRelease.bpm)) && parseFloat(activeRelease.bpm) > 0) {
+            if (isSingleTrackRelease(activeRelease) && activeRelease && activeRelease.bpm && !isNaN(parseFloat(activeRelease.bpm)) && parseFloat(activeRelease.bpm) > 0) {
                 return parseFloat(activeRelease.bpm);
             }
-            return 120.0;
+            return null;
+        }
+
+        function getBaseBpm() {
+            const resolved = getResolvedBaseBpmOrNull();
+            return resolved !== null ? resolved : 120.0;
         }
 
         function hasBaseBpm() {
-            const tr = getActiveTrackObj();
-            return (stagedBpm !== null && !isNaN(stagedBpm) && stagedBpm > 0) ||
-                   (tr && tr.bpm && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) ||
-                   (activeRelease && activeRelease.bpm && !isNaN(parseFloat(activeRelease.bpm)) && parseFloat(activeRelease.bpm) > 0);
+            return getResolvedBaseBpmOrNull() !== null;
         }
 
         function renderDeckWaveform(explicitPct = null) {
@@ -1756,6 +1779,7 @@
 
         function updateDeckAnalysisReadout() {
             const tr = getActiveTrackObj();
+            const singleTrack = isSingleTrackRelease(activeRelease);
             const bpmDot = document.getElementById('deck-bpm-dot');
             const k1Dot = document.getElementById('deck-key1-dot');
             const k1Text = document.getElementById('deck-key1-text');
@@ -1764,17 +1788,25 @@
             const k1Btn = document.getElementById('deck-btn-key1');
             const k2Btn = document.getElementById('deck-btn-key2');
 
-            const bpmConf = tr && tr.bpm_confidence ? tr.bpm_confidence : (hasBaseBpm() ? 'high' : null);
-            if (bpmDot) bpmDot.className = getConfidenceDotClass(bpmConf);
+            const trackHasBpm = hasBaseBpm();
+            const bpmConf = tr && tr.bpm_confidence
+                ? tr.bpm_confidence
+                : ((tr && tr.bpm_locked) ? 'high' : (singleTrack && trackHasBpm ? 'high' : null));
+            if (bpmDot) bpmDot.className = getConfidenceDotClass(trackHasBpm ? bpmConf : null);
 
-            const k1 = (tr && tr.key1) || (activeRelease && activeRelease.key) || null;
+            const k1 = (tr && tr.key1) || (singleTrack && activeRelease && activeRelease.key) || null;
             const k2 = (tr && tr.key2) || null;
             if (k1Text) k1Text.innerText = formatKeyDisplay(k1);
             if (k2Text) k2Text.innerText = formatKeyDisplay(k2);
-            if (k1Dot) k1Dot.className = getConfidenceDotClass(k1 ? ((tr && tr.key1_confidence) || 'high') : null);
+            const k1Conf = k1 ? ((tr && tr.key1_confidence) || ((tr && tr.key_locked) ? 'high' : (singleTrack ? 'high' : null))) : null;
+            if (k1Dot) k1Dot.className = getConfidenceDotClass(k1Conf);
             if (k2Dot) k2Dot.className = getConfidenceDotClass(k2 ? ((tr && tr.key2_confidence) || 'medium') : null);
             if (k1Btn) k1Btn.title = formatKeyTooltip(k1, '主調性 (點擊手動編輯)');
             if (k2Btn) k2Btn.title = k2 ? `${formatKeyTooltip(k2, '')} — 點擊升為主調性` : '次調性 (無)';
+
+            if (activeRelease) {
+                syncDeckSummaryCompletenessUI(activeRelease);
+            }
 
             const stageEl = document.getElementById('deck-analysis-stage');
             const fallbackEl = document.getElementById('deck-fallback-progress');
@@ -2200,10 +2232,6 @@
             }
         }
 
-        function triggerTrackAutoAnalysis(rel, trackIdx) {
-            enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
-        }
-
         function retryRateLimitedQueue() {
             clearRateLimitBackoffUI();
             processAnalysisQueue();
@@ -2515,7 +2543,7 @@
             }
         }
 
-        // 自動觸發分析流程 (支援直接抓取 + 代理伺服器回退)
+        // 手動觸發目前播放曲目分析 (統一委派至 Web Worker 佇列管線，避免阻塞主執行緒)
         async function startBpmAnalysis() {
             if (!activeRelease) {
                 triggerHUD('⚠️', '請先播放選定作品');
@@ -2526,7 +2554,6 @@
             const tracks = activeRelease.tracks || [];
             const curTrack = (tracks.length > 0 && tracks[activeTrackIndex]) ? tracks[activeTrackIndex] : null;
             const streamUrl = (curTrack && curTrack.stream_url) || activeRelease.stream_url;
-
             if (!streamUrl) {
                 triggerHUD('⚠️', '目前曲目無可用串流可供分析');
                 return;
@@ -2543,58 +2570,21 @@
             if (icon) icon.innerText = '⚡';
             if (text) text.innerText = '分析中...';
 
-            // 直接透過本機串流代理抓取 (避免無效的 Bandcamp CDN CORS 直連延遲)
-            let arrayBuffer = null;
             try {
-                const proxyUrl = `/api/releases/${activeRelease.id}/stream-proxy?track_index=${activeTrackIndex}`;
-                const resp = await fetch(proxyUrl);
-                if (resp.ok) {
-                    arrayBuffer = await resp.arrayBuffer();
-                } else {
-                    throw new Error(`Proxy status: ${resp.status}`);
-                }
-            } catch (proxyErr) {
-                console.error("Proxy fetch failed:", proxyErr);
-                triggerHUD('⚠️', '音訊串流抓取失敗');
-                resetBpmAnalyzeBtn();
-                return;
-            }
-
-            // 3. 解碼音訊並計算 BPM
-            try {
-                const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
-                const audioCtx = new AudioCtxClass();
-                const decodedBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-                const estimatedBpm = await analyzeAudioBpm(decodedBuffer);
-                try { await audioCtx.close(); } catch (e) {}
-
-                if (estimatedBpm && estimatedBpm >= 40 && estimatedBpm <= 300) {
+                const outcome = await analyzeSingleTrack(activeRelease, activeTrackIndex, { isAuto: true });
+                const estimatedBpm = outcome && outcome.result ? outcome.result.bpm : null;
+                if (outcome && outcome.rateLimited) {
+                    showRateLimitBackoff(outcome.retryAfter);
+                    triggerHUD('⚠️', 'Bandcamp 限速中，已暫停重試');
+                } else if (estimatedBpm && estimatedBpm >= 40 && estimatedBpm <= 300) {
                     stagedBpm = estimatedBpm;
-                    const stagedContainer = document.getElementById('bpm-staged-container');
-                    if (stagedContainer) stagedContainer.classList.remove('hidden');
                     const stagedValEl = document.getElementById('staged-bpm-val');
                     if (stagedValEl) stagedValEl.innerText = stagedBpm;
-
-                    const statusTag = document.getElementById('bpm-status-tag');
-                    if (statusTag) {
-                        statusTag.innerText = '分析完成 (待儲存)';
-                        statusTag.className = 'text-[10px] text-amber-400 font-bold';
-                    }
-
-                    // 切換至檢視微調模式
-                    const dispMode = document.getElementById('bpm-display-mode');
-                    const editMode = document.getElementById('bpm-edit-mode');
-                    if (dispMode) dispMode.classList.remove('hidden');
-                    if (editMode) editMode.classList.add('hidden');
-
                     updateBpmUI();
                     triggerHUD('🔍', `BPM 分析完成: ${stagedBpm}`);
                 } else {
                     triggerHUD('⚠️', '無法準確分析 BPM，請手動自訂');
                 }
-            } catch (decodeErr) {
-                console.error("Audio decode error:", decodeErr);
-                triggerHUD('⚠️', '音訊解碼失敗');
             } finally {
                 resetBpmAnalyzeBtn();
             }
@@ -3713,6 +3703,7 @@
             if (dispMode) dispMode.classList.remove('hidden');
             if (editMode) editMode.classList.add('hidden');
 
+            const singleTrack = tracks.length <= 1;
             if (track && track.bpm && !isNaN(parseFloat(track.bpm)) && parseFloat(track.bpm) > 0) {
                 stagedBpm = parseFloat(track.bpm);
                 if (stagedContainer) stagedContainer.classList.remove('hidden');
@@ -3721,7 +3712,7 @@
                     statusTag.innerText = track.bpm_locked ? '已手動鎖定' : '已儲存';
                     statusTag.className = 'text-[10px] text-bc-400 font-semibold';
                 }
-            } else if (rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
+            } else if (singleTrack && rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
                 stagedBpm = parseFloat(rel.bpm);
                 if (stagedContainer) stagedContainer.classList.remove('hidden');
                 if (stagedValEl) stagedValEl.innerText = stagedBpm;
@@ -3764,7 +3755,7 @@
                 applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
             }
             syncMiniPillUI();
-            triggerTrackAutoAnalysis(rel, trackIdx);
+            enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
         }
 
         // 多軌清單抽屜 (相容性切換：收折／展開 Compact 模式)

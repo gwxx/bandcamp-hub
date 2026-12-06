@@ -3,8 +3,40 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
+
+
+def make_mock_httpx_client_factory(statuses=None, chunk_bytes=b"MOCK_MP3_BYTES"):
+    queue = list(statuses) if statuses is not None else None
+
+    def make_resp(code):
+        r = MagicMock()
+        r.status_code = code
+        r.headers = {"Retry-After": "15"} if code == 429 else {}
+        async def fake_chunks(chunk_size=65536):
+            yield chunk_bytes
+        r.aiter_bytes = fake_chunks
+        return r
+
+    class StreamCtx:
+        def __init__(self, code):
+            self._code = code
+        async def __aenter__(self):
+            return make_resp(self._code)
+        async def __aexit__(self, *args):
+            pass
+
+    mock_client = MagicMock()
+    mock_client.stream.side_effect = lambda m, u: StreamCtx(queue.pop(0) if queue else 200)
+
+    class ClientCtx:
+        async def __aenter__(self):
+            return mock_client
+        async def __aexit__(self, *args):
+            pass
+
+    return ClientCtx()
 
 
 class DeckHarnessSession:
@@ -269,31 +301,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_active_track_auto_analysis_uses_proxy_persists_to_sqlite_and_reloads_from_cache(self, mock_client_cls):
-        from unittest.mock import MagicMock
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {}
-        async def fake_chunks(chunk_size=65536):
-            yield b"MOCK_MP3_BYTES"
-        mock_resp.aiter_bytes = fake_chunks
-
-        class StreamCtx:
-            async def __aenter__(self):
-                return mock_resp
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.return_value = StreamCtx()
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
 
         # Disable sibling preload for this active-track tracer test
         s = self._new_session(
@@ -342,31 +350,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_three_band_waveform_fallback_live_transition_seek_and_theme_redraw(self, mock_client_cls):
-        from unittest.mock import MagicMock
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {}
-        async def fake_chunks(chunk_size=65536):
-            yield b"MOCK_MP3_BYTES"
-        mock_resp.aiter_bytes = fake_chunks
-
-        class StreamCtx:
-            async def __aenter__(self):
-                return mock_resp
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.return_value = StreamCtx()
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
 
         s = self._new_session(
             initial_storage={"bc_hub_auto_preload": "false"},
@@ -403,7 +387,6 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_serial_sibling_preload_priority_cut_in_and_release_switch_cancellation(self, mock_client_cls):
-        from unittest.mock import MagicMock
         from app.database import get_db_connection
 
         # Add a 3-track Release (with a locked 4th track that must be ignored)
@@ -421,29 +404,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
             )
             conn.commit()
 
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {}
-        async def fake_chunks(chunk_size=65536):
-            yield b"MOCK_MP3_BYTES"
-        mock_resp.aiter_bytes = fake_chunks
-
-        class StreamCtx:
-            async def __aenter__(self):
-                return mock_resp
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.return_value = StreamCtx()
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
 
         s = self._new_session(mock_worker_config={"delayMs": 300})
         # Open Release 3: Track 0 starts immediately, Tracks 1 and 2 are queued serially
@@ -468,38 +429,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_http_429_triggers_exponential_backoff_banner_without_interrupting_playback(self, mock_client_cls):
-        from unittest.mock import MagicMock
-
-        # First call succeeds (Track 0), second call returns HTTP 429 (sibling Track 1), third call succeeds on manual retry
-        statuses = [200, 429, 200]
-
-        def make_resp(code):
-            r = MagicMock()
-            r.status_code = code
-            r.headers = {"Retry-After": "15"} if code == 429 else {}
-            async def fake_chunks(chunk_size=65536):
-                yield b"MOCK_MP3_BYTES"
-            r.aiter_bytes = fake_chunks
-            return r
-
-        class StreamCtx:
-            def __init__(self, code):
-                self._code = code
-            async def __aenter__(self):
-                return make_resp(self._code)
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.side_effect = lambda m, u: StreamCtx(statuses.pop(0) if statuses else 200)
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[200, 429, 200])
 
         s = self._new_session(mock_worker_config={"delayMs": 100})
         st = s.act("click_card", releaseId=1)
@@ -520,31 +450,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_dual_key_notation_manual_locking_and_four_color_completeness_indicators(self, mock_client_cls):
-        from unittest.mock import MagicMock
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {}
-        async def fake_chunks(chunk_size=65536):
-            yield b"MOCK_MP3_BYTES"
-        mock_resp.aiter_bytes = fake_chunks
-
-        class StreamCtx:
-            async def __aenter__(self):
-                return mock_resp
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.return_value = StreamCtx()
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
 
         # Analyze Track 0 only (auto_preload disabled) -> Release 1 becomes partial (1/2) amber!
         s = self._new_session(
@@ -666,31 +572,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
 
     @patch("httpx.AsyncClient")
     def test_close_in_compact_mode_preserves_tracklist_and_reanalyze_release_runs_with_preload_off(self, mock_client_cls):
-        from unittest.mock import MagicMock
-
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.headers = {}
-        async def fake_chunks(chunk_size=65536):
-            yield b"MOCK_MP3_BYTES"
-        mock_resp.aiter_bytes = fake_chunks
-
-        class StreamCtx:
-            async def __aenter__(self):
-                return mock_resp
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client = MagicMock()
-        mock_client.stream.return_value = StreamCtx()
-
-        class ClientCtx:
-            async def __aenter__(self):
-                return mock_client
-            async def __aexit__(self, *args):
-                pass
-
-        mock_client_cls.return_value = ClientCtx()
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
 
         s = self._new_session(
             initial_storage={"bc_hub_auto_preload": "false"},
@@ -711,6 +593,38 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         st = s.act("advance_time", ms=2000)
         t1_calls = [e for e in st["fetchLog"] if "releases/1/stream-proxy?track_index=1" in e["url"]]
         self.assertGreaterEqual(len(t1_calls), 1)
+
+    @patch("httpx.AsyncClient")
+    def test_multitrack_unanalyzed_sibling_does_not_inherit_bpm_or_key_and_deck_shows_summary_completeness(self, mock_client_cls):
+        # Track 0 succeeds (127 BPM / 8A), Track 1 fails (502) -> Track 1 must NOT show Track 0's BPM/Key!
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[200, 502, 200])
+
+        s = self._new_session(
+            initial_storage={"bc_hub_auto_preload": "false"},
+            mock_worker_config={"delayMs": 50},
+        )
+        st = s.act("click_card", releaseId=1)
+        st = s.act("advance_time", ms=200)
+        self.assertIn("127", st["dockBpmText"])
+        self.assertEqual(st["deckKey1Text"], "8A")
+        self.assertEqual(st["deckSummaryCompletenessState"], "partial")
+        self.assertIn("1/2", st["deckSummaryCompletenessTitle"])
+
+        # Switch to unanalyzed Track 1 (fails 502): must show -- BPM & --- Key with gray dots, NOT Track 0's 127 / 8A!
+        st = s.act("click_deck_track", trackIndex=1)
+        st = s.act("advance_time", ms=200)
+        self.assertIn("-- BPM", st["dockBpmText"])
+        self.assertEqual(st["deckKey1Text"], "---")
+        self.assertIn("bg-zinc-500", st["deckBpmDotClass"])
+        self.assertIn("bg-zinc-500", st["deckKey1DotClass"])
+        self.assertEqual(st["deckTrackRows"][1]["completeness"], "failed")
+
+        # Manual analyze button inside #bpm-panel routes through Web Worker pipeline & updates Deck summary to complete!
+        s.act("click_bpm_toggle")
+        st = s.act("click_manual_analyze_btn")
+        st = s.act("advance_time", ms=200)
+        self.assertEqual(st["deckKey1Text"], "8A")
+        self.assertEqual(st["deckSummaryCompletenessState"], "complete")
 
 
 if __name__ == "__main__":

@@ -50,20 +50,25 @@ def validate_bpm_value(bpm: float | None):
         raise HTTPException(status_code=400, detail="BPM 數值必須在合理範圍內 (40.0 ~ 300.0)")
 
 
-def parse_release_tracks(tracks_json: str | None, title: str, stream_url: str | None, entity_id: str | None = "") -> list[dict]:
+def parse_release_tracks(row) -> list[dict]:
+    row_dict = dict(row) if hasattr(row, "keys") else (row if isinstance(row, dict) else {})
     try:
-        tracks = json.loads(tracks_json or "[]")
+        tracks = json.loads(row_dict.get("tracks_json") or "[]")
     except Exception:
         tracks = []
-    if not tracks and stream_url:
+    if not tracks and row_dict.get("stream_url"):
         tracks = [{
             "track_num": 1,
-            "title": title,
+            "title": row_dict.get("title", ""),
             "duration": 0,
-            "stream_url": stream_url,
-            "entity_id": entity_id or ""
+            "stream_url": row_dict["stream_url"],
+            "entity_id": row_dict.get("entity_id") or ""
         }]
     return tracks
+
+
+def to_persisted_analysis_status(completeness_state: str) -> str:
+    return "pending" if completeness_state == "unanalyzed" else completeness_state
 
 
 class BpmUpdateRequest(BaseModel):
@@ -147,10 +152,10 @@ def compute_track_completeness(track: dict) -> str:
     has_wf = isinstance(track.get("waveform"), dict) and bool(track["waveform"].get("low"))
     if status == "complete" and has_bpm and has_wf:
         return "complete"
-    if has_bpm or has_key or has_wf or status == "partial":
-        return "partial"
     if status == "failed":
         return "failed"
+    if has_bpm or has_key or has_wf or status == "partial":
+        return "partial"
     return "unanalyzed"
 
 
@@ -201,7 +206,7 @@ def pick_representative_track_meta(tracks: list[dict], preferred_idx: int | None
         if i not in order:
             order.append(i)
 
-    # Respect manually locked Track BPM/Key first when deriving representative Release metadata
+    # Respect manually locked per-track Base BPM / Key first when deriving representative Release metadata
     rep_bpm = None
     rep_key = None
     for idx in order:
@@ -302,9 +307,7 @@ def get_releases(response: Response, filter: str = "all", q: str = "", limit_wee
         if w not in weeks_map:
             weeks_map[w] = []
             
-        r["tracks"] = parse_release_tracks(
-            r.get("tracks_json"), r["title"], r.get("stream_url"), r.get("entity_id")
-        )
+        r["tracks"] = parse_release_tracks(r)
         r["analysis_completeness"] = compute_release_completeness(
             r["tracks"], legacy_bpm=r.get("bpm"), legacy_key=r.get("key")
         )
@@ -429,12 +432,7 @@ def update_bpm(release_id: int, payload: BpmUpdateRequest):
             raise HTTPException(status_code=404, detail="Release not found")
         now_iso = get_now_iso()
         row_dict = dict(row) if hasattr(row, "keys") else {}
-        tracks = parse_release_tracks(
-            row_dict.get("tracks_json"),
-            row_dict.get("title", ""),
-            row_dict.get("stream_url"),
-            row_dict.get("entity_id", ""),
-        )
+        tracks = parse_release_tracks(row_dict)
         if tracks:
             t0 = dict(tracks[0])
             t0["bpm"] = payload.bpm
@@ -442,7 +440,7 @@ def update_bpm(release_id: int, payload: BpmUpdateRequest):
             if payload.bpm is not None:
                 t0["bpm_confidence"] = "high"
                 t0["analyzed_at"] = now_iso
-            t0["analysis_status"] = compute_track_completeness(t0)
+            t0["analysis_status"] = to_persisted_analysis_status(compute_track_completeness(t0))
             tracks[0] = t0
             conn.execute(
                 "UPDATE releases SET bpm = ?, tracks_json = ?, updated_at = ? WHERE id = ?;",
@@ -453,6 +451,25 @@ def update_bpm(release_id: int, payload: BpmUpdateRequest):
         conn.commit()
     completeness = compute_release_completeness(tracks, legacy_bpm=payload.bpm, legacy_key=row_dict.get("key"))
     return {"status": "ok", "id": release_id, "bpm": payload.bpm, "completeness": completeness}
+
+
+def _apply_guarded_track_fields(track: dict, payload: TrackAnalysisUpdateRequest, fields_set: set[str], respect_locks: bool):
+    if "bpm_locked" in fields_set and payload.bpm_locked is not None and not respect_locks:
+        track["bpm_locked"] = bool(payload.bpm_locked)
+    if "key_locked" in fields_set and payload.key_locked is not None and not respect_locks:
+        track["key_locked"] = bool(payload.key_locked)
+
+    guarded_specs = (
+        ("bpm", "bpm_locked", lambda v: v),
+        ("bpm_confidence", "bpm_locked", lambda v: v),
+        ("key1", "key_locked", lambda v: v.strip().upper() if v else None),
+        ("key1_confidence", "key_locked", lambda v: v),
+        ("key2", "key_locked", lambda v: v.strip().upper() if v else None),
+        ("key2_confidence", "key_locked", lambda v: v),
+    )
+    for field_name, lock_flag, transform in guarded_specs:
+        if field_name in fields_set and not (respect_locks and track.get(lock_flag)):
+            track[field_name] = transform(getattr(payload, field_name))
 
 
 @router.patch("/releases/{release_id}/tracks/{track_index}/analysis")
@@ -468,7 +485,7 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
         if not row:
             raise HTTPException(status_code=404, detail="Release not found")
 
-        tracks = parse_release_tracks(row["tracks_json"], row["title"], row["stream_url"], row["entity_id"])
+        tracks = parse_release_tracks(row)
 
         if track_index < 0 or track_index >= len(tracks):
             raise HTTPException(status_code=404, detail="Track not found")
@@ -476,30 +493,7 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
         track = dict(tracks[track_index])
         fields_set = payload.model_fields_set
         respect_locks = payload.is_auto and not payload.force_override
-
-        if "bpm_locked" in fields_set and payload.bpm_locked is not None and not respect_locks:
-            track["bpm_locked"] = bool(payload.bpm_locked)
-        if "bpm" in fields_set:
-            if not (respect_locks and track.get("bpm_locked")):
-                track["bpm"] = payload.bpm
-        if "bpm_confidence" in fields_set:
-            if not (respect_locks and track.get("bpm_locked")):
-                track["bpm_confidence"] = payload.bpm_confidence
-
-        if "key_locked" in fields_set and payload.key_locked is not None and not respect_locks:
-            track["key_locked"] = bool(payload.key_locked)
-        if "key1" in fields_set:
-            if not (respect_locks and track.get("key_locked")):
-                track["key1"] = payload.key1.strip().upper() if payload.key1 else None
-        if "key1_confidence" in fields_set:
-            if not (respect_locks and track.get("key_locked")):
-                track["key1_confidence"] = payload.key1_confidence
-        if "key2" in fields_set:
-            if not (respect_locks and track.get("key_locked")):
-                track["key2"] = payload.key2.strip().upper() if payload.key2 else None
-        if "key2_confidence" in fields_set:
-            if not (respect_locks and track.get("key_locked")):
-                track["key2_confidence"] = payload.key2_confidence
+        _apply_guarded_track_fields(track, payload, fields_set, respect_locks)
 
         if "waveform" in fields_set:
             track["waveform"] = payload.waveform
@@ -508,7 +502,7 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
         if "analysis_status" in fields_set and payload.analysis_status is not None:
             track["analysis_status"] = payload.analysis_status
         else:
-            track["analysis_status"] = compute_track_completeness(track)
+            track["analysis_status"] = to_persisted_analysis_status(compute_track_completeness(track))
 
         now_iso = get_now_iso()
         track["analyzed_at"] = now_iso

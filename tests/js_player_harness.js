@@ -788,6 +788,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const fallbackProgress = doc.getElementById('deck-fallback-progress');
         const rateLimitBanner = doc.getElementById('deck-ratelimit-banner');
         const rateLimitText = doc.getElementById('deck-ratelimit-text');
+        const deckSummaryComp = doc.getElementById('deck-release-completeness');
         const drawerTrackList = doc.getElementById('drawer-track-list');
         const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-orig-track-idx]').map(row => ({
             origIdx: Number(row.dataset.origTrackIdx),
@@ -854,6 +855,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             fallbackProgressVisible: Boolean(fallbackProgress && !fallbackProgress.classList.contains('hidden')),
             rateLimitBannerVisible: Boolean(rateLimitBanner && !rateLimitBanner.classList.contains('hidden')),
             rateLimitBannerText: rateLimitText ? rateLimitText.innerText : '',
+            deckSummaryCompletenessState: deckSummaryComp ? (deckSummaryComp.dataset.completenessState || null) : null,
+            deckSummaryCompletenessTitle: deckSummaryComp ? (deckSummaryComp.title || '') : '',
             deckTrackRows,
             fetchLog: fetchLog.slice(),
             dockTitle: dockTitle ? dockTitle.innerText : '',
@@ -916,7 +919,36 @@ rl.on('line', async (line) => {
             const act = msg.action;
             const a = audioEl();
 
-            if (act === 'clear_scroll_log') {
+            const CLICK_BY_ID_ACTIONS = {
+                click_dock_star: 'dock-btn-star',
+                click_dock_listen: 'dock-btn-listen',
+                click_play_pause: 'btn-main-play',
+                click_deck_compact: 'deck-btn-compact',
+                click_deck_minimize: 'deck-btn-minimize',
+                click_deck_restore: 'deck-btn-restore',
+                click_deck_close: 'deck-btn-close',
+                click_mini_play_pause: 'deck-mini-play',
+                click_deck_settings: 'deck-btn-settings',
+                toggle_deck_theme: 'deck-btn-theme-toggle',
+                click_deck_tempo: 'deck-btn-tempo',
+                click_ratelimit_retry: 'deck-ratelimit-retry',
+                click_ratelimit_disable: 'deck-ratelimit-disable',
+                toggle_auto_preload: 'deck-btn-preload-toggle',
+                click_reanalyze_track: 'deck-btn-reanalyze-track',
+                click_reanalyze_release: 'deck-btn-reanalyze-release',
+                toggle_key_notation: 'deck-btn-key-notation',
+                click_bpm_toggle: 'btn-bpm-toggle',
+                click_promote_key2: 'deck-btn-key2',
+                click_unlock_bpm: 'btn-unlock-bpm',
+                click_manual_analyze_btn: 'btn-analyze-bpm'
+            };
+
+            if (CLICK_BY_ID_ACTIONS[act]) {
+                const targetId = CLICK_BY_ID_ACTIONS[act];
+                const el = doc.getElementById(targetId);
+                if (!el) throw new Error(`${targetId} not found`);
+                el.click();
+            } else if (act === 'clear_scroll_log') {
                 doc._scrollEntries.length = 0;
             } else if (act === 'set_document_hidden') {
                 doc.hidden = Boolean(msg.hidden);
@@ -942,16 +974,10 @@ rl.on('line', async (line) => {
             } else if (act === 'click_card_listen') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
                 card.querySelector('button[title*="聽"]').click();
-            } else if (act === 'click_dock_star') {
-                doc.getElementById('dock-btn-star').click();
-            } else if (act === 'click_dock_listen') {
-                doc.getElementById('dock-btn-listen').click();
             } else if (act === 'click_next') {
                 doc.body.querySelector('button[title*="下一首"]').click();
             } else if (act === 'click_prev') {
                 doc.body.querySelector('button[title*="上一首"]').click();
-            } else if (act === 'click_play_pause') {
-                doc.getElementById('btn-main-play').click();
             } else if (act === 'click_filter') {
                 doc.getElementById(`btn-flt-${msg.filter}`).click();
             } else if (act === 'click_cue') {
@@ -976,38 +1002,6 @@ rl.on('line', async (line) => {
                 windowObj.dispatchEvent('keydown', { key: msg.key, code: msg.code || msg.key });
             } else if (act === 'beforeunload') {
                 windowObj.dispatchEvent('beforeunload');
-            } else if (act === 'click_deck_compact') {
-                const btn = doc.getElementById('deck-btn-compact');
-                if (!btn) throw new Error('deck-btn-compact not found');
-                btn.click();
-            } else if (act === 'click_deck_minimize') {
-                const btn = doc.getElementById('deck-btn-minimize');
-                if (!btn) throw new Error('deck-btn-minimize not found');
-                btn.click();
-            } else if (act === 'click_deck_restore') {
-                const btn = doc.getElementById('deck-btn-restore');
-                if (!btn) throw new Error('deck-btn-restore not found');
-                btn.click();
-            } else if (act === 'click_deck_close') {
-                const btn = doc.getElementById('deck-btn-close');
-                if (!btn) throw new Error('deck-btn-close not found');
-                btn.click();
-            } else if (act === 'click_mini_play_pause') {
-                const btn = doc.getElementById('deck-mini-play');
-                if (!btn) throw new Error('deck-mini-play not found');
-                btn.click();
-            } else if (act === 'click_deck_settings') {
-                const btn = doc.getElementById('deck-btn-settings');
-                if (!btn) throw new Error('deck-btn-settings not found');
-                btn.click();
-            } else if (act === 'toggle_deck_theme') {
-                const btn = doc.getElementById('deck-btn-theme-toggle');
-                if (!btn) throw new Error('deck-btn-theme-toggle not found');
-                btn.click();
-            } else if (act === 'click_deck_tempo') {
-                const btn = doc.getElementById('deck-btn-tempo');
-                if (!btn) throw new Error('deck-btn-tempo not found');
-                btn.click();
             } else if (act === 'toggle_key_lock') {
                 const input = doc.getElementById('tempo-key-lock');
                 if (!input) throw new Error('tempo-key-lock not found');
@@ -1036,24 +1030,10 @@ rl.on('line', async (line) => {
                 const row = doc.querySelector(`[data-orig-track-idx="${msg.trackIndex}"]`);
                 if (!row) throw new Error(`Deck track row ${msg.trackIndex} not found`);
                 row.click();
-            } else if (act === 'click_ratelimit_retry') {
-                doc.getElementById('deck-ratelimit-retry').click();
-            } else if (act === 'click_ratelimit_disable') {
-                doc.getElementById('deck-ratelimit-disable').click();
-            } else if (act === 'toggle_auto_preload') {
-                doc.getElementById('deck-btn-preload-toggle').click();
-            } else if (act === 'click_reanalyze_track') {
-                doc.getElementById('deck-btn-reanalyze-track').click();
-            } else if (act === 'click_reanalyze_release') {
-                doc.getElementById('deck-btn-reanalyze-release').click();
             } else if (act === 'click_track_retry') {
                 const btn = doc.querySelector(`[data-retry-track-idx="${msg.trackIndex}"]`);
                 if (!btn) throw new Error(`Retry button for track ${msg.trackIndex} not found`);
                 btn.click();
-            } else if (act === 'toggle_key_notation') {
-                doc.getElementById('deck-btn-key-notation').click();
-            } else if (act === 'click_bpm_toggle') {
-                doc.getElementById('btn-bpm-toggle').click();
             } else if (act === 'click_bpm_octave') {
                 const btn = doc.getElementById(msg.op === 'half' ? 'btn-bpm-half' : 'btn-bpm-double');
                 if (!btn) throw new Error(`BPM octave button ${msg.op} not found`);
@@ -1061,12 +1041,6 @@ rl.on('line', async (line) => {
             } else if (act === 'click_bpm_nudge') {
                 const btn = doc.getElementById(msg.delta > 0 ? 'btn-bpm-plus1' : 'btn-bpm-minus1');
                 if (!btn) throw new Error(`BPM nudge button ${msg.delta} not found`);
-                btn.click();
-            } else if (act === 'click_promote_key2') {
-                doc.getElementById('deck-btn-key2').click();
-            } else if (act === 'click_unlock_bpm') {
-                const btn = doc.getElementById('btn-unlock-bpm');
-                if (!btn) throw new Error('btn-unlock-bpm not found');
                 btn.click();
             } else if (act === 'click_sort_column') {
                 const btn = doc.getElementById(`deck-sort-${msg.col}`);
