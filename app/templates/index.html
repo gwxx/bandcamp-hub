@@ -284,34 +284,35 @@
         </div>
     </header>
 
-    <!-- 頂部同步上限通知 Toast 橫條 (Toast Banner) -->
-    <div id="sync-toast-banner" class="hidden sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 py-2 transition-all duration-300">
-        <div class="glass-panel border border-bc-500/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center justify-between gap-4 text-xs font-mono text-zinc-200 bg-studio-900/95 backdrop-blur-xl">
-            <div class="flex items-center gap-2.5 min-w-0">
-                <span class="text-base text-bc-400 flex-shrink-0">ℹ️</span>
-                <span id="sync-toast-message" class="truncate font-medium">同步通知</span>
-            </div>
-            <div class="flex items-center gap-2 flex-shrink-0">
-                <button onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
-                    ⚙️ 前往設定重掃
-                </button>
-                <button onclick="closeSyncToast()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition" title="關閉通知">
-                    ✕
-                </button>
+    <!-- 頂部非侵入式通知堆疊容器 (同步上限 Toast + 全域 HTTP 429 限速橫幅，避免重疊) -->
+    <div id="top-banners-stack" class="sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 space-y-2 pointer-events-none">
+        <div id="sync-toast-banner" class="hidden pt-2 transition-all duration-300 pointer-events-auto">
+            <div class="glass-panel border border-bc-500/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center justify-between gap-4 text-xs font-mono text-zinc-200 bg-studio-900/95 backdrop-blur-xl">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="text-base text-bc-400 flex-shrink-0">ℹ️</span>
+                    <span id="sync-toast-message" class="truncate font-medium">同步通知</span>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
+                        ⚙️ 前往設定重掃
+                    </button>
+                    <button onclick="closeSyncToast()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition" title="關閉通知">
+                        ✕
+                    </button>
+                </div>
             </div>
         </div>
-    </div>
 
-    <!-- 全域 Bandcamp HTTP 429 限速退避非侵入式提示列 (跨 Deck 收合／關閉皆可見) -->
-    <div id="global-ratelimit-banner" class="hidden sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 py-2 transition-all duration-300">
-        <div class="glass-panel border border-amber-500/40 rounded-2xl px-5 py-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-amber-200 bg-studio-900/95 backdrop-blur-xl">
-            <div class="flex items-center gap-2.5 min-w-0">
-                <span class="text-base text-amber-400 flex-shrink-0">⏳</span>
-                <span id="global-ratelimit-text" class="truncate font-medium">Bandcamp 限速中，分析已暫停</span>
-            </div>
-            <div class="flex items-center gap-2 flex-shrink-0">
-                <button id="global-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-3 py-1 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/40 text-amber-200 font-bold transition">立即重試</button>
-                <button id="global-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-2.5 py-1 rounded-xl bg-studio-800/80 hover:bg-studio-700 text-zinc-300 transition">關閉預載</button>
+        <div id="global-ratelimit-banner" class="hidden pt-2 transition-all duration-300 pointer-events-auto">
+            <div class="glass-panel border border-amber-500/40 rounded-2xl px-5 py-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-amber-200 bg-studio-900/95 backdrop-blur-xl">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="text-base text-amber-400 flex-shrink-0">⏳</span>
+                    <span id="global-ratelimit-text" class="truncate font-medium">Bandcamp 限速中，分析已暫停</span>
+                </div>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button id="global-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-3 py-1 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/40 text-amber-200 font-bold transition">立即重試</button>
+                    <button id="global-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-2.5 py-1 rounded-xl bg-studio-800/80 hover:bg-studio-700 text-zinc-300 transition">關閉預載</button>
+                </div>
             </div>
         </div>
     </div>
@@ -1079,13 +1080,36 @@
             return playableCount > 0;
         }
 
+        function isActiveTrack(relId, trackIdx) {
+            return Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === trackIdx);
+        }
+
+        function hasTrackWaveform(track) {
+            return Boolean(track && track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
+        }
+
+        function resolveTrackDisplayMeta(rel, track) {
+            const singleTrack = isSingleTrackRelease(rel);
+            const rawBpm = (track && track.bpm !== undefined && track.bpm !== null && track.bpm !== '')
+                ? track.bpm
+                : (singleTrack && rel && rel.bpm !== undefined && rel.bpm !== null ? rel.bpm : null);
+            const key1 = (track && track.key1) || (singleTrack && rel && rel.key) || null;
+            const key2 = (track && track.key2) || null;
+            return { bpm: rawBpm, key1, key2 };
+        }
+
         function updateTrackHighlighting() {
             document.querySelectorAll('.release-card').forEach(card => {
                 const rId = parseInt(card.dataset.id, 10);
+                const isActiveRel = Boolean(activeRelease && activeRelease.id === rId);
+                const coverPlayIcon = card.querySelector('.list-cover-play-icon');
+                if (coverPlayIcon) {
+                    coverPlayIcon.innerText = (isActiveRel && audio && !audio.paused) ? '⏸' : '▶';
+                }
                 const trackItems = card.querySelectorAll('.track-item');
                 trackItems.forEach((item, tIdx) => {
                     if (item.classList.contains('cursor-not-allowed')) return;
-                    const isCur = activeRelease && activeRelease.id === rId && activeTrackIndex === tIdx;
+                    const isCur = isActiveTrack(rId, tIdx);
                     const isPlayed = isTrackPlayed(rId, tIdx);
                     const iconSpan = item.querySelector('.track-play-icon');
 
@@ -1114,7 +1138,7 @@
                 listRows.forEach(row => {
                     if (row.classList.contains('cursor-not-allowed')) return;
                     const origIdx = parseInt(row.dataset.origTrackIdx, 10);
-                    const isCur = Boolean(activeRelease && activeRelease.id === rId && activeTrackIndex === origIdx);
+                    const isCur = isActiveTrack(rId, origIdx);
                     const isPlayed = isTrackPlayed(rId, origIdx);
                     row.dataset.isCurrent = isCur ? 'true' : 'false';
                     const iconSpan = row.querySelector('.track-play-icon');
@@ -1304,8 +1328,8 @@
             const rect = measureVisibleDeckRect(dock);
             const winW = window.innerWidth || 1280;
             const winH = window.innerHeight || 800;
-            const width = rect.width || (deckMode === 'mini' ? 300 : 400);
-            const height = rect.height || (deckMode === 'mini' ? 56 : (deckMode === 'compact' ? 240 : 460));
+            const width = rect.width;
+            const height = rect.height;
             const margin = 8;
             const minLeft = winW > width + margin * 2 ? margin : 0;
             const maxLeft = Math.max(minLeft, winW - width - minLeft);
@@ -1705,18 +1729,19 @@
             return String(Number(num.toFixed(1)));
         }
 
-        function buildCardTrackMetaHtml(track) {
+        function buildCardTrackMetaHtml(rel, track) {
             if (!track) return '';
-            const bpmStr = formatInlineBpmValue(track.bpm);
-            const hasKey = Boolean(track.key1);
+            const meta = resolveTrackDisplayMeta(rel, track);
+            const bpmStr = formatInlineBpmValue(meta.bpm);
+            const hasKey = Boolean(meta.key1);
             if (!bpmStr && !hasKey) return '';
             const parts = [];
             if (bpmStr) {
                 parts.push(`<span class="track-inline-bpm text-[10px] text-zinc-400">${bpmStr}</span>`);
             }
             if (hasKey) {
-                const keyLabel = formatKeyDisplay(track.key1);
-                const keyTitle = formatKeyTooltip(track.key1, '');
+                const keyLabel = formatKeyDisplay(meta.key1);
+                const keyTitle = formatKeyTooltip(meta.key1, '');
                 parts.push(`<span class="track-inline-key text-[10px] text-bc-400/90" title="${keyTitle}">${keyLabel}</span>`);
             }
             return parts.join('');
@@ -1727,8 +1752,7 @@
             if (!isPlayable) {
                 return `<div class="list-track-waveform-slot h-7 flex items-center text-[11px] font-mono text-zinc-600" data-has-waveform="false">無試聽 🔒</div>`;
             }
-            const hasWf = Boolean(track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
-            if (hasWf) {
+            if (hasTrackWaveform(track)) {
                 return `
                     <div class="list-track-waveform-slot relative h-7 w-full rounded-lg bg-studio-950/70 border border-studio-border/60 overflow-hidden cursor-pointer flex items-center"
                          data-has-waveform="true" data-release-id="${relId}" data-orig-track-idx="${origIdx}"
@@ -1746,6 +1770,37 @@
             `;
         }
 
+        function applyPendingSeekIfReady() {
+            if (!pendingSeekFraction || !activeRelease) return false;
+            if (!isActiveTrack(pendingSeekFraction.relId, pendingSeekFraction.trackIdx)) {
+                pendingSeekFraction = null;
+                return false;
+            }
+            if (!(audio && audio.duration > 0 && !isNaN(audio.duration))) {
+                return false;
+            }
+            const targetFrac = pendingSeekFraction.fraction;
+            pendingSeekFraction = null;
+            audio.currentTime = targetFrac * audio.duration;
+            updateProgressUI(targetFrac * 100, audio.currentTime);
+            syncActiveListMiniWaveform(targetFrac, true);
+            return true;
+        }
+
+        function onListCoverPlayClick(relId) {
+            selectedReleaseId = relId;
+            if (activeRelease && activeRelease.id === relId) {
+                togglePlayPause();
+                updateCardHighlights();
+                return;
+            }
+            const rel = findReleaseById(relId);
+            if (rel) {
+                playRelease(rel);
+                updateCardHighlights();
+            }
+        }
+
         function onListMiniWaveformClick(e, relId, origIdx) {
             const slot = (e && e.currentTarget) || document.querySelector(`.list-track-waveform-slot[data-release-id="${relId}"][data-orig-track-idx="${origIdx}"]`);
             const rect = slot && slot.getBoundingClientRect ? slot.getBoundingClientRect() : { left: 0, width: 240 };
@@ -1753,16 +1808,12 @@
             const clickX = Math.max(0, Math.min(width, ((e && e.clientX !== undefined) ? e.clientX : 0) - rect.left));
             const frac = clickX / width;
 
-            if (activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx) {
-                pendingSeekFraction = null;
-                if (audio.duration > 0 && !isNaN(audio.duration)) {
-                    audio.currentTime = frac * audio.duration;
-                    updateProgressUI(frac * 100, audio.currentTime);
-                }
+            if (isActiveTrack(relId, origIdx)) {
+                pendingSeekFraction = { relId, trackIdx: origIdx, fraction: frac };
+                applyPendingSeekIfReady();
                 if (audio.paused) {
                     audio.play().catch(err => console.log("Play failed:", err));
                 }
-                syncActiveListMiniWaveform(frac, true);
                 return;
             }
 
@@ -1786,33 +1837,40 @@
                 card.querySelectorAll('.track-inline-meta[data-track-idx]').forEach(metaEl => {
                     const idx = parseInt(metaEl.dataset.trackIdx, 10);
                     if (!isNaN(idx) && tracks[idx]) {
-                        metaEl.innerHTML = buildCardTrackMetaHtml(tracks[idx]);
+                        metaEl.innerHTML = buildCardTrackMetaHtml(rel, tracks[idx]);
                     }
                 });
                 card.querySelectorAll('.list-track-row[data-orig-track-idx]').forEach(rowEl => {
                     const idx = parseInt(rowEl.dataset.origTrackIdx, 10);
                     const tr = tracks[idx];
                     if (!tr) return;
+                    const meta = resolveTrackDisplayMeta(rel, tr);
                     const bpmEl = rowEl.querySelector('.list-track-bpm');
-                    if (bpmEl) bpmEl.innerText = formatInlineBpmValue(tr.bpm) || '—';
+                    if (bpmEl) bpmEl.innerText = formatInlineBpmValue(meta.bpm) || '—';
                     const k1El = rowEl.querySelector('.list-track-k1');
                     if (k1El) {
-                        k1El.innerText = tr.key1 ? formatKeyDisplay(tr.key1) : '—';
-                        k1El.title = formatKeyTooltip(tr.key1, '');
+                        k1El.innerText = meta.key1 ? formatKeyDisplay(meta.key1) : '—';
+                        k1El.title = formatKeyTooltip(meta.key1, '');
                     }
                     const k2El = rowEl.querySelector('.list-track-k2');
                     if (k2El) {
-                        k2El.innerText = tr.key2 ? formatKeyDisplay(tr.key2) : '';
-                        k2El.title = formatKeyTooltip(tr.key2, '');
+                        k2El.innerText = meta.key2 ? formatKeyDisplay(meta.key2) : '';
+                        k2El.title = formatKeyTooltip(meta.key2, '');
                         k2El.classList.add('hidden');
-                        k2El.classList.toggle('xl:inline-flex', Boolean(tr.key2));
+                        k2El.classList.toggle('xl:inline-flex', Boolean(meta.key2));
                     }
                     const wfCell = rowEl.querySelector('.list-track-waveform-cell');
                     const wfSlot = rowEl.querySelector('.list-track-waveform-slot');
-                    const hasWfNow = Boolean(tr.waveform && Array.isArray(tr.waveform.low) && tr.waveform.low.length > 0);
-                    if (wfCell && wfSlot && hasWfNow && wfSlot.dataset.hasWaveform !== 'true') {
-                        wfCell.innerHTML = buildListTrackWaveformHtml(relId, idx, tr);
-                        observeListMiniWaveforms(wfCell);
+                    if (wfCell && wfSlot && hasTrackWaveform(tr)) {
+                        if (wfSlot.dataset.hasWaveform !== 'true') {
+                            wfCell.innerHTML = buildListTrackWaveformHtml(relId, idx, tr);
+                            observeListMiniWaveforms(wfCell);
+                        } else {
+                            const existingCanvas = wfCell.querySelector('.list-mini-waveform-canvas');
+                            if (existingCanvas && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(existingCanvas))) {
+                                renderMiniWaveformCanvas(existingCanvas);
+                            }
+                        }
                     }
                 });
             }
@@ -1928,7 +1986,7 @@
         let lastMiniPlayheadDrawMs = 0;
         const MINI_WAVEFORM_REDRAW_THROTTLE_MS = 66;
         let pendingSeekFraction = null;
-        let lastRenderedActiveMiniKey = null;
+        let lastRenderedActiveMiniTarget = null;
 
         function drawThreeBandWaveformCanvas(canvas, wf, {
             cssW = 240,
@@ -2061,9 +2119,9 @@
             if (!rel) return;
             const tracks = rel.tracks || [];
             const tr = tracks[origIdx];
-            if (!tr || !tr.waveform || !Array.isArray(tr.waveform.low) || tr.waveform.low.length === 0) return;
+            if (!hasTrackWaveform(tr)) return;
 
-            const isCur = Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx);
+            const isCur = isActiveTrack(relId, origIdx);
             let pct = null;
             if (isCur) {
                 if (explicitPct !== null && !isNaN(explicitPct)) {
@@ -2127,7 +2185,7 @@
                             visibleMiniWaveformCanvases.add(canvas);
                             const relId = parseInt(canvas.dataset.releaseId, 10);
                             const origIdx = parseInt(canvas.dataset.origTrackIdx, 10);
-                            const isCur = Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx);
+                            const isCur = isActiveTrack(relId, origIdx);
                             if (canvas.dataset.wfDrawn !== 'true' || isCur) {
                                 renderMiniWaveformCanvas(canvas);
                             }
@@ -2148,15 +2206,19 @@
                 return;
             }
 
-            const currentKey = activeRelease ? `${activeRelease.id}_${activeTrackIndex}` : null;
-            if (lastRenderedActiveMiniKey && lastRenderedActiveMiniKey !== currentKey) {
-                const [prevRelId, prevIdx] = lastRenderedActiveMiniKey.split('_');
-                const prevCanvas = document.querySelector(`.list-mini-waveform-canvas[data-release-id="${prevRelId}"][data-orig-track-idx="${prevIdx}"]`);
+            const currentTarget = activeRelease ? { relId: activeRelease.id, trackIdx: activeTrackIndex } : null;
+            if (lastRenderedActiveMiniTarget &&
+                (!currentTarget ||
+                    lastRenderedActiveMiniTarget.relId !== currentTarget.relId ||
+                    lastRenderedActiveMiniTarget.trackIdx !== currentTarget.trackIdx)) {
+                const prevCanvas = document.querySelector(
+                    `.list-mini-waveform-canvas[data-release-id="${lastRenderedActiveMiniTarget.relId}"][data-orig-track-idx="${lastRenderedActiveMiniTarget.trackIdx}"]`
+                );
                 if (prevCanvas && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(prevCanvas))) {
                     renderMiniWaveformCanvas(prevCanvas, null);
                 }
             }
-            lastRenderedActiveMiniKey = currentKey;
+            lastRenderedActiveMiniTarget = currentTarget;
 
             if (!activeRelease) return;
             const activeCanvas = document.querySelector(`.list-mini-waveform-canvas[data-release-id="${activeRelease.id}"][data-orig-track-idx="${activeTrackIndex}"]`);
@@ -2665,7 +2727,10 @@
             if (autoPreloadEnabled) {
                 toggleAutoPreload();
             } else {
-                clearRateLimitBackoffUI();
+                analysisQueueState.queue = analysisQueueState.queue.filter(j => !j.isBackground);
+                if (analysisQueueState.queue.length === 0) {
+                    clearRateLimitBackoffUI();
+                }
             }
         }
 
@@ -3374,15 +3439,7 @@
             });
 
             audio.addEventListener('loadedmetadata', () => {
-                if (pendingSeekFraction && activeRelease &&
-                    pendingSeekFraction.relId === activeRelease.id &&
-                    pendingSeekFraction.trackIdx === activeTrackIndex &&
-                    audio.duration > 0 && !isNaN(audio.duration)) {
-                    const targetFrac = pendingSeekFraction.fraction;
-                    pendingSeekFraction = null;
-                    audio.currentTime = targetFrac * audio.duration;
-                    updateProgressUI(targetFrac * 100, audio.currentTime);
-                }
+                applyPendingSeekIfReady();
             });
 
             audio.addEventListener('timeupdate', () => {
@@ -3852,7 +3909,7 @@
                 : (rel.stream_url ? [{ track_num: 1, title: rel.title, duration: 0, stream_url: rel.stream_url, bpm: rel.bpm, key1: rel.key }] : []);
             const playableCount = effectiveTracks.filter(t => t && t.stream_url).length;
 
-            row.className = `release-card release-list-item bg-studio-900/80 border rounded-2xl transition-all duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
+            row.className = `release-card release-list-row bg-studio-900/80 border rounded-2xl transition-all duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
 
             let expandedTracksHtml = '';
             if (isExpanded && effectiveTracks.length > 0) {
@@ -3875,12 +3932,13 @@
                         </div>
                         ${orderedPairs.map(({ track: t, origIdx }) => {
                             const isPlayable = Boolean(t.stream_url);
-                            const isCur = Boolean(activeRelease && activeRelease.id === rel.id && activeTrackIndex === origIdx);
+                            const isCur = isActiveTrack(rel.id, origIdx);
                             const isPlayed = isTrackPlayed(rel.id, origIdx);
                             const trackNum = t.track_num || (origIdx + 1);
-                            const bpmText = formatInlineBpmValue(t.bpm) || '—';
-                            const k1Text = t.key1 ? formatKeyDisplay(t.key1) : '—';
-                            const k2Text = t.key2 ? formatKeyDisplay(t.key2) : '';
+                            const meta = resolveTrackDisplayMeta(rel, t);
+                            const bpmText = formatInlineBpmValue(meta.bpm) || '—';
+                            const k1Text = meta.key1 ? formatKeyDisplay(meta.key1) : '—';
+                            const k2Text = meta.key2 ? formatKeyDisplay(meta.key2) : '';
 
                             if (!isPlayable) {
                                 return `
@@ -3917,8 +3975,8 @@
                                     <span class="list-track-bpm text-right font-mono text-xs">${bpmText}</span>
                                     <div class="list-track-waveform-cell min-w-0">${buildListTrackWaveformHtml(rel.id, origIdx, t)}</div>
                                     <div class="list-track-key flex items-center justify-center gap-1.5 font-mono text-xs">
-                                        <span class="list-track-k1 px-1.5 py-0.5 rounded bg-studio-800/80 text-bc-300 text-[11px]" title="${formatKeyTooltip(t.key1, '')}">${k1Text}</span>
-                                        <span class="list-track-k2 ${k2Text ? 'hidden xl:inline-flex' : 'hidden'} px-1 py-0.5 rounded bg-studio-800/40 text-zinc-400 text-[10px]" title="${formatKeyTooltip(t.key2, '')}">${k2Text}</span>
+                                        <span class="list-track-k1 px-1.5 py-0.5 rounded bg-studio-800/80 text-bc-300 text-[11px]" title="${formatKeyTooltip(meta.key1, '')}">${k1Text}</span>
+                                        <span class="list-track-k2 ${k2Text ? 'hidden xl:inline-flex' : 'hidden'} px-1 py-0.5 rounded bg-studio-800/40 text-zinc-400 text-[10px]" title="${formatKeyTooltip(meta.key2, '')}">${k2Text}</span>
                                     </div>
                                     <span class="text-right font-mono text-xs text-zinc-400">${formatTime(t.duration)}</span>
                                 </div>
@@ -3936,9 +3994,9 @@
                         : `<span class="w-6 h-6 flex items-center justify-center text-zinc-700 font-mono text-xs flex-shrink-0" aria-hidden="true">·</span>`
                     }
                     ${playable
-                        ? `<button type="button" class="list-cover-play relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; playRelease(findReleaseById(${rel.id})); updateCardHighlights();" title="播放此發行">
+                        ? `<button type="button" class="list-cover-play relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
                                <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
-                               <span class="absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition">${isActive && !audio.paused ? '⏸' : '▶'}</span>
+                               <span class="list-cover-play-icon absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition">${isActive && !audio.paused ? '⏸' : '▶'}</span>
                            </button>`
                         : `<a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
                                <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
@@ -4111,7 +4169,7 @@
                                                 <span class="truncate" title="${t.title}">${t.title}</span>
                                             </div>
                                             <div class="flex items-center space-x-1.5 text-[11px] text-zinc-500 font-mono flex-shrink-0 ml-1">
-                                                <span class="track-inline-meta inline-flex items-center gap-1 flex-shrink-0" data-track-idx="${tIdx}">${buildCardTrackMetaHtml(t)}</span>
+                                                <span class="track-inline-meta inline-flex items-center gap-1 flex-shrink-0" data-track-idx="${tIdx}">${buildCardTrackMetaHtml(rel, t)}</span>
                                                 <span>${formatTime(t.duration)}</span>
                                                 <span class="track-play-icon w-3 text-center text-[10px] ${isCurrentPlaying ? 'text-bc-400 font-bold' : 'text-zinc-500'}">${isCurrentPlaying && !audio.paused ? '⏸' : '▶'}</span>
                                             </div>
@@ -4412,18 +4470,10 @@
                 applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
                 scheduleDeckViewportClamp(false);
             }
-            if (pendingSeekFraction && pendingSeekFraction.relId === rel.id && pendingSeekFraction.trackIdx === trackIdx) {
-                if (audio.duration > 0 && !isNaN(audio.duration)) {
-                    const targetFrac = pendingSeekFraction.fraction;
-                    pendingSeekFraction = null;
-                    audio.currentTime = targetFrac * audio.duration;
-                    updateProgressUI(targetFrac * 100, audio.currentTime);
-                }
-            } else {
-                pendingSeekFraction = null;
+            if (!applyPendingSeekIfReady()) {
+                syncActiveListMiniWaveform(null, true);
             }
             syncMiniPillUI();
-            syncActiveListMiniWaveform(null, true);
             enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
         }
 
@@ -4728,11 +4778,23 @@
             });
         }
 
+        function isAnyTopModalOpen() {
+            const settingsModal = document.getElementById('settings-modal');
+            const helpModal = document.getElementById('help-modal');
+            return Boolean(
+                (settingsModal && !settingsModal.classList.contains('hidden')) ||
+                (helpModal && !helpModal.classList.contains('hidden'))
+            );
+        }
+
         // 鍵盤操作監聽
         function setupKeyboard() {
             window.addEventListener('keydown', (e) => {
-                if (['input', 'textarea'].includes(document.activeElement.tagName.toLowerCase())) {
-                    if (e.key === 'Escape') {
+                const activeTag = document.activeElement && document.activeElement.tagName
+                    ? document.activeElement.tagName.toLowerCase()
+                    : '';
+                if (['input', 'textarea', 'select'].includes(activeTag)) {
+                    if (e.key === 'Escape' && (activeTag === 'input' || activeTag === 'textarea')) {
                         document.activeElement.blur();
                         document.getElementById('search-input').value = '';
                         currentQuery = '';
@@ -4767,10 +4829,7 @@
                     e.preventDefault();
                     jumpToFraction(2/3);
                 } else if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown') {
-                    const settingsModal = document.getElementById('settings-modal');
-                    const helpModal = document.getElementById('help-modal');
-                    const modalOpen = Boolean((settingsModal && !settingsModal.classList.contains('hidden')) || (helpModal && !helpModal.classList.contains('hidden')));
-                    if (e.key === 'ArrowDown' && modalOpen) return;
+                    if (e.key === 'ArrowDown' && isAnyTopModalOpen()) return;
                     if (e.key === 'ArrowDown') e.preventDefault();
                     const curIdx = getSelectedCardIndex();
                     if (curIdx < flatCards.length - 1) {
@@ -4780,10 +4839,7 @@
                         triggerHUD('↓', `RELEASE: ${nextIdx + 1}/${flatCards.length}`);
                     }
                 } else if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp') {
-                    const settingsModal = document.getElementById('settings-modal');
-                    const helpModal = document.getElementById('help-modal');
-                    const modalOpen = Boolean((settingsModal && !settingsModal.classList.contains('hidden')) || (helpModal && !helpModal.classList.contains('hidden')));
-                    if (e.key === 'ArrowUp' && modalOpen) return;
+                    if (e.key === 'ArrowUp' && isAnyTopModalOpen()) return;
                     if (e.key === 'ArrowUp') e.preventDefault();
                     const curIdx = getSelectedCardIndex();
                     if (curIdx > 0) {

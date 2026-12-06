@@ -844,20 +844,20 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const fallbackProgress = doc.getElementById('deck-fallback-progress');
         const globalRateLimitBanner = doc.getElementById('global-ratelimit-banner');
         const deckRateLimitBanner = doc.getElementById('deck-ratelimit-banner');
-        const rateLimitBanner = globalRateLimitBanner || deckRateLimitBanner;
-        const rateLimitText = doc.getElementById('global-ratelimit-text') || doc.getElementById('deck-ratelimit-text');
+        const rateLimitText = doc.getElementById('global-ratelimit-text');
         const deckSummaryComp = doc.getElementById('deck-release-completeness');
         const starredExportBar = doc.getElementById('starred-export-bar');
         const workspaceContainer = doc.getElementById('workspace-container');
         const timelineSidebar = doc.getElementById('timeline-sidebar');
         const firstCardGrid = doc.querySelector('.release-card-grid');
         const btnViewList = doc.getElementById('btn-view-list');
-        const listItems = doc.querySelectorAll('.release-list-item').map(item => {
-            const header = item.querySelector('.release-list-header');
-            const expandBtn = item.querySelector('.list-expand-btn');
-            const degradedBadge = item.querySelector('.list-degraded-badge');
-            const compBadge = item.querySelector('.release-completeness-badge');
-            const trackRows = item.querySelectorAll('.list-track-row').map(row => {
+        const listReleases = doc.querySelectorAll('.release-list-row').map(rowEl => {
+            const header = rowEl.querySelector('.release-list-header');
+            const expandBtn = rowEl.querySelector('.list-expand-btn');
+            const coverPlayIcon = rowEl.querySelector('.list-cover-play-icon');
+            const degradedBadge = rowEl.querySelector('.list-degraded-badge');
+            const compBadge = rowEl.querySelector('.release-completeness-badge');
+            const trackRows = rowEl.querySelectorAll('.list-track-row').map(row => {
                 const bpmEl = row.querySelector('.list-track-bpm');
                 const k1El = row.querySelector('.list-track-k1');
                 const k2El = row.querySelector('.list-track-k2');
@@ -879,12 +879,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 };
             });
             return {
-                id: Number(item.dataset.id),
-                isActiveHighlight: item.classList.contains('active-release-card'),
-                isSelectedHighlight: item.classList.contains('selected-card'),
+                id: Number(rowEl.dataset.id),
+                isActiveHighlight: rowEl.classList.contains('active-release-card'),
+                isSelectedHighlight: rowEl.classList.contains('selected-card'),
                 isExpandable: Boolean(header && header.dataset.expandable === 'true'),
                 isExpanded: Boolean(header && header.dataset.expanded === 'true'),
                 hasExpandButton: Boolean(expandBtn),
+                coverPlayIcon: coverPlayIcon ? coverPlayIcon.innerText.trim() : '',
                 hasDegradedBadge: Boolean(degradedBadge),
                 completenessState: compBadge ? (compBadge.dataset.completenessState || null) : null,
                 headerText: header ? header.innerText.trim() : '',
@@ -968,7 +969,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             waveformCanvasVisible: Boolean(wfCanvas && !wfCanvas.classList.contains('hidden')),
             waveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
             fallbackProgressVisible: Boolean(fallbackProgress && !fallbackProgress.classList.contains('hidden')),
-            rateLimitBannerVisible: isNodeVisiblyShown(rateLimitBanner),
+            rateLimitBannerVisible: isNodeVisiblyShown(globalRateLimitBanner),
             hasDeckInternalRateLimitBanner: Boolean(deckRateLimitBanner),
             rateLimitBannerText: rateLimitText ? rateLimitText.innerText : '',
             deckSummaryCompletenessState: deckSummaryComp ? (deckSummaryComp.dataset.completenessState || null) : null,
@@ -989,7 +990,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             sidebarClasses: timelineSidebar ? timelineSidebar.className : '',
             firstGridClasses: firstCardGrid ? firstCardGrid.className : '',
             browseViewMode: Boolean(btnViewList && btnViewList.classList.contains('bg-bc-500')) ? 'list' : 'card',
-            listItems,
+            listReleases,
             weekExpandButtons,
             lastKeyDefaultPrevented: Boolean(windowObj._lastKeyDefaultPrevented),
             auditionHistory: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]'),
@@ -1056,6 +1057,8 @@ rl.on('line', async (line) => {
                 click_deck_settings: 'deck-btn-settings',
                 toggle_deck_theme: 'deck-btn-theme-toggle',
                 click_deck_tempo: 'deck-btn-tempo',
+                click_ratelimit_retry: 'global-ratelimit-retry',
+                click_ratelimit_disable: 'global-ratelimit-disable',
                 toggle_auto_preload: 'deck-btn-preload-toggle',
                 click_reanalyze_track: 'deck-btn-reanalyze-track',
                 click_reanalyze_release: 'deck-btn-reanalyze-release',
@@ -1074,14 +1077,6 @@ rl.on('line', async (line) => {
                 const targetId = CLICK_BY_ID_ACTIONS[act];
                 const el = doc.getElementById(targetId);
                 if (!el) throw new Error(`${targetId} not found`);
-                el.click();
-            } else if (act === 'click_ratelimit_retry') {
-                const el = doc.getElementById('global-ratelimit-retry') || doc.getElementById('deck-ratelimit-retry');
-                if (!el) throw new Error('ratelimit retry button not found');
-                el.click();
-            } else if (act === 'click_ratelimit_disable') {
-                const el = doc.getElementById('global-ratelimit-disable') || doc.getElementById('deck-ratelimit-disable');
-                if (!el) throw new Error('ratelimit disable button not found');
                 el.click();
             } else if (act === 'clear_scroll_log') {
                 doc._scrollEntries.length = 0;
@@ -1124,7 +1119,16 @@ rl.on('line', async (line) => {
                     container.dispatchEvent('click', { clientX: 300 * msg.pct });
                 }
             } else if (act === 'set_duration') {
-                if (a) a.duration = msg.duration;
+                if (a) a.duration = msg.duration === null ? NaN : msg.duration;
+            } else if (act === 'dispatch_loadedmetadata') {
+                if (a) {
+                    if (msg.duration !== undefined) a.duration = msg.duration;
+                    a.dispatchEvent('loadedmetadata');
+                }
+            } else if (act === 'focus_element') {
+                const el = doc.getElementById(msg.id);
+                if (!el) throw new Error(`${msg.id} not found`);
+                el.focus();
             } else if (act === 'advance_time') {
                 await advanceTime(msg.ms, { trackDuration: msg.duration });
             } else if (act === 'audio_ended') {
@@ -1184,6 +1188,11 @@ rl.on('line', async (line) => {
             } else if (act === 'click_list_header') {
                 const el = doc.querySelector(`.release-list-header[data-release-header="${msg.releaseId}"]`);
                 if (!el) throw new Error(`List header ${msg.releaseId} not found`);
+                el.click();
+            } else if (act === 'click_list_cover_play') {
+                const row = doc.querySelector(`.release-list-row[data-id="${msg.releaseId}"]`);
+                const el = row && row.querySelector('.list-cover-play');
+                if (!el) throw new Error(`List cover play ${msg.releaseId} not found`);
                 el.click();
             } else if (act === 'click_list_expand') {
                 const el = doc.querySelector(`[data-expand-toggle="${msg.releaseId}"]`);
