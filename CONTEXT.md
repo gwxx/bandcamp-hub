@@ -76,4 +76,19 @@ _Avoid_: Playing Album, Current Card, Focused Release
 The **Release** currently highlighted by the timeline browsing cursor, navigable independently of the **Active Release**.
 _Avoid_: Active Card, Focused Album, Playing Item
 
+## Browse Views & Export
+
+**Release Card View**:
+The default grid-based browsing layout presenting each **Release** as a vinyl-jacket card with an inline tracklist, **Base BPM**, and primary key (`K1`).
+_Avoid_: Album View, Grid Mode, Cover Layout
+
+**Release List View**:
+The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** as compact rows that expand to reveal per-**Track** metadata, **Dual Key (`K1` / `K2`)**, **Base BPM**, duration, and interactive 3-band mini waveforms.
+_Avoid_: Table View, Compact Mode, Track Sheet
+
+**Starred Export**:
+A UTF-8 CSV (`.csv`) export of all **Starred** **Releases** flattened to one row per **Track** (retaining a single placeholder row for each **Degraded Release**), including **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
+_Avoid_: Favorite Download, Excel Dump, Playlist Export
+
+
 

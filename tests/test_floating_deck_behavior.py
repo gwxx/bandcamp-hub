@@ -242,6 +242,110 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertGreaterEqual(clamped["left"], 0)
         self.assertGreaterEqual(clamped["top"], 0)
 
+    def test_mini_pill_drag_via_non_button_surface_ignores_micro_drag_and_buttons(self):
+        s = self._new_session()
+        s.act("click_card", releaseId=1)
+        st = s.act("click_deck_minimize")
+        self.assertEqual(st["deckMode"], "mini")
+        initial_pos = st["deckPosition"]
+
+        # Micro-movement (< 4px) on Mini Pill body must not initiate a drag or persist position
+        st = s.act(
+            "drag_deck",
+            targetId="deck-mini-title",
+            startX=initial_pos["left"] + 80,
+            startY=initial_pos["top"] + 20,
+            endX=initial_pos["left"] + 82,
+            endY=initial_pos["top"] + 21,
+        )
+        self.assertEqual(st["deckPosition"]["left"], initial_pos["left"])
+        self.assertEqual(st["deckPosition"]["top"], initial_pos["top"])
+        self.assertNotIn("bc_hub_deck_pos", st["localStorageSnapshot"])
+
+        # Dragging non-button area inside Mini Pill repositions deck and persists shared bc_hub_deck_pos
+        st = s.act(
+            "drag_deck",
+            targetId="deck-mini-title",
+            startX=initial_pos["left"] + 80,
+            startY=initial_pos["top"] + 20,
+            endX=260,
+            endY=180,
+        )
+        moved = st["deckPosition"]
+        self.assertNotEqual(moved["left"], initial_pos["left"])
+        self.assertNotEqual(moved["top"], initial_pos["top"])
+        self.assertIn("bc_hub_deck_pos", st["localStorageSnapshot"])
+
+        # Pressing/dragging starting on Mini Pill interactive buttons must NOT move the deck
+        for btn_id in ("deck-mini-play", "deck-btn-restore", "deck-mini-close"):
+            st_btn = s.act(
+                "drag_deck",
+                targetId=btn_id,
+                startX=moved["left"] + 15,
+                startY=moved["top"] + 15,
+                endX=520,
+                endY=420,
+            )
+            self.assertEqual(st_btn["deckPosition"]["left"], moved["left"], f"{btn_id} should not drag")
+            self.assertEqual(st_btn["deckPosition"]["top"], moved["top"], f"{btn_id} should not drag")
+
+        # Reload with persisted storage preserves dragged coordinates across modes
+        s2 = self._new_session(initial_storage=st["localStorageSnapshot"])
+        st2 = s2.act("click_card", releaseId=1)
+        self.assertEqual(st2["deckMode"], "mini")
+        self.assertAlmostEqual(st2["deckPosition"]["left"], moved["left"], delta=2)
+        self.assertAlmostEqual(st2["deckPosition"]["top"], moved["top"], delta=2)
+
+        st2_full = s2.act("click_deck_restore")
+        self.assertEqual(st2_full["deckMode"], "full")
+        self.assertAlmostEqual(st2_full["deckPosition"]["left"], moved["left"], delta=2)
+        self.assertAlmostEqual(st2_full["deckPosition"]["top"], moved["top"], delta=2)
+
+    def test_expanding_mini_pill_from_corner_clamps_to_measured_full_deck_dimensions(self):
+        s = self._new_session()
+        s.act("set_mock_full_deck_height", height=620)
+        s.act("click_card", releaseId=1)
+        st = s.act("click_deck_minimize")
+        mini_start = st["deckPosition"]
+
+        # Drag Mini Pill to bottom-right corner on 1280x800 viewport
+        st_corner = s.act(
+            "drag_deck",
+            targetId="deck-mini-pill",
+            startX=mini_start["left"] + 120,
+            startY=mini_start["top"] + 20,
+            endX=1240,
+            endY=780,
+        )
+        corner_pos = st_corner["deckPosition"]
+        self.assertIn("bc_hub_deck_pos", st_corner["localStorageSnapshot"])
+        self.assertGreater(corner_pos["left"], 960)
+        self.assertGreater(corner_pos["top"], 725)
+
+        # Expanding to tall Full Deck (400x620) must clamp fully inside 1280x800 viewport
+        st_expanded = s.act("click_deck_restore")
+        exp = st_expanded["deckPosition"]
+        self.assertEqual(st_expanded["deckMode"], "full")
+        self.assertGreaterEqual(exp["left"], 0)
+        self.assertGreaterEqual(exp["top"], 0)
+        self.assertLessEqual(exp["left"] + exp["width"], 1280)
+        self.assertLessEqual(exp["top"] + exp["height"], 800)
+
+        # Reload with off-edge persisted position while Full Deck starts hidden -> clamps on first play
+        s2 = self._new_session(
+            initial_storage={
+                "bc_hub_deck_mode": "full",
+                "bc_hub_deck_pos": json.dumps({"left": 1120, "top": 740}),
+            }
+        )
+        s2.act("set_mock_full_deck_height", height=620)
+        st_played = s2.act("click_card", releaseId=1)
+        pos2 = st_played["deckPosition"]
+        self.assertGreaterEqual(pos2["left"], 0)
+        self.assertGreaterEqual(pos2["top"], 0)
+        self.assertLessEqual(pos2["left"] + pos2["width"], 1280)
+        self.assertLessEqual(pos2["top"] + pos2["height"], 800)
+
     def test_dual_frosted_glass_theme_toggle_persists_across_reloads(self):
         s = self._new_session()
         st = s.act("click_card", releaseId=1)
@@ -257,6 +361,92 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         s2 = self._new_session(initial_storage=st["localStorageSnapshot"])
         st2 = s2.act("click_card", releaseId=1)
         self.assertEqual(st2["deckTheme"], "light")
+
+    def test_starred_filter_shows_contextual_csv_export_button_with_active_key_notation(self):
+        s = self._new_session()
+        st_init = s.act("click_filter", filter="unlistened")
+        self.assertFalse(st_init["starredExportBarVisible"])
+
+        st_all = s.act("click_filter", filter="all")
+        self.assertFalse(st_all["starredExportBarVisible"])
+
+        st_starred = s.act("click_filter", filter="starred")
+        self.assertTrue(st_starred["starredExportBarVisible"])
+
+        st_exp_camelot = s.act("click_starred_export_csv")
+        self.assertEqual(st_exp_camelot["locationHref"], "/api/export/csv?filter=starred&key_notation=camelot")
+
+        s.act("toggle_key_notation")
+        st_exp_musical = s.act("click_starred_export_csv")
+        self.assertEqual(st_exp_musical["locationHref"], "/api/export/csv?filter=starred&key_notation=musical")
+
+        st_exp_settings = s.act("click_settings_export_csv")
+        self.assertEqual(st_exp_settings["locationHref"], "/api/export/csv?filter=starred&key_notation=musical")
+
+        st_back = s.act("click_filter", filter="unlistened")
+        self.assertFalse(st_back["starredExportBarVisible"])
+
+    @patch("httpx.AsyncClient")
+    def test_card_view_inline_track_meta_live_notation_widescreen_layout_and_arrow_keys(self, mock_client_cls):
+        mock_client_cls.return_value = make_mock_httpx_client_factory()
+        s = self._new_session(
+            initial_storage={"bc_hub_auto_preload": "false"},
+            mock_worker_config={
+                "delayMs": 50,
+                "defaultResult": {
+                    "bpm": 134,
+                    "bpm_confidence": "high",
+                    "key1": "8A",
+                    "key1_confidence": "high",
+                    "key2": "10B",
+                    "key2_confidence": "medium",
+                    "waveform": {"low": [120, 180], "mid": [90, 140], "high": [40, 80]},
+                    "analysis_status": "complete",
+                    "analysis_error": None,
+                },
+            },
+        )
+        # Widescreen layout container, narrowed sidebar, deferred 4-column grid breakpoint
+        st0 = s.state
+        self.assertIn("max-w-[1920px]", st0["workspaceClasses"])
+        self.assertIn("w-60", st0["sidebarClasses"])
+        self.assertIn("min-[1720px]:grid-cols-4", st0["firstGridClasses"])
+        self.assertNotIn("2xl:grid-cols-4", st0["firstGridClasses"])
+
+        # Unanalyzed tracks in Release Card View render no cluttered BPM/Key placeholders
+        card1_init = [c for c in st0["cards"] if c["id"] == 1][0]
+        self.assertEqual(card1_init["tracks"][0]["inlineMetaText"], "")
+        self.assertNotIn("---", card1_init["tracks"][0]["text"])
+        self.assertEqual(card1_init["tracks"][1]["inlineMetaText"], "")
+
+        # Analyze Track 0 only -> Track 0 shows BPM + K1 inline; Track 1 stays clean
+        s.act("click_card", releaseId=1)
+        st_analyzed = s.act("advance_time", ms=200)
+        card1_an = [c for c in st_analyzed["cards"] if c["id"] == 1][0]
+        self.assertIn("134", card1_an["tracks"][0]["inlineMetaText"])
+        self.assertIn("8A", card1_an["tracks"][0]["inlineMetaText"])
+        self.assertEqual(card1_an["tracks"][1]["inlineMetaText"], "")
+
+        # Toggling notation updates card inline track K1 live (8A -> Am)
+        st_mus = s.act("toggle_key_notation")
+        card1_mus = [c for c in st_mus["cards"] if c["id"] == 1][0]
+        self.assertIn("Am", card1_mus["tracks"][0]["inlineMetaText"])
+        self.assertNotIn("8A", card1_mus["tracks"][0]["inlineMetaText"])
+
+        # ArrowUp / ArrowDown move Selected Release (order is id DESC: [2, 1]) with preventDefault & scrollIntoView
+        s.act("clear_scroll_log")
+        st_up = s.act("press_key", key="ArrowUp")
+        self.assertTrue(st_up["lastKeyDefaultPrevented"])
+        selected_after_up = [c["id"] for c in st_up["cards"] if c["isSelectedHighlight"]]
+        self.assertEqual(selected_after_up, [2])
+        self.assertTrue(any(e["id"] == 2 for e in st_up["scrollLog"]))
+
+        s.act("clear_scroll_log")
+        st_down = s.act("press_key", key="ArrowDown")
+        self.assertTrue(st_down["lastKeyDefaultPrevented"])
+        selected_after_down = [c["id"] for c in st_down["cards"] if c["isSelectedHighlight"]]
+        self.assertEqual(selected_after_down, [1])
+        self.assertTrue(any(e["id"] == 1 for e in st_down["scrollLog"]))
 
     def test_tempo_adjust_key_lock_and_fine_range_preserve_pitch_across_tracks(self):
         s = self._new_session()
@@ -447,6 +637,63 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertFalse(st["rateLimitBannerVisible"])
         r1_t1_calls = [e for e in st["fetchLog"] if "releases/1/stream-proxy?track_index=1" in e["url"] and e["status"] == 200]
         self.assertGreaterEqual(len(r1_t1_calls), 1)
+
+    @patch("httpx.AsyncClient")
+    def test_global_429_banner_replaces_deck_banner_and_stays_visible_when_minimized_or_closed(self, mock_client_cls):
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[200, 429, 200])
+
+        s = self._new_session(mock_worker_config={"delayMs": 100})
+        s.act("click_card", releaseId=1)
+        st = s.act("advance_time", ms=2000)
+
+        self.assertFalse(st["hasDeckInternalRateLimitBanner"])
+        self.assertTrue(st["rateLimitBannerVisible"])
+        self.assertIn("15s", st["rateLimitBannerText"])
+
+        # Minimize to Mini Pill -> global 429 banner stays visibly shown
+        st_mini = s.act("click_deck_minimize")
+        self.assertEqual(st_mini["deckMode"], "mini")
+        self.assertTrue(st_mini["rateLimitBannerVisible"])
+
+        # Close Floating Deck -> global 429 banner STILL stays visibly shown
+        st_closed = s.act("click_deck_close")
+        self.assertFalse(st_closed["dockOpen"])
+        self.assertTrue(st_closed["rateLimitBannerVisible"])
+
+        # Clicking retry while player is closed clears banner and completes the rate-limited track
+        st_retried = s.act("click_ratelimit_retry")
+        st_retried = s.act("advance_time", ms=500)
+        self.assertFalse(st_retried["rateLimitBannerVisible"])
+        r1_t1_ok = [e for e in st_retried["fetchLog"] if "releases/1/stream-proxy?track_index=1" in e["url"] and e["status"] == 200]
+        self.assertEqual(len(r1_t1_ok), 1)
+
+    @patch("httpx.AsyncClient")
+    def test_manual_analysis_http_429_enqueues_track_and_recovers_on_retry(self, mock_client_cls):
+        # 1st auto-analysis fails with 500 (no 429), 2nd manual click hits 429, 3rd retry succeeds with 200
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[500, 429, 200])
+
+        s = self._new_session(
+            initial_storage={"bc_hub_auto_preload": "false"},
+            mock_worker_config={"delayMs": 50},
+        )
+        s.act("click_card", releaseId=1)
+        st_after_500 = s.act("advance_time", ms=300)
+        self.assertFalse(st_after_500["rateLimitBannerVisible"])
+
+        # User clicks manual analyze button -> hits 429 -> global banner appears
+        s.act("click_manual_analyze_btn")
+        st_429 = s.act("advance_time", ms=200)
+        self.assertTrue(st_429["rateLimitBannerVisible"])
+        t0_429_calls = [e for e in st_429["fetchLog"] if "releases/1/stream-proxy?track_index=0" in e["url"] and e["status"] == 429]
+        self.assertEqual(len(t0_429_calls), 1)
+
+        # Clicking Immediate Retry genuinely re-fetches track 0 and populates BPM
+        s.act("click_ratelimit_retry")
+        st_ok = s.act("advance_time", ms=300)
+        self.assertFalse(st_ok["rateLimitBannerVisible"])
+        t0_ok_calls = [e for e in st_ok["fetchLog"] if "releases/1/stream-proxy?track_index=0" in e["url"] and e["status"] == 200]
+        self.assertEqual(len(t0_ok_calls), 1)
+        self.assertIn("127", st_ok["dockBpmText"])
 
     @patch("httpx.AsyncClient")
     def test_dual_key_notation_manual_locking_and_four_color_completeness_indicators(self, mock_client_cls):

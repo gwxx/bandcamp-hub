@@ -187,13 +187,14 @@ class ElementNode {
     dispatchEvent(type, extra = {}) {
         let stopped = false;
         let defaultPrevented = false;
+        const originalTarget = extra._originalTarget || this;
         const evt = Object.assign({
             type,
-            target: this,
+            target: originalTarget,
             currentTarget: this,
             stopPropagation() { stopped = true; },
             preventDefault() { defaultPrevented = true; }
-        }, extra);
+        }, extra, { target: originalTarget, currentTarget: this });
 
         if (type === 'click') {
             if (typeof this.onclick === 'function') {
@@ -212,8 +213,8 @@ class ElementNode {
             this.ownerDocument._runWithEvent(evt, () => fn.call(this, evt));
         }
 
-        if (type === 'click' && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
-            this.parentNode.dispatchEvent('click', extra);
+        if ((type === 'click' || type === 'mousedown') && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
+            this.parentNode.dispatchEvent(type, Object.assign({}, extra, { _originalTarget: originalTarget }));
         }
         return !defaultPrevented;
     }
@@ -236,14 +237,21 @@ class ElementNode {
         const winW = (this.ownerDocument && this.ownerDocument._window && this.ownerDocument._window.innerWidth) || 1280;
         const winH = (this.ownerDocument && this.ownerDocument._window && this.ownerDocument._window.innerHeight) || 800;
         if (this.id === 'player-dock') {
+            if (this.classList.contains('hidden')) {
+                return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0 };
+            }
             const mode = this.dataset.deckMode || 'full';
+            const customH = this.ownerDocument && this.ownerDocument._mockFullDeckHeight;
             const width = mode === 'mini' ? 300 : 400;
-            const height = mode === 'mini' ? 56 : (mode === 'compact' ? 240 : 460);
+            const height = mode === 'mini' ? 56 : (mode === 'compact' ? 240 : (customH || 460));
             const hasLeft = this.style.left !== undefined && this.style.left !== '';
             const hasTop = this.style.top !== undefined && this.style.top !== '';
             const left = hasLeft ? parseFloat(this.style.left) : Math.max(0, winW - width - 24);
             const top = hasTop ? parseFloat(this.style.top) : Math.max(0, winH - height - 24);
             return { left, top, width, height, right: left + width, bottom: top + height };
+        }
+        if (this.classList.contains('list-track-waveform-slot') || this.classList.contains('list-mini-waveform-canvas')) {
+            return { left: 0, top: 0, width: 240, height: 28, right: 240, bottom: 28 };
         }
         return { left: 0, top: 0, width: 300, height: 16, right: 300, bottom: 16 };
     }
@@ -276,6 +284,9 @@ class ElementNode {
 
 function matchesSelector(el, selector) {
     selector = selector.trim();
+    if (selector.includes(',')) {
+        return selector.split(',').some(part => matchesSelector(el, part));
+    }
     // Support patterns used in index.html: #id, .cls, .cls[data-id="X"], tag[attr*="Y"]
     let rest = selector;
     let tagPart = null;
@@ -629,6 +640,36 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         },
         requestAnimationFrame: (fn) => windowObj.setTimeout(() => fn(nowMs), 16),
         cancelAnimationFrame: (id) => windowObj.clearTimeout(id),
+        _intersectionObservers: [],
+        _viewportVisibleLimit: 4,
+        IntersectionObserver: class {
+            constructor(cb, options = {}) {
+                this._cb = cb;
+                this._options = options;
+                this._observed = [];
+                this._disconnected = false;
+                windowObj._intersectionObservers.push(this);
+            }
+            observe(el) {
+                if (this._disconnected || !el) return;
+                this._observed.push(el);
+                const idx = this._observed.length - 1;
+                if (idx < windowObj._viewportVisibleLimit) {
+                    Promise.resolve().then(() => {
+                        if (!this._disconnected) {
+                            this._cb([{ target: el, isIntersecting: true }]);
+                        }
+                    });
+                }
+            }
+            unobserve(el) {
+                this._observed = this._observed.filter(x => x !== el);
+            }
+            disconnect() {
+                this._disconnected = true;
+                this._observed = [];
+            }
+        },
         parseInt,
         parseFloat,
         isNaN,
@@ -755,13 +796,17 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const cards = doc.querySelectorAll('.release-card').map(card => {
             const listenBtn = card.querySelector('button[title*="聽"]');
             const starBtn = card.querySelector('button[title*="收藏"]');
-            const trackRows = card.querySelectorAll('.track-item').map(row => ({
-                text: row.innerText.trim(),
-                isDimmed: row.classList.contains('opacity-60'),
-                isCurrent: row.classList.contains('font-bold') && row.classList.contains('text-bc-400'),
-                isLocked: row.classList.contains('cursor-not-allowed'),
-                classes: row.className
-            }));
+            const trackRows = card.querySelectorAll('.track-item').map(row => {
+                const inlineMeta = row.querySelector('.track-inline-meta');
+                return {
+                    text: row.innerText.trim(),
+                    inlineMetaText: inlineMeta ? inlineMeta.innerText.trim() : '',
+                    isDimmed: row.classList.contains('opacity-60'),
+                    isCurrent: row.classList.contains('font-bold') && row.classList.contains('text-bc-400'),
+                    isLocked: row.classList.contains('cursor-not-allowed'),
+                    classes: row.className
+                };
+            });
             const completenessBadge = card.querySelector('[data-completeness-state]');
             return {
                 id: Number(card.dataset.id),
@@ -797,9 +842,59 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const deckStage = doc.getElementById('deck-analysis-stage');
         const wfCanvas = doc.getElementById('deck-waveform-canvas');
         const fallbackProgress = doc.getElementById('deck-fallback-progress');
-        const rateLimitBanner = doc.getElementById('deck-ratelimit-banner');
-        const rateLimitText = doc.getElementById('deck-ratelimit-text');
+        const globalRateLimitBanner = doc.getElementById('global-ratelimit-banner');
+        const deckRateLimitBanner = doc.getElementById('deck-ratelimit-banner');
+        const rateLimitBanner = globalRateLimitBanner || deckRateLimitBanner;
+        const rateLimitText = doc.getElementById('global-ratelimit-text') || doc.getElementById('deck-ratelimit-text');
         const deckSummaryComp = doc.getElementById('deck-release-completeness');
+        const starredExportBar = doc.getElementById('starred-export-bar');
+        const workspaceContainer = doc.getElementById('workspace-container');
+        const timelineSidebar = doc.getElementById('timeline-sidebar');
+        const firstCardGrid = doc.querySelector('.release-card-grid');
+        const btnViewList = doc.getElementById('btn-view-list');
+        const listItems = doc.querySelectorAll('.release-list-item').map(item => {
+            const header = item.querySelector('.release-list-header');
+            const expandBtn = item.querySelector('.list-expand-btn');
+            const degradedBadge = item.querySelector('.list-degraded-badge');
+            const compBadge = item.querySelector('.release-completeness-badge');
+            const trackRows = item.querySelectorAll('.list-track-row').map(row => {
+                const bpmEl = row.querySelector('.list-track-bpm');
+                const k1El = row.querySelector('.list-track-k1');
+                const k2El = row.querySelector('.list-track-k2');
+                const wfSlot = row.querySelector('.list-track-waveform-slot');
+                const phEl = row.querySelector('.list-waveform-placeholder');
+                const wfCanvas = row.querySelector('.list-mini-waveform-canvas');
+                return {
+                    origIdx: Number(row.dataset.origTrackIdx),
+                    trackNum: Number(row.dataset.trackNum || 0),
+                    text: row.innerText.trim(),
+                    bpmText: bpmEl ? bpmEl.innerText.trim() : '',
+                    k1Text: k1El ? k1El.innerText.trim() : '',
+                    k2Text: k2El ? k2El.innerText.trim() : '',
+                    hasWaveform: Boolean(wfSlot && wfSlot.dataset.hasWaveform === 'true'),
+                    placeholderText: phEl ? phEl.innerText.trim() : '',
+                    miniWaveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
+                    isCurrent: row.dataset.isCurrent === 'true',
+                    isDimmed: row.classList.contains('opacity-60')
+                };
+            });
+            return {
+                id: Number(item.dataset.id),
+                isActiveHighlight: item.classList.contains('active-release-card'),
+                isSelectedHighlight: item.classList.contains('selected-card'),
+                isExpandable: Boolean(header && header.dataset.expandable === 'true'),
+                isExpanded: Boolean(header && header.dataset.expanded === 'true'),
+                hasExpandButton: Boolean(expandBtn),
+                hasDegradedBadge: Boolean(degradedBadge),
+                completenessState: compBadge ? (compBadge.dataset.completenessState || null) : null,
+                headerText: header ? header.innerText.trim() : '',
+                tracks: trackRows
+            };
+        });
+        const weekExpandButtons = {};
+        doc.querySelectorAll('[data-week-toggle-expand]').forEach(btn => {
+            weekExpandButtons[btn.dataset.weekToggleExpand] = btn.innerText.trim();
+        });
         const drawerTrackList = doc.getElementById('drawer-track-list');
         const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-orig-track-idx]').map(row => ({
             origIdx: Number(row.dataset.origTrackIdx),
@@ -809,6 +904,15 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         })) : [];
         const pitchSlider = doc.getElementById('bpm-pitch-slider');
         const dockRect = dock ? dock.getBoundingClientRect() : null;
+
+        function isNodeVisiblyShown(node) {
+            let cur = node;
+            while (cur && cur.tagName) {
+                if (cur.classList && cur.classList.contains('hidden')) return false;
+                cur = cur.parentNode;
+            }
+            return Boolean(node);
+        }
 
         function isNodeConnected(target) {
             const walk = (node) => {
@@ -864,7 +968,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             waveformCanvasVisible: Boolean(wfCanvas && !wfCanvas.classList.contains('hidden')),
             waveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
             fallbackProgressVisible: Boolean(fallbackProgress && !fallbackProgress.classList.contains('hidden')),
-            rateLimitBannerVisible: Boolean(rateLimitBanner && !rateLimitBanner.classList.contains('hidden')),
+            rateLimitBannerVisible: isNodeVisiblyShown(rateLimitBanner),
+            hasDeckInternalRateLimitBanner: Boolean(deckRateLimitBanner),
             rateLimitBannerText: rateLimitText ? rateLimitText.innerText : '',
             deckSummaryCompletenessState: deckSummaryComp ? (deckSummaryComp.dataset.completenessState || null) : null,
             deckSummaryCompletenessTitle: deckSummaryComp ? (deckSummaryComp.title || '') : '',
@@ -878,6 +983,15 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             cards,
             scrollLog,
             openedUrls: windowObj._openedUrls.slice(),
+            locationHref: windowObj.location.href,
+            starredExportBarVisible: Boolean(starredExportBar && !starredExportBar.classList.contains('hidden')),
+            workspaceClasses: workspaceContainer ? workspaceContainer.className : '',
+            sidebarClasses: timelineSidebar ? timelineSidebar.className : '',
+            firstGridClasses: firstCardGrid ? firstCardGrid.className : '',
+            browseViewMode: Boolean(btnViewList && btnViewList.classList.contains('bg-bc-500')) ? 'list' : 'card',
+            listItems,
+            weekExpandButtons,
+            lastKeyDefaultPrevented: Boolean(windowObj._lastKeyDefaultPrevented),
             auditionHistory: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]'),
             localStorageSnapshot
         };
@@ -942,8 +1056,6 @@ rl.on('line', async (line) => {
                 click_deck_settings: 'deck-btn-settings',
                 toggle_deck_theme: 'deck-btn-theme-toggle',
                 click_deck_tempo: 'deck-btn-tempo',
-                click_ratelimit_retry: 'deck-ratelimit-retry',
-                click_ratelimit_disable: 'deck-ratelimit-disable',
                 toggle_auto_preload: 'deck-btn-preload-toggle',
                 click_reanalyze_track: 'deck-btn-reanalyze-track',
                 click_reanalyze_release: 'deck-btn-reanalyze-release',
@@ -951,13 +1063,25 @@ rl.on('line', async (line) => {
                 click_bpm_toggle: 'btn-bpm-toggle',
                 click_promote_key2: 'deck-btn-key2',
                 click_unlock_bpm: 'btn-unlock-bpm',
-                click_manual_analyze_btn: 'btn-analyze-bpm'
+                click_manual_analyze_btn: 'btn-analyze-bpm',
+                click_starred_export_csv: 'btn-starred-export-csv',
+                click_settings_export_csv: 'btn-settings-export-csv',
+                click_view_card: 'btn-view-card',
+                click_view_list: 'btn-view-list'
             };
 
             if (CLICK_BY_ID_ACTIONS[act]) {
                 const targetId = CLICK_BY_ID_ACTIONS[act];
                 const el = doc.getElementById(targetId);
                 if (!el) throw new Error(`${targetId} not found`);
+                el.click();
+            } else if (act === 'click_ratelimit_retry') {
+                const el = doc.getElementById('global-ratelimit-retry') || doc.getElementById('deck-ratelimit-retry');
+                if (!el) throw new Error('ratelimit retry button not found');
+                el.click();
+            } else if (act === 'click_ratelimit_disable') {
+                const el = doc.getElementById('global-ratelimit-disable') || doc.getElementById('deck-ratelimit-disable');
+                if (!el) throw new Error('ratelimit disable button not found');
                 el.click();
             } else if (act === 'clear_scroll_log') {
                 doc._scrollEntries.length = 0;
@@ -1010,7 +1134,8 @@ rl.on('line', async (line) => {
                     a.dispatchEvent('ended');
                 }
             } else if (act === 'press_key') {
-                windowObj.dispatchEvent('keydown', { key: msg.key, code: msg.code || msg.key });
+                const notPrevented = windowObj.dispatchEvent('keydown', { key: msg.key, code: msg.code || msg.key });
+                windowObj._lastKeyDefaultPrevented = !notPrevented;
             } else if (act === 'beforeunload') {
                 windowObj.dispatchEvent('beforeunload');
             } else if (act === 'toggle_key_lock') {
@@ -1028,11 +1153,14 @@ rl.on('line', async (line) => {
                 slider.value = String(msg.value);
                 slider.dispatchEvent('input');
             } else if (act === 'drag_deck') {
-                const handle = doc.getElementById('deck-drag-handle');
-                if (!handle) throw new Error('deck-drag-handle not found');
+                const targetId = msg.targetId || 'deck-drag-handle';
+                const handle = msg.selector ? doc.querySelector(msg.selector) : doc.getElementById(targetId);
+                if (!handle) throw new Error(`${msg.selector || targetId} not found`);
                 handle.dispatchEvent('mousedown', { clientX: msg.startX, clientY: msg.startY, button: 0 });
                 windowObj.dispatchEvent('mousemove', { clientX: msg.endX, clientY: msg.endY });
                 windowObj.dispatchEvent('mouseup', { clientX: msg.endX, clientY: msg.endY });
+            } else if (act === 'set_mock_full_deck_height') {
+                doc._mockFullDeckHeight = Number(msg.height) || 460;
             } else if (act === 'resize_window') {
                 windowObj.innerWidth = msg.width;
                 windowObj.innerHeight = msg.height;
@@ -1053,6 +1181,36 @@ rl.on('line', async (line) => {
                 const btn = doc.getElementById(msg.delta > 0 ? 'btn-bpm-plus1' : 'btn-bpm-minus1');
                 if (!btn) throw new Error(`BPM nudge button ${msg.delta} not found`);
                 btn.click();
+            } else if (act === 'click_list_header') {
+                const el = doc.querySelector(`.release-list-header[data-release-header="${msg.releaseId}"]`);
+                if (!el) throw new Error(`List header ${msg.releaseId} not found`);
+                el.click();
+            } else if (act === 'click_list_expand') {
+                const el = doc.querySelector(`[data-expand-toggle="${msg.releaseId}"]`);
+                if (!el) throw new Error(`List expand toggle ${msg.releaseId} not found`);
+                el.click();
+            } else if (act === 'click_week_expand_all') {
+                const el = doc.querySelector(`[data-week-toggle-expand="${msg.week}"]`);
+                if (!el) throw new Error(`Week expand all button for ${msg.week} not found`);
+                el.click();
+            } else if (act === 'click_list_track') {
+                const el = doc.querySelector(`.list-track-row[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!el) throw new Error(`List track ${msg.releaseId}:${msg.trackIndex} not found`);
+                el.click();
+            } else if (act === 'click_list_waveform') {
+                const el = doc.querySelector(`.list-track-waveform-slot[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!el) throw new Error(`List waveform slot ${msg.releaseId}:${msg.trackIndex} not found`);
+                const rect = el.getBoundingClientRect();
+                el.dispatchEvent('click', { clientX: rect.left + rect.width * msg.pct });
+            } else if (act === 'trigger_waveform_intersect') {
+                const canvas = doc.querySelector(`.list-mini-waveform-canvas[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!canvas) throw new Error(`List mini waveform canvas ${msg.releaseId}:${msg.trackIndex} not found`);
+                const isIntersecting = msg.isIntersecting !== false;
+                for (const obs of windowObj._intersectionObservers) {
+                    if (!obs._disconnected && obs._observed.includes(canvas)) {
+                        obs._cb([{ target: canvas, isIntersecting }]);
+                    }
+                }
             } else if (act === 'click_sort_column') {
                 const btn = doc.getElementById(`deck-sort-${msg.col}`);
                 if (!btn) throw new Error(`deck-sort-${msg.col} not found`);

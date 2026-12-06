@@ -249,6 +249,16 @@
                     <span>⭐</span>
                 </button>
             </div>
+
+            <!-- 瀏覽版面切換器 (Card / List) -->
+            <div id="view-mode-switcher" class="flex bg-studio-850 p-1 rounded-xl border border-studio-border text-xs font-mono space-x-1" role="group" aria-label="瀏覽版面切換">
+                <button id="btn-view-card" onclick="setBrowseViewMode('card')" class="px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1" title="卡片版面 (Release Card View)">
+                    <span>⊞</span> 卡片
+                </button>
+                <button id="btn-view-list" onclick="setBrowseViewMode('list')" class="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1" title="清單版面 (Release List View)">
+                    <span>☰</span> 清單
+                </button>
+            </div>
         </div>
 
         <!-- 右側操作：同步按鈕、設定、說明 -->
@@ -275,7 +285,7 @@
     </header>
 
     <!-- 頂部同步上限通知 Toast 橫條 (Toast Banner) -->
-    <div id="sync-toast-banner" class="hidden sticky top-[69px] z-40 max-w-[1560px] w-full mx-auto px-6 py-2 transition-all duration-300">
+    <div id="sync-toast-banner" class="hidden sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 py-2 transition-all duration-300">
         <div class="glass-panel border border-bc-500/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center justify-between gap-4 text-xs font-mono text-zinc-200 bg-studio-900/95 backdrop-blur-xl">
             <div class="flex items-center gap-2.5 min-w-0">
                 <span class="text-base text-bc-400 flex-shrink-0">ℹ️</span>
@@ -292,11 +302,25 @@
         </div>
     </div>
 
+    <!-- 全域 Bandcamp HTTP 429 限速退避非侵入式提示列 (跨 Deck 收合／關閉皆可見) -->
+    <div id="global-ratelimit-banner" class="hidden sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 py-2 transition-all duration-300">
+        <div class="glass-panel border border-amber-500/40 rounded-2xl px-5 py-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-amber-200 bg-studio-900/95 backdrop-blur-xl">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <span class="text-base text-amber-400 flex-shrink-0">⏳</span>
+                <span id="global-ratelimit-text" class="truncate font-medium">Bandcamp 限速中，分析已暫停</span>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <button id="global-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-3 py-1 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/40 text-amber-200 font-bold transition">立即重試</button>
+                <button id="global-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-2.5 py-1 rounded-xl bg-studio-800/80 hover:bg-studio-700 text-zinc-300 transition">關閉預載</button>
+            </div>
+        </div>
+    </div>
+
     <!-- 主工作台容器 (雙欄佈局：左側時間軸 + 右側主內容) -->
-    <div class="flex-1 max-w-[1560px] w-full mx-auto px-6 py-6 pb-28 flex gap-8">
+    <div id="workspace-container" class="flex-1 max-w-[1920px] w-full mx-auto px-6 py-6 pb-28 flex gap-6">
         
         <!-- 左側邊欄：ISO 週別時間軸與淘歌統計 -->
-        <aside class="w-72 flex-shrink-0 hidden lg:block">
+        <aside id="timeline-sidebar" class="w-60 flex-shrink-0 hidden lg:block">
             <div class="sticky top-20 space-y-5">
                 
                 <!-- 淘歌進度卡片 -->
@@ -330,18 +354,31 @@
             </div>
         </aside>
 
-        <!-- 中央主要內容區塊 (黑膠卡片網格) -->
-        <main id="main-content" class="flex-1 min-w-0 space-y-8">
-            <div id="loading-state" class="text-center py-28 text-zinc-500 font-mono text-xs flex flex-col items-center gap-3">
-                <span class="text-2xl animate-spin">⏳</span>
-                <span>正在載入發行資料庫...</span>
+        <!-- 中央主要內容區塊 -->
+        <div class="flex-1 min-w-0 space-y-6">
+            <div id="starred-export-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
+                <div class="flex items-center gap-2.5 text-xs font-mono text-zinc-200">
+                    <span class="text-base">⭐</span>
+                    <span class="font-bold text-amber-300">收藏發行清單</span>
+                    <span class="text-zinc-500">·</span>
+                    <span class="text-zinc-400">調性記譜：<strong id="starred-export-notation" class="text-zinc-200">Camelot</strong></span>
+                </div>
+                <button id="btn-starred-export-csv" onclick="exportStarredCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5 active:scale-95">
+                    <span>📥</span> 匯出 CSV
+                </button>
             </div>
-        </main>
+            <main id="main-content" class="space-y-8">
+                <div id="loading-state" class="text-center py-28 text-zinc-500 font-mono text-xs flex flex-col items-center gap-3">
+                    <span class="text-2xl animate-spin">⏳</span>
+                    <span>正在載入發行資料庫...</span>
+                </div>
+            </main>
+        </div>
 
     </div>
 
     <!-- 底部載入更多按鈕區塊 -->
-    <div id="load-more-container" class="max-w-[1560px] w-full mx-auto px-6 pb-28 text-center hidden">
+    <div id="load-more-container" class="max-w-[1920px] w-full mx-auto px-6 pb-28 text-center hidden">
         <button id="load-more-btn" onclick="loadMoreWeeks()" class="px-8 py-3 bg-studio-850 hover:bg-studio-800 border border-studio-border hover:border-bc-500/50 rounded-2xl text-xs font-mono font-semibold text-zinc-300 hover:text-white transition shadow-lg flex items-center gap-2 mx-auto active:scale-95">
             <span>↓</span> 載入更多歷史週別
         </button>
@@ -351,9 +388,9 @@
     <footer id="player-dock" data-deck-mode="full" data-deck-theme="dark" data-tempo-range="standard" class="fixed bottom-6 right-6 w-[400px] max-w-[calc(100vw-2rem)] z-50 transform translate-y-full hidden transition-transform duration-300 ease-out">
 
         <!-- 迷你膠囊模式 (Mini Pill) -->
-        <div id="deck-mini-pill" class="hidden deck-glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 select-none">
+        <div id="deck-mini-pill" class="hidden deck-glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 select-none cursor-move">
             <img id="deck-mini-cover" src="" class="w-9 h-9 rounded-full object-cover border border-white/15 flex-shrink-0" onerror="handleImgError(this)">
-            <button id="deck-mini-play" onclick="togglePlayPause()" class="w-8 h-8 rounded-full bg-gradient-to-tr from-bc-500 to-bc-300 text-studio-950 font-black flex items-center justify-center flex-shrink-0 shadow-studio-glow" title="播放 / 暫停 (Space)">
+            <button id="deck-mini-play" onclick="togglePlayPause()" class="w-8 h-8 rounded-full bg-gradient-to-tr from-bc-500 to-bc-300 text-studio-950 font-black flex items-center justify-center flex-shrink-0 shadow-studio-glow cursor-pointer" title="播放 / 暫停 (Space)">
                 <span id="deck-mini-play-icon" class="text-xs ml-0.5">▶</span>
             </button>
             <div class="flex-1 min-w-0">
@@ -366,8 +403,8 @@
                     <div id="deck-mini-progress-fill" class="h-full w-0 bg-gradient-to-r from-bc-500 to-bc-300 rounded-full"></div>
                 </div>
             </div>
-            <button id="deck-btn-restore" onclick="restoreDeckFromMini()" class="p-1.5 rounded-lg deck-subsurface hover:text-bc-400 transition text-xs font-mono" title="展開浮動 Deck">⤢</button>
-            <button onclick="closePlayer()" class="p-1.5 rounded-lg deck-subsurface hover:text-rose-400 transition text-xs font-mono" title="關閉播放器 (Esc)">✕</button>
+            <button id="deck-btn-restore" onclick="restoreDeckFromMini()" class="p-1.5 rounded-lg deck-subsurface hover:text-bc-400 transition text-xs font-mono cursor-pointer" title="展開浮動 Deck">⤢</button>
+            <button id="deck-mini-close" onclick="closePlayer()" class="p-1.5 rounded-lg deck-subsurface hover:text-rose-400 transition text-xs font-mono cursor-pointer" title="關閉播放器 (Esc)">✕</button>
         </div>
 
         <!-- 完整／精簡浮動卡片 (Full / Compact Deck) -->
@@ -667,16 +704,7 @@
                 </div>
             </div>
 
-            <!-- 6. 限速退避非侵入式提示列 (HTTP 429 時顯示) -->
-            <div id="deck-ratelimit-banner" class="hidden mx-4 mb-2 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-mono flex items-center justify-between gap-2">
-                <span id="deck-ratelimit-text" class="truncate">Bandcamp 限速中，預載已暫停</span>
-                <div class="flex items-center gap-1 flex-shrink-0">
-                    <button id="deck-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-1.5 py-0.5 rounded bg-amber-500/25 hover:bg-amber-500/40 text-amber-200 font-bold">立即重試</button>
-                    <button id="deck-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-1.5 py-0.5 rounded bg-studio-800/70 hover:bg-studio-700 text-zinc-300">關閉預載</button>
-                </div>
-            </div>
-
-            <!-- 7. 可捲動與可排序曲目清單區 (Compact 模式時收折) -->
+            <!-- 6. 可捲動與可排序曲目清單區 (Compact 模式時收折) -->
             <div id="deck-tracklist-section" class="flex-1 min-h-0 flex flex-col border-t deck-divider">
                 <div id="multi-track-drawer" class="px-4 py-2 overflow-y-auto max-h-48 custom-scrollbar space-y-1">
                     <div class="grid grid-cols-[24px_1fr_34px_34px_38px_40px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
@@ -729,7 +757,7 @@
                     <button onclick="startSync(true)" class="py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200">
                         🔄 強制重新掃描 30 天
                     </button>
-                    <button onclick="window.location.href='/api/export/csv?filter=starred'" class="py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-amber-400">
+                    <button id="btn-settings-export-csv" onclick="exportStarredCsv()" class="py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-amber-400">
                         📥 匯出 ⭐ 收藏 (CSV)
                     </button>
                 </div>
@@ -762,8 +790,8 @@
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">[ / ]</span><span>上一首 / 下一首</span></div>
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">← / →</span><span>倒帶 10 秒 / 快轉 10 秒</span></div>
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">1 / 2 / 3</span><span>快速跳轉至 1/3、1/2、2/3</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">J / K</span><span>向下 / 向上 選取作品卡片</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">Enter</span><span>載入選取作品並開始試聽</span></div>
+                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">↑ / ↓ / J / K</span><span>向上 / 向下 選取發行作品</span></div>
+                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">Enter</span><span>播放選取作品（清單模式為展開／收合）</span></div>
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">L</span><span>切換 已聽 / 未聽 狀態</span></div>
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">S</span><span>切換 ⭐ 收藏 標記</span></div>
                 <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">O</span><span>在 Bandcamp 原站開啟當前作品</span></div>
@@ -785,6 +813,8 @@
     -->
     <script>
         let currentFilter = 'unlistened';
+        let browseViewMode = 'card';
+        const expandedReleaseIds = new Set();
         let currentQuery = '';
         let limitWeeks = 12;
         let totalWeeksCount = 0;
@@ -1079,6 +1109,29 @@
                         }
                     }
                 });
+
+                const listRows = card.querySelectorAll('.list-track-row');
+                listRows.forEach(row => {
+                    if (row.classList.contains('cursor-not-allowed')) return;
+                    const origIdx = parseInt(row.dataset.origTrackIdx, 10);
+                    const isCur = Boolean(activeRelease && activeRelease.id === rId && activeTrackIndex === origIdx);
+                    const isPlayed = isTrackPlayed(rId, origIdx);
+                    row.dataset.isCurrent = isCur ? 'true' : 'false';
+                    const iconSpan = row.querySelector('.track-play-icon');
+
+                    row.classList.toggle('bg-bc-500/15', isCur);
+                    row.classList.toggle('text-bc-300', isCur);
+                    row.classList.toggle('font-bold', isCur);
+                    row.classList.toggle('opacity-60', !isCur && isPlayed);
+                    row.classList.toggle('text-zinc-500', !isCur && isPlayed);
+                    row.classList.toggle('text-zinc-200', !isCur && !isPlayed);
+
+                    if (iconSpan) {
+                        iconSpan.innerText = (isCur && audio && !audio.paused) ? '⏸' : '▶';
+                        iconSpan.classList.toggle('text-bc-400', isCur);
+                        iconSpan.classList.toggle('text-zinc-500', !isCur);
+                    }
+                });
             });
         }
 
@@ -1165,6 +1218,7 @@
             keyNotationMode = savedNotation === 'musical' ? 'musical' : 'camelot';
             const notationLbl = document.getElementById('deck-key-notation-label');
             if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            syncStarredExportUI();
 
             const savedPreload = localStorage.getItem('bc_hub_auto_preload');
             autoPreloadEnabled = savedPreload === null ? true : savedPreload !== 'false';
@@ -1201,23 +1255,64 @@
             }
 
             setupDeckDragging();
+            let miniWfResizeRaf = null;
             window.addEventListener('resize', () => {
                 if (deckCustomPos) {
                     applyDeckPosition(deckCustomPos.left, deckCustomPos.top, true);
                 }
+                if (browseViewMode === 'list' && visibleMiniWaveformCanvases.size > 0 && !miniWfResizeRaf && typeof requestAnimationFrame === 'function') {
+                    miniWfResizeRaf = requestAnimationFrame(() => {
+                        miniWfResizeRaf = null;
+                        visibleMiniWaveformCanvases.forEach(c => renderMiniWaveformCanvas(c));
+                    });
+                }
             });
+        }
+
+        function measureVisibleDeckRect(dock) {
+            const dockRect = dock.getBoundingClientRect();
+            if (dockRect && dockRect.width > 0 && dockRect.height > 0) {
+                return dockRect;
+            }
+            const activeChild = deckMode === 'mini'
+                ? document.getElementById('deck-mini-pill')
+                : document.getElementById('deck-full-card');
+            if (activeChild && !activeChild.classList.contains('hidden')) {
+                const childRect = activeChild.getBoundingClientRect();
+                if (childRect && childRect.width > 0 && childRect.height > 0) {
+                    return childRect;
+                }
+            }
+            return {
+                width: deckMode === 'mini' ? 300 : 400,
+                height: deckMode === 'mini' ? 56 : (deckMode === 'compact' ? 240 : 460)
+            };
         }
 
         function applyDeckPosition(left, top, persist = true) {
             const dock = document.getElementById('player-dock');
             if (!dock) return;
-            const rect = dock.getBoundingClientRect();
+            if (dock.classList.contains('hidden')) {
+                deckCustomPos = { left: Math.round(left), top: Math.round(top) };
+                if (persist) {
+                    try {
+                        localStorage.setItem('bc_hub_deck_pos', JSON.stringify(deckCustomPos));
+                    } catch (e) {}
+                }
+                return;
+            }
+            const rect = measureVisibleDeckRect(dock);
             const winW = window.innerWidth || 1280;
             const winH = window.innerHeight || 800;
             const width = rect.width || (deckMode === 'mini' ? 300 : 400);
-            const height = rect.height || (deckMode === 'mini' ? 56 : 420);
-            const clampedLeft = Math.max(0, Math.min(Math.max(0, winW - width), Math.round(left)));
-            const clampedTop = Math.max(0, Math.min(Math.max(0, winH - height), Math.round(top)));
+            const height = rect.height || (deckMode === 'mini' ? 56 : (deckMode === 'compact' ? 240 : 460));
+            const margin = 8;
+            const minLeft = winW > width + margin * 2 ? margin : 0;
+            const maxLeft = Math.max(minLeft, winW - width - minLeft);
+            const minTop = winH > height + margin * 2 ? margin : 0;
+            const maxTop = Math.max(minTop, winH - height - minTop);
+            const clampedLeft = Math.max(minLeft, Math.min(maxLeft, Math.round(left)));
+            const clampedTop = Math.max(minTop, Math.min(maxTop, Math.round(top)));
             dock.style.left = `${clampedLeft}px`;
             dock.style.top = `${clampedTop}px`;
             dock.style.right = 'auto';
@@ -1230,31 +1325,61 @@
             }
         }
 
-        function setupDeckDragging() {
-            const handle = document.getElementById('deck-drag-handle');
-            const dock = document.getElementById('player-dock');
-            if (!handle || !dock) return;
+        function scheduleDeckViewportClamp(persist = false) {
+            if (typeof requestAnimationFrame !== 'function') return;
+            requestAnimationFrame(() => {
+                const dock = document.getElementById('player-dock');
+                if (deckCustomPos && dock && !dock.classList.contains('hidden')) {
+                    applyDeckPosition(deckCustomPos.left, deckCustomPos.top, persist);
+                }
+            });
+        }
 
+        function setupDeckDragging() {
+            const dock = document.getElementById('player-dock');
+            const handles = [
+                document.getElementById('deck-drag-handle'),
+                document.getElementById('deck-mini-pill')
+            ].filter(Boolean);
+            if (!dock || handles.length === 0) return;
+
+            const DRAG_THRESHOLD_PX = 4;
+            let pendingDrag = false;
             let isDragging = false;
+            let startX = 0;
+            let startY = 0;
             let offsetX = 0;
             let offsetY = 0;
 
-            handle.addEventListener('mousedown', (e) => {
+            const onMouseDown = (e) => {
                 if (e.button !== undefined && e.button !== 0) return;
-                if (e.target && e.target.closest && e.target.closest('button, a, input, select')) return;
+                if (e.target && e.target.closest && e.target.closest('button, a, input, select, [data-no-drag]')) return;
                 const rect = dock.getBoundingClientRect();
-                isDragging = true;
-                offsetX = (e.clientX || 0) - rect.left;
-                offsetY = (e.clientY || 0) - rect.top;
+                pendingDrag = true;
+                isDragging = false;
+                startX = e.clientX || 0;
+                startY = e.clientY || 0;
+                offsetX = startX - rect.left;
+                offsetY = startY - rect.top;
                 if (e.preventDefault) e.preventDefault();
-            });
+            };
+
+            handles.forEach(handle => handle.addEventListener('mousedown', onMouseDown));
 
             window.addEventListener('mousemove', (e) => {
-                if (!isDragging) return;
-                applyDeckPosition((e.clientX || 0) - offsetX, (e.clientY || 0) - offsetY, false);
+                if (!pendingDrag && !isDragging) return;
+                const curX = e.clientX || 0;
+                const curY = e.clientY || 0;
+                if (!isDragging) {
+                    if (Math.hypot(curX - startX, curY - startY) < DRAG_THRESHOLD_PX) return;
+                    isDragging = true;
+                    pendingDrag = false;
+                }
+                applyDeckPosition(curX - offsetX, curY - offsetY, false);
             });
 
             window.addEventListener('mouseup', () => {
+                pendingDrag = false;
                 if (!isDragging) return;
                 isDragging = false;
                 if (deckCustomPos) {
@@ -1285,8 +1410,9 @@
                 if (chevron) chevron.innerText = mode === 'compact' ? '⌃' : '⌄';
             }
 
-            if (deckCustomPos) {
-                applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
+            if (deckCustomPos && dock && !dock.classList.contains('hidden')) {
+                applyDeckPosition(deckCustomPos.left, deckCustomPos.top, persist);
+                scheduleDeckViewportClamp(persist);
             }
             if (persist) {
                 try {
@@ -1417,6 +1543,7 @@
             } catch (e) {}
             const notationLbl = document.getElementById('deck-key-notation-label');
             if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            syncStarredExportUI();
             updateDeckAnalysisReadout();
             if (activeRelease) renderMultiTrackDrawer(activeRelease, activeTrackIndex);
             for (const c of flatCards) {
@@ -1571,6 +1698,78 @@
             el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${b.dotClass} inline-block"></span>${countLabel ? `<span>${countLabel}</span>` : ''}`;
         }
 
+        function formatInlineBpmValue(bpm) {
+            if (bpm === null || bpm === undefined || bpm === '') return '';
+            const num = parseFloat(bpm);
+            if (isNaN(num) || num <= 0) return '';
+            return String(Number(num.toFixed(1)));
+        }
+
+        function buildCardTrackMetaHtml(track) {
+            if (!track) return '';
+            const bpmStr = formatInlineBpmValue(track.bpm);
+            const hasKey = Boolean(track.key1);
+            if (!bpmStr && !hasKey) return '';
+            const parts = [];
+            if (bpmStr) {
+                parts.push(`<span class="track-inline-bpm text-[10px] text-zinc-400">${bpmStr}</span>`);
+            }
+            if (hasKey) {
+                const keyLabel = formatKeyDisplay(track.key1);
+                const keyTitle = formatKeyTooltip(track.key1, '');
+                parts.push(`<span class="track-inline-key text-[10px] text-bc-400/90" title="${keyTitle}">${keyLabel}</span>`);
+            }
+            return parts.join('');
+        }
+
+        function buildListTrackWaveformHtml(relId, origIdx, track) {
+            const isPlayable = Boolean(track && track.stream_url);
+            if (!isPlayable) {
+                return `<div class="list-track-waveform-slot h-7 flex items-center text-[11px] font-mono text-zinc-600" data-has-waveform="false">無試聽 🔒</div>`;
+            }
+            const hasWf = Boolean(track.waveform && Array.isArray(track.waveform.low) && track.waveform.low.length > 0);
+            if (hasWf) {
+                return `
+                    <div class="list-track-waveform-slot relative h-7 w-full rounded-lg bg-studio-950/70 border border-studio-border/60 overflow-hidden cursor-pointer flex items-center"
+                         data-has-waveform="true" data-release-id="${relId}" data-orig-track-idx="${origIdx}"
+                         onclick="event.stopPropagation(); onListMiniWaveformClick(event, ${relId}, ${origIdx})"
+                         title="點擊波形播放並跳轉">
+                        <canvas class="list-mini-waveform-canvas w-full h-full block" data-release-id="${relId}" data-orig-track-idx="${origIdx}" width="240" height="28"></canvas>
+                    </div>
+                `;
+            }
+            return `
+                <div class="list-track-waveform-slot h-7 w-full rounded-lg bg-studio-950/50 border border-dashed border-studio-border/70 hover:border-bc-500/40 px-2.5 flex items-center justify-center cursor-pointer transition"
+                     data-has-waveform="false" data-release-id="${relId}" data-orig-track-idx="${origIdx}">
+                    <span class="list-waveform-placeholder text-[10px] font-mono text-zinc-500 truncate">點擊播放／分析</span>
+                </div>
+            `;
+        }
+
+        function onListMiniWaveformClick(e, relId, origIdx) {
+            const slot = (e && e.currentTarget) || document.querySelector(`.list-track-waveform-slot[data-release-id="${relId}"][data-orig-track-idx="${origIdx}"]`);
+            const rect = slot && slot.getBoundingClientRect ? slot.getBoundingClientRect() : { left: 0, width: 240 };
+            const width = rect.width > 0 ? rect.width : 240;
+            const clickX = Math.max(0, Math.min(width, ((e && e.clientX !== undefined) ? e.clientX : 0) - rect.left));
+            const frac = clickX / width;
+
+            if (activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx) {
+                pendingSeekFraction = null;
+                if (audio.duration > 0 && !isNaN(audio.duration)) {
+                    audio.currentTime = frac * audio.duration;
+                    updateProgressUI(frac * 100, audio.currentTime);
+                }
+                if (audio.paused) {
+                    audio.play().catch(err => console.log("Play failed:", err));
+                }
+                syncActiveListMiniWaveform(frac, true);
+                return;
+            }
+
+            pendingSeekFraction = { relId, trackIdx: origIdx, fraction: frac };
+            playTrackDirect(relId, origIdx);
+        }
+
         function syncReleaseCardCompletenessUI(relId) {
             const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
             if (!rel) return;
@@ -1583,6 +1782,39 @@
                     badge.title = b.title;
                     badge.innerHTML = buildCompletenessBadgeInnerHtml(b);
                 }
+                const tracks = rel.tracks || [];
+                card.querySelectorAll('.track-inline-meta[data-track-idx]').forEach(metaEl => {
+                    const idx = parseInt(metaEl.dataset.trackIdx, 10);
+                    if (!isNaN(idx) && tracks[idx]) {
+                        metaEl.innerHTML = buildCardTrackMetaHtml(tracks[idx]);
+                    }
+                });
+                card.querySelectorAll('.list-track-row[data-orig-track-idx]').forEach(rowEl => {
+                    const idx = parseInt(rowEl.dataset.origTrackIdx, 10);
+                    const tr = tracks[idx];
+                    if (!tr) return;
+                    const bpmEl = rowEl.querySelector('.list-track-bpm');
+                    if (bpmEl) bpmEl.innerText = formatInlineBpmValue(tr.bpm) || '—';
+                    const k1El = rowEl.querySelector('.list-track-k1');
+                    if (k1El) {
+                        k1El.innerText = tr.key1 ? formatKeyDisplay(tr.key1) : '—';
+                        k1El.title = formatKeyTooltip(tr.key1, '');
+                    }
+                    const k2El = rowEl.querySelector('.list-track-k2');
+                    if (k2El) {
+                        k2El.innerText = tr.key2 ? formatKeyDisplay(tr.key2) : '';
+                        k2El.title = formatKeyTooltip(tr.key2, '');
+                        k2El.classList.add('hidden');
+                        k2El.classList.toggle('xl:inline-flex', Boolean(tr.key2));
+                    }
+                    const wfCell = rowEl.querySelector('.list-track-waveform-cell');
+                    const wfSlot = rowEl.querySelector('.list-track-waveform-slot');
+                    const hasWfNow = Boolean(tr.waveform && Array.isArray(tr.waveform.low) && tr.waveform.low.length > 0);
+                    if (wfCell && wfSlot && hasWfNow && wfSlot.dataset.hasWaveform !== 'true') {
+                        wfCell.innerHTML = buildListTrackWaveformHtml(relId, idx, tr);
+                        observeListMiniWaveforms(wfCell);
+                    }
+                });
             }
             if (activeRelease && activeRelease.id === relId) {
                 syncDeckSummaryCompletenessUI(rel);
@@ -1691,6 +1923,97 @@
             return getResolvedBaseBpmOrNull() !== null;
         }
 
+        let miniWaveformObserver = null;
+        const visibleMiniWaveformCanvases = new Set();
+        let lastMiniPlayheadDrawMs = 0;
+        const MINI_WAVEFORM_REDRAW_THROTTLE_MS = 66;
+        let pendingSeekFraction = null;
+        let lastRenderedActiveMiniKey = null;
+
+        function drawThreeBandWaveformCanvas(canvas, wf, {
+            cssW = 240,
+            cssH = 28,
+            progressPct = null,
+            showCues = false,
+            showPlayhead = false,
+            theme = 'dark'
+        } = {}) {
+            if (!canvas || !wf || !Array.isArray(wf.low) || wf.low.length === 0) return false;
+            const dpr = window.devicePixelRatio || 1;
+            const targetW = Math.round(cssW * dpr);
+            const targetH = Math.round(cssH * dpr);
+            if (canvas.width !== targetW) canvas.width = targetW;
+            if (canvas.height !== targetH) canvas.height = targetH;
+
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return false;
+
+            ctx.save();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, cssW, cssH);
+
+            const hasProgress = progressPct !== null && !isNaN(progressPct);
+            const clampedPct = hasProgress ? Math.max(0, Math.min(1, progressPct)) : -1;
+            const playheadX = hasProgress ? clampedPct * cssW : -1;
+
+            const isLight = theme === 'light';
+            const palette = isLight
+                ? {
+                    low: '#4f3f69', mid: '#7d6ba6', high: '#a99ad0',
+                    playedLow: '#8a8a93', playedMid: '#a7a7b0', playedHigh: '#c4c4cc',
+                    playhead: '#18181b', cue: 'rgba(24,24,27,0.18)'
+                }
+                : {
+                    low: '#0e7490', mid: '#06b6d4', high: '#818cf8',
+                    playedLow: '#3f3f46', playedMid: '#52525b', playedHigh: '#71717a',
+                    playhead: '#f4f4f5', cue: 'rgba(255,255,255,0.20)'
+                };
+
+            const lowArr = wf.low;
+            const midArr = Array.isArray(wf.mid) && wf.mid.length === lowArr.length ? wf.mid : lowArr;
+            const highArr = Array.isArray(wf.high) && wf.high.length === lowArr.length ? wf.high : lowArr;
+            const count = lowArr.length;
+            const stepW = cssW / count;
+            const barW = Math.max(1, stepW - 0.5);
+            const padV = cssH <= 36 ? 2 : 4;
+            const bottomY = cssH - padV;
+            const maxH = Math.max(4, cssH - padV * 2);
+
+            for (let i = 0; i < count; i++) {
+                const x = i * stepW;
+                const isPlayed = hasProgress && (x + barW <= playheadX);
+                const hLow = (Math.max(0, Math.min(255, lowArr[i])) / 255) * maxH * 0.55;
+                const hMid = (Math.max(0, Math.min(255, midArr[i])) / 255) * maxH * 0.28;
+                const hHigh = (Math.max(0, Math.min(255, highArr[i])) / 255) * maxH * 0.17;
+                const totalH = Math.min(maxH, hLow + hMid + hHigh);
+                const midTop = bottomY - Math.min(maxH, hLow + hMid);
+                const highTop = bottomY - totalH;
+
+                ctx.fillStyle = isPlayed ? palette.playedHigh : palette.high;
+                ctx.fillRect(x, highTop, barW, Math.max(1, midTop - highTop));
+
+                ctx.fillStyle = isPlayed ? palette.playedMid : palette.mid;
+                ctx.fillRect(x, midTop, barW, Math.max(1, (bottomY - hLow) - midTop));
+
+                ctx.fillStyle = isPlayed ? palette.playedLow : palette.low;
+                ctx.fillRect(x, bottomY - hLow, barW, Math.max(1, hLow));
+            }
+
+            if (showCues) {
+                ctx.fillStyle = palette.cue;
+                for (const frac of [1 / 3, 0.5, 2 / 3]) {
+                    ctx.fillRect(Math.round(cssW * frac), 2, 1, cssH - 4);
+                }
+            }
+
+            if (showPlayhead && hasProgress) {
+                ctx.fillStyle = palette.playhead;
+                ctx.fillRect(Math.max(0, Math.min(cssW - 2, Math.round(playheadX))), 0, 2, cssH);
+            }
+            ctx.restore();
+            return true;
+        }
+
         function renderDeckWaveform(explicitPct = null) {
             const canvas = document.getElementById('deck-waveform-canvas');
             const fallback = document.getElementById('deck-fallback-progress');
@@ -1712,16 +2035,6 @@
             const rect = container ? container.getBoundingClientRect() : { width: 360, height: 64 };
             const cssW = Math.max(120, Math.round(rect.width || 360));
             const cssH = Math.max(48, Math.round(rect.height || 64));
-            const dpr = window.devicePixelRatio || 1;
-            if (canvas.width !== Math.round(cssW * dpr)) canvas.width = Math.round(cssW * dpr);
-            if (canvas.height !== Math.round(cssH * dpr)) canvas.height = Math.round(cssH * dpr);
-
-            const ctx = canvas.getContext('2d');
-            if (!ctx) return;
-
-            ctx.save();
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, cssW, cssH);
 
             let pct = explicitPct;
             if (pct === null || isNaN(pct)) {
@@ -1729,60 +2042,130 @@
             } else {
                 pct = Math.max(0, Math.min(1, pct));
             }
-            const playheadX = pct * cssW;
+            drawThreeBandWaveformCanvas(canvas, wf, {
+                cssW,
+                cssH,
+                progressPct: pct,
+                showCues: true,
+                showPlayhead: true,
+                theme: deckTheme
+            });
+        }
 
-            const isLight = deckTheme === 'light';
-            const palette = isLight
-                ? {
-                    low: '#4f3f69', mid: '#7d6ba6', high: '#a99ad0',
-                    playedLow: '#8a8a93', playedMid: '#a7a7b0', playedHigh: '#c4c4cc',
-                    playhead: '#18181b', cue: 'rgba(24,24,27,0.18)'
+        function renderMiniWaveformCanvas(canvas, explicitPct = null) {
+            if (!canvas) return;
+            const relId = parseInt(canvas.dataset.releaseId, 10);
+            const origIdx = parseInt(canvas.dataset.origTrackIdx, 10);
+            if (isNaN(relId) || isNaN(origIdx)) return;
+            const rel = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            if (!rel) return;
+            const tracks = rel.tracks || [];
+            const tr = tracks[origIdx];
+            if (!tr || !tr.waveform || !Array.isArray(tr.waveform.low) || tr.waveform.low.length === 0) return;
+
+            const isCur = Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx);
+            let pct = null;
+            if (isCur) {
+                if (explicitPct !== null && !isNaN(explicitPct)) {
+                    pct = Math.max(0, Math.min(1, explicitPct));
+                } else if (audio && audio.duration > 0) {
+                    pct = Math.max(0, Math.min(1, audio.currentTime / audio.duration));
+                } else {
+                    pct = 0;
                 }
-                : {
-                    low: '#0e7490', mid: '#06b6d4', high: '#818cf8',
-                    playedLow: '#3f3f46', playedMid: '#52525b', playedHigh: '#71717a',
-                    playhead: '#f4f4f5', cue: 'rgba(255,255,255,0.20)'
-                };
+            }
+            const rect = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : { width: 240, height: 28 };
+            const cssW = Math.max(80, Math.round(rect.width || 240));
+            const cssH = Math.max(20, Math.round(rect.height || 28));
+            if (drawThreeBandWaveformCanvas(canvas, tr.waveform, {
+                cssW,
+                cssH,
+                progressPct: pct,
+                showCues: false,
+                showPlayhead: isCur,
+                theme: 'dark'
+            })) {
+                canvas.dataset.wfDrawn = 'true';
+            }
+        }
 
-            const lowArr = wf.low;
-            const midArr = Array.isArray(wf.mid) && wf.mid.length === lowArr.length ? wf.mid : lowArr;
-            const highArr = Array.isArray(wf.high) && wf.high.length === lowArr.length ? wf.high : lowArr;
-            const count = lowArr.length;
-            const stepW = cssW / count;
-            const barW = Math.max(1, stepW - 0.5);
-            const bottomY = cssH - 2;
-            const maxH = cssH - 8;
+        function disconnectMiniWaveformObserver() {
+            if (miniWaveformObserver) {
+                try { miniWaveformObserver.disconnect(); } catch (e) {}
+                miniWaveformObserver = null;
+            }
+            visibleMiniWaveformCanvases.clear();
+        }
 
-            for (let i = 0; i < count; i++) {
-                const x = i * stepW;
-                const isPlayed = x + barW <= playheadX;
-                const hLow = (Math.max(0, Math.min(255, lowArr[i])) / 255) * maxH * 0.55;
-                const hMid = (Math.max(0, Math.min(255, midArr[i])) / 255) * maxH * 0.28;
-                const hHigh = (Math.max(0, Math.min(255, highArr[i])) / 255) * maxH * 0.17;
-                const totalH = Math.min(maxH, hLow + hMid + hHigh);
-                const midTop = bottomY - Math.min(maxH, hLow + hMid);
-                const highTop = bottomY - totalH;
+        function observeListMiniWaveforms(scopeEl = null) {
+            if (browseViewMode !== 'list') {
+                disconnectMiniWaveformObserver();
+                return;
+            }
+            const isFullRefresh = !scopeEl;
+            if (isFullRefresh) {
+                disconnectMiniWaveformObserver();
+            }
+            const root = scopeEl || document.getElementById('main-content');
+            if (!root) return;
+            const canvases = root.querySelectorAll('.list-mini-waveform-canvas');
+            if (canvases.length === 0) return;
 
-                ctx.fillStyle = isPlayed ? palette.playedHigh : palette.high;
-                ctx.fillRect(x, highTop, barW, Math.max(1, midTop - highTop));
-
-                ctx.fillStyle = isPlayed ? palette.playedMid : palette.mid;
-                ctx.fillRect(x, midTop, barW, Math.max(1, (bottomY - hLow) - midTop));
-
-                ctx.fillStyle = isPlayed ? palette.playedLow : palette.low;
-                ctx.fillRect(x, bottomY - hLow, barW, Math.max(1, hLow));
+            if (typeof IntersectionObserver !== 'function') {
+                canvases.forEach(c => {
+                    visibleMiniWaveformCanvases.add(c);
+                    renderMiniWaveformCanvas(c);
+                });
+                return;
             }
 
-            // 1/3, 1/2, 2/3 subtle reference cue markers
-            ctx.fillStyle = palette.cue;
-            for (const frac of [1 / 3, 0.5, 2 / 3]) {
-                ctx.fillRect(Math.round(cssW * frac), 2, 1, cssH - 4);
+            if (!miniWaveformObserver) {
+                miniWaveformObserver = new IntersectionObserver((entries) => {
+                    for (const entry of entries) {
+                        const canvas = entry.target;
+                        if (entry.isIntersecting) {
+                            visibleMiniWaveformCanvases.add(canvas);
+                            const relId = parseInt(canvas.dataset.releaseId, 10);
+                            const origIdx = parseInt(canvas.dataset.origTrackIdx, 10);
+                            const isCur = Boolean(activeRelease && activeRelease.id === relId && activeTrackIndex === origIdx);
+                            if (canvas.dataset.wfDrawn !== 'true' || isCur) {
+                                renderMiniWaveformCanvas(canvas);
+                            }
+                        } else {
+                            visibleMiniWaveformCanvases.delete(canvas);
+                        }
+                    }
+                }, { rootMargin: '120px 0px' });
             }
 
-            // Vertical playhead line
-            ctx.fillStyle = palette.playhead;
-            ctx.fillRect(Math.max(0, Math.min(cssW - 2, Math.round(playheadX))), 0, 2, cssH);
-            ctx.restore();
+            canvases.forEach(c => miniWaveformObserver.observe(c));
+        }
+
+        function syncActiveListMiniWaveform(explicitPct = null, force = false) {
+            if (browseViewMode !== 'list') return;
+            const now = (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
+            if (!force && (now - lastMiniPlayheadDrawMs) < MINI_WAVEFORM_REDRAW_THROTTLE_MS) {
+                return;
+            }
+
+            const currentKey = activeRelease ? `${activeRelease.id}_${activeTrackIndex}` : null;
+            if (lastRenderedActiveMiniKey && lastRenderedActiveMiniKey !== currentKey) {
+                const [prevRelId, prevIdx] = lastRenderedActiveMiniKey.split('_');
+                const prevCanvas = document.querySelector(`.list-mini-waveform-canvas[data-release-id="${prevRelId}"][data-orig-track-idx="${prevIdx}"]`);
+                if (prevCanvas && (typeof IntersectionObserver !== 'function' || visibleMiniWaveformCanvases.has(prevCanvas))) {
+                    renderMiniWaveformCanvas(prevCanvas, null);
+                }
+            }
+            lastRenderedActiveMiniKey = currentKey;
+
+            if (!activeRelease) return;
+            const activeCanvas = document.querySelector(`.list-mini-waveform-canvas[data-release-id="${activeRelease.id}"][data-orig-track-idx="${activeTrackIndex}"]`);
+            if (!activeCanvas) return;
+            if (typeof IntersectionObserver === 'function' && !visibleMiniWaveformCanvases.has(activeCanvas)) {
+                return;
+            }
+            lastMiniPlayheadDrawMs = now;
+            renderMiniWaveformCanvas(activeCanvas, explicitPct);
         }
 
         function updateDeckAnalysisReadout() {
@@ -2060,17 +2443,22 @@
                 analysisQueueState.backoffCountdownTimer = null;
             }
             analysisQueueState.backoffRemainingSec = 0;
-            const banner = document.getElementById('deck-ratelimit-banner');
+            const banner = document.getElementById('global-ratelimit-banner');
             if (banner) banner.classList.add('hidden');
         }
 
-        function cancelOutgoingReleasePreloads(newReleaseId) {
+        function cancelOutgoingReleasePreloads(newReleaseId, preserveRateLimit = false) {
             if (analysisQueueState.throttleTimer) {
                 clearTimeout(analysisQueueState.throttleTimer);
                 analysisQueueState.throttleTimer = null;
             }
-            clearRateLimitBackoffUI();
-            analysisQueueState.queue = analysisQueueState.queue.filter(j => j.relId === newReleaseId);
+            const keepRateLimit = Boolean(preserveRateLimit && analysisQueueState.backoffTimer);
+            if (!keepRateLimit) {
+                clearRateLimitBackoffUI();
+                analysisQueueState.queue = analysisQueueState.queue.filter(j => j.relId === newReleaseId);
+            } else {
+                analysisQueueState.queue = analysisQueueState.queue.filter(j => j.rateLimitRetry || j.relId === newReleaseId);
+            }
             if (analysisQueueState.currentJob && analysisQueueState.currentJob.relId !== newReleaseId) {
                 try {
                     if (analysisQueueState.currentJob.abortController) {
@@ -2089,11 +2477,11 @@
             analysisQueueState.backoffStepIndex = Math.min(analysisQueueState.backoffStepIndex + 1, RATE_LIMIT_BACKOFF_STEPS.length - 1);
             analysisQueueState.backoffRemainingSec = waitSec;
 
-            const banner = document.getElementById('deck-ratelimit-banner');
-            const textEl = document.getElementById('deck-ratelimit-text');
+            const banner = document.getElementById('global-ratelimit-banner');
+            const textEl = document.getElementById('global-ratelimit-text');
             const renderBannerText = () => {
                 if (textEl) {
-                    textEl.innerText = `Bandcamp 限速中，預載已暫停（${analysisQueueState.backoffRemainingSec}s 後自動續跑）`;
+                    textEl.innerText = `Bandcamp 限速中，分析已暫停（${analysisQueueState.backoffRemainingSec}s 後自動續跑）`;
                 }
             };
             renderBannerText();
@@ -2173,13 +2561,14 @@
             }
             while (analysisQueueState.queue.length > 0) {
                 const job = analysisQueueState.queue.shift();
-                if (!activeRelease || job.relId !== activeRelease.id) {
+                if (!job.rateLimitRetry && (!activeRelease || job.relId !== activeRelease.id)) {
                     continue;
                 }
-                if (job.isBackground && !autoPreloadEnabled) {
+                if (job.isBackground && !job.rateLimitRetry && !autoPreloadEnabled) {
                     continue;
                 }
-                const rel = findReleaseById(job.relId) || activeRelease;
+                const rel = findReleaseById(job.relId) || (activeRelease && activeRelease.id === job.relId ? activeRelease : null);
+                if (!rel) continue;
                 const tr = (rel.tracks || [])[job.trackIdx];
                 if (!tr || !tr.stream_url) continue;
 
@@ -2207,6 +2596,7 @@
                 }
 
                 if (outcome && outcome.rateLimited) {
+                    job.rateLimitRetry = true;
                     analysisQueueState.queue.unshift(job);
                     showRateLimitBackoff(outcome.retryAfter);
                     if (activeRelease && activeRelease.id === rel.id) {
@@ -2218,6 +2608,13 @@
                 if (outcome && outcome.ok) {
                     analysisQueueState.backoffStepIndex = 0;
                     clearRateLimitBackoffUI();
+                    const syncedTrack = (rel.tracks || [])[job.trackIdx];
+                    if (activeRelease && activeRelease.id === rel.id && activeTrackIndex === job.trackIdx && syncedTrack && syncedTrack.bpm) {
+                        stagedBpm = parseFloat(syncedTrack.bpm);
+                        const stagedValEl = document.getElementById('staged-bpm-val');
+                        if (stagedValEl) stagedValEl.innerText = stagedBpm;
+                        updateBpmUI();
+                    }
                 }
 
                 if (activeRelease && activeRelease.id === rel.id) {
@@ -2579,9 +2976,23 @@
             if (text) text.innerText = '分析中...';
 
             try {
-                const outcome = await analyzeSingleTrack(activeRelease, activeTrackIndex, { isAuto: true });
+                const targetRel = activeRelease;
+                const targetTrackIdx = activeTrackIndex;
+                const outcome = await analyzeSingleTrack(targetRel, targetTrackIdx, { isAuto: true });
                 const estimatedBpm = outcome && outcome.result ? outcome.result.bpm : null;
                 if (outcome && outcome.rateLimited) {
+                    analysisQueueState.releaseId = targetRel.id;
+                    analysisQueueState.queue = analysisQueueState.queue.filter(
+                        j => !(j.relId === targetRel.id && j.trackIdx === targetTrackIdx)
+                    );
+                    analysisQueueState.queue.unshift({
+                        relId: targetRel.id,
+                        trackIdx: targetTrackIdx,
+                        isAuto: true,
+                        forceOverride: false,
+                        isBackground: false,
+                        rateLimitRetry: true
+                    });
                     showRateLimitBackoff(outcome.retryAfter);
                     triggerHUD('⚠️', 'Bandcamp 限速中，已暫停重試');
                 } else if (estimatedBpm && estimatedBpm >= 40 && estimatedBpm <= 300) {
@@ -2890,6 +3301,7 @@
         // 初始化
         window.addEventListener('DOMContentLoaded', () => {
             initSyncLimit();
+            initBrowseViewMode();
             initFloatingDeckPrefs();
             initAudioEvents();
             fetchReleases();
@@ -2961,6 +3373,18 @@
                 updateTrackHighlighting();
             });
 
+            audio.addEventListener('loadedmetadata', () => {
+                if (pendingSeekFraction && activeRelease &&
+                    pendingSeekFraction.relId === activeRelease.id &&
+                    pendingSeekFraction.trackIdx === activeTrackIndex &&
+                    audio.duration > 0 && !isNaN(audio.duration)) {
+                    const targetFrac = pendingSeekFraction.fraction;
+                    pendingSeekFraction = null;
+                    audio.currentTime = targetFrac * audio.duration;
+                    updateProgressUI(targetFrac * 100, audio.currentTime);
+                }
+            });
+
             audio.addEventListener('timeupdate', () => {
                 if (!isNaN(audio.duration) && audio.duration > 0) {
                     const pct = (audio.currentTime / audio.duration) * 100;
@@ -3004,6 +3428,7 @@
                 if (miniTime) miniTime.innerText = formatTime(time);
             }
             renderDeckWaveform(pct / 100);
+            syncActiveListMiniWaveform(pct / 100, false);
         }
 
         // 傳統線性進度條控制器
@@ -3362,7 +3787,206 @@
             document.getElementById('stats-total').innerText = totalReleases;
         }
 
-        // 渲染主畫面黑膠卡片流
+        function syncBrowseViewButtons() {
+            const cardBtn = document.getElementById('btn-view-card');
+            const listBtn = document.getElementById('btn-view-list');
+            const activeCls = "px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1";
+            const inactiveCls = "px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1";
+            if (cardBtn) cardBtn.className = browseViewMode === 'card' ? activeCls : inactiveCls;
+            if (listBtn) listBtn.className = browseViewMode === 'list' ? activeCls : inactiveCls;
+        }
+
+        function initBrowseViewMode() {
+            const saved = localStorage.getItem('bc_hub_view_mode');
+            browseViewMode = saved === 'list' ? 'list' : 'card';
+            syncBrowseViewButtons();
+        }
+
+        function setBrowseViewMode(mode, persist = true) {
+            browseViewMode = mode === 'list' ? 'list' : 'card';
+            syncBrowseViewButtons();
+            if (persist) {
+                try {
+                    localStorage.setItem('bc_hub_view_mode', browseViewMode);
+                } catch (e) {}
+            }
+            renderAccordion();
+        }
+
+        function toggleReleaseExpanded(relId) {
+            const rel = findReleaseById(relId);
+            if (!rel || !hasPlayableTrack(rel)) return;
+            if (expandedReleaseIds.has(relId)) {
+                expandedReleaseIds.delete(relId);
+            } else {
+                expandedReleaseIds.add(relId);
+            }
+            renderAccordion();
+        }
+
+        function toggleWeekExpandAll(weekStr) {
+            const group = releasesData.find(g => g.week === weekStr);
+            if (!group) return;
+            const expandableIds = group.releases.filter(r => hasPlayableTrack(r)).map(r => r.id);
+            if (expandableIds.length === 0) return;
+            const allExpanded = expandableIds.every(id => expandedReleaseIds.has(id));
+            if (allExpanded) {
+                expandableIds.forEach(id => expandedReleaseIds.delete(id));
+            } else {
+                expandableIds.forEach(id => expandedReleaseIds.add(id));
+            }
+            renderAccordion();
+        }
+
+        function buildReleaseListElement(rel) {
+            const row = document.createElement('div');
+            row.dataset.id = rel.id;
+            const isActive = Boolean(activeRelease && activeRelease.id === rel.id);
+            const isListenedOrPending = Boolean(rel.is_listened || (pendingListenedReleaseId === rel.id));
+            const playable = hasPlayableTrack(rel);
+            const isExpanded = playable && expandedReleaseIds.has(rel.id);
+
+            const rawTracks = rel.tracks || [];
+            const effectiveTracks = rawTracks.length > 0
+                ? rawTracks
+                : (rel.stream_url ? [{ track_num: 1, title: rel.title, duration: 0, stream_url: rel.stream_url, bpm: rel.bpm, key1: rel.key }] : []);
+            const playableCount = effectiveTracks.filter(t => t && t.stream_url).length;
+
+            row.className = `release-card release-list-item bg-studio-900/80 border rounded-2xl transition-all duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
+
+            let expandedTracksHtml = '';
+            if (isExpanded && effectiveTracks.length > 0) {
+                const orderedPairs = effectiveTracks
+                    .map((t, origIdx) => ({ track: t, origIdx }))
+                    .sort((a, b) => {
+                        const na = a.track.track_num || (a.origIdx + 1);
+                        const nb = b.track.track_num || (b.origIdx + 1);
+                        return na !== nb ? na - nb : a.origIdx - b.origIdx;
+                    });
+
+                expandedTracksHtml = `
+                    <div class="release-list-tracks border-t border-studio-border/80 bg-studio-950/45 px-4 py-2 space-y-1" onclick="event.stopPropagation()">
+                        <div class="grid grid-cols-[minmax(180px,1.5fr)_64px_minmax(140px,2fr)_110px_56px] gap-3 items-center px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/50 select-none">
+                            <span>曲目</span>
+                            <span class="text-right">BPM</span>
+                            <span>波形</span>
+                            <span class="text-center">Key</span>
+                            <span class="text-right">時間</span>
+                        </div>
+                        ${orderedPairs.map(({ track: t, origIdx }) => {
+                            const isPlayable = Boolean(t.stream_url);
+                            const isCur = Boolean(activeRelease && activeRelease.id === rel.id && activeTrackIndex === origIdx);
+                            const isPlayed = isTrackPlayed(rel.id, origIdx);
+                            const trackNum = t.track_num || (origIdx + 1);
+                            const bpmText = formatInlineBpmValue(t.bpm) || '—';
+                            const k1Text = t.key1 ? formatKeyDisplay(t.key1) : '—';
+                            const k2Text = t.key2 ? formatKeyDisplay(t.key2) : '';
+
+                            if (!isPlayable) {
+                                return `
+                                    <div data-release-id="${rel.id}" data-orig-track-idx="${origIdx}" data-track-num="${trackNum}" data-is-current="false"
+                                         onclick="event.stopPropagation(); triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"
+                                         class="list-track-row grid grid-cols-[minmax(180px,1.5fr)_64px_minmax(140px,2fr)_110px_56px] gap-3 items-center px-2 py-1.5 rounded-xl text-xs cursor-not-allowed text-zinc-600 select-none">
+                                        <div class="flex items-center gap-2 min-w-0">
+                                            <span class="w-4 text-right font-mono text-[11px] text-zinc-600 flex-shrink-0">${trackNum}.</span>
+                                            <span class="truncate" title="${t.title}">${t.title}</span>
+                                        </div>
+                                        <span class="list-track-bpm text-right font-mono text-xs">—</span>
+                                        <div class="list-track-waveform-cell">${buildListTrackWaveformHtml(rel.id, origIdx, t)}</div>
+                                        <div class="list-track-key flex items-center justify-center gap-1 font-mono text-xs">
+                                            <span class="list-track-k1">—</span>
+                                        </div>
+                                        <span class="text-right font-mono text-xs">${formatTime(t.duration)}</span>
+                                    </div>
+                                `;
+                            }
+
+                            const stateCls = isCur
+                                ? 'bg-bc-500/15 text-bc-300 font-bold'
+                                : (isPlayed ? 'opacity-60 text-zinc-500 hover:bg-studio-800/70 hover:text-zinc-200' : 'text-zinc-200 hover:bg-studio-800/70');
+
+                            return `
+                                <div data-release-id="${rel.id}" data-orig-track-idx="${origIdx}" data-track-num="${trackNum}" data-is-current="${isCur ? 'true' : 'false'}"
+                                     onclick="event.stopPropagation(); playTrackDirect(${rel.id}, ${origIdx})"
+                                     class="list-track-row grid grid-cols-[minmax(180px,1.5fr)_64px_minmax(140px,2fr)_110px_56px] gap-3 items-center px-2 py-1.5 rounded-xl text-xs transition cursor-pointer ${stateCls}">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <span class="track-play-icon w-3 text-center text-[10px] flex-shrink-0 ${isCur ? 'text-bc-400' : 'text-zinc-500'}">${isCur && !audio.paused ? '⏸' : '▶'}</span>
+                                        <span class="w-5 text-right font-mono text-[11px] text-zinc-500 flex-shrink-0">${trackNum}.</span>
+                                        <span class="truncate" title="${t.title}">${t.title}</span>
+                                    </div>
+                                    <span class="list-track-bpm text-right font-mono text-xs">${bpmText}</span>
+                                    <div class="list-track-waveform-cell min-w-0">${buildListTrackWaveformHtml(rel.id, origIdx, t)}</div>
+                                    <div class="list-track-key flex items-center justify-center gap-1.5 font-mono text-xs">
+                                        <span class="list-track-k1 px-1.5 py-0.5 rounded bg-studio-800/80 text-bc-300 text-[11px]" title="${formatKeyTooltip(t.key1, '')}">${k1Text}</span>
+                                        <span class="list-track-k2 ${k2Text ? 'hidden xl:inline-flex' : 'hidden'} px-1 py-0.5 rounded bg-studio-800/40 text-zinc-400 text-[10px]" title="${formatKeyTooltip(t.key2, '')}">${k2Text}</span>
+                                    </div>
+                                    <span class="text-right font-mono text-xs text-zinc-400">${formatTime(t.duration)}</span>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            }
+
+            row.innerHTML = `
+                <div class="release-list-header px-4 py-2.5 flex items-center gap-3 ${playable ? 'cursor-pointer hover:bg-studio-850/70' : 'cursor-default'} transition select-none"
+                     data-release-header="${rel.id}" data-expandable="${playable ? 'true' : 'false'}" data-expanded="${isExpanded ? 'true' : 'false'}">
+                    ${playable
+                        ? `<button type="button" class="list-expand-btn w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition font-mono text-xs flex-shrink-0" data-expand-toggle="${rel.id}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目 (Enter)' : '展開曲目 (Enter)'}">${isExpanded ? '▾' : '▸'}</button>`
+                        : `<span class="w-6 h-6 flex items-center justify-center text-zinc-700 font-mono text-xs flex-shrink-0" aria-hidden="true">·</span>`
+                    }
+                    ${playable
+                        ? `<button type="button" class="list-cover-play relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; playRelease(findReleaseById(${rel.id})); updateCardHighlights();" title="播放此發行">
+                               <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                               <span class="absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition">${isActive && !audio.paused ? '⏸' : '▶'}</span>
+                           </button>`
+                        : `<a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
+                               <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                           </a>`
+                    }
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-sm font-bold text-zinc-100 truncate" title="${rel.title}">${rel.title}</span>
+                            <span class="card-star-badge ${rel.is_starred ? '' : 'hidden'} text-[10px] bg-amber-500/90 text-studio-950 px-1.5 py-0.2 rounded-full font-black flex-shrink-0">⭐</span>
+                        </div>
+                        <div class="text-xs text-zinc-400 truncate" title="藝人: ${rel.artist}">${rel.artist}</div>
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        ${playable
+                            ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-studio-800 text-bc-400 border border-studio-border font-mono">${playableCount} 首</span>`
+                            : `<span class="list-degraded-badge text-[11px] px-2 py-0.5 rounded-md bg-zinc-800/90 text-zinc-400 border border-studio-border font-mono">無試聽軌</span>`
+                        }
+                        ${renderReleaseCompletenessBadgeHtml(rel)}
+                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽 (L)'}">
+                            ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
+                        </button>
+                        <button onclick="event.stopPropagation(); toggleStar(${rel.id})" class="p-1.5 text-zinc-400 hover:text-amber-400 text-sm transition" title="切換收藏 (S)">
+                            ${rel.is_starred ? '⭐' : '☆'}
+                        </button>
+                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
+                            ${BC_LOGO_SVG}
+                        </a>
+                    </div>
+                </div>
+                ${expandedTracksHtml}
+            `;
+
+            const headerEl = row.querySelector('.release-list-header');
+            if (headerEl) {
+                headerEl.addEventListener('click', () => {
+                    selectedReleaseId = rel.id;
+                    if (playable) {
+                        toggleReleaseExpanded(rel.id);
+                    } else {
+                        updateCardHighlights();
+                    }
+                });
+            }
+
+            return row;
+        }
+
+        // 渲染主畫面黑膠卡片流 / 清單流
         function renderAccordion() {
             const main = document.getElementById('main-content');
             if (releasesData.length === 0) {
@@ -3392,6 +4016,12 @@
                 
                 const unlistenedInWeek = group.releases.filter(r => !r.is_listened).length;
                 const weekRange = getIsoWeekRange(group.week);
+                const expandableIds = group.releases.filter(r => hasPlayableTrack(r)).map(r => r.id);
+                const weekAllExpanded = expandableIds.length > 0 && expandableIds.every(id => expandedReleaseIds.has(id));
+                const weekExpandBtnHtml = (browseViewMode === 'list' && expandableIds.length > 0)
+                    ? `<button type="button" data-week-toggle-expand="${group.week}" onclick="toggleWeekExpandAll('${group.week}')" class="px-2.5 py-1 rounded-xl bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-zinc-300 hover:text-bc-400 transition">${weekAllExpanded ? '▴ 全部收合' : '▾ 全部展開'}</button>`
+                    : '';
+
                 header.innerHTML = `
                     <div class="flex items-center space-x-3">
                         <h2 class="text-base font-bold text-zinc-100 font-mono tracking-wider flex items-center gap-2">
@@ -3402,14 +4032,31 @@
                         </span>
                         ${unlistenedInWeek > 0 ? `<span class="text-xs px-2.5 py-0.5 rounded-full bg-bc-500/20 border border-bc-500/40 text-bc-400 font-mono">${unlistenedInWeek} 部未聽</span>` : '<span class="text-xs text-zinc-500 font-mono">✓ 已全聽完</span>'}
                     </div>
-                    <button onclick="markWeekAllListened('${group.week}')" class="p-1.5 rounded-full border transition ${unlistenedInWeek === 0 ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-bc-400 border-studio-border hover:border-bc-500/40'}" title="將本週全部標記為已聽">
-                        ${unlistenedInWeek === 0 ? ICON_CHECKED : ICON_UNCHECKED}
-                    </button>
+                    <div class="flex items-center gap-2">
+                        ${weekExpandBtnHtml}
+                        <button onclick="markWeekAllListened('${group.week}')" class="p-1.5 rounded-full border transition ${unlistenedInWeek === 0 ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-bc-400 border-studio-border hover:border-bc-500/40'}" title="將本週全部標記為已聽">
+                            ${unlistenedInWeek === 0 ? ICON_CHECKED : ICON_UNCHECKED}
+                        </button>
+                    </div>
                 `;
                 
+                if (browseViewMode === 'list') {
+                    const listContainer = document.createElement('div');
+                    listContainer.className = "release-list-container space-y-2.5";
+                    group.releases.forEach(rel => {
+                        const rowEl = buildReleaseListElement(rel);
+                        listContainer.appendChild(rowEl);
+                        flatCards.push({ element: rowEl, data: rel });
+                    });
+                    sec.appendChild(header);
+                    sec.appendChild(listContainer);
+                    main.appendChild(sec);
+                    return;
+                }
+
                 // 卡片網格
                 const grid = document.createElement('div');
-                grid.className = "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 2xl:grid-cols-4 gap-6";
+                grid.className = "release-card-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 min-[1720px]:grid-cols-4 gap-6";
 
                 group.releases.forEach(rel => {
                     const card = document.createElement('div');
@@ -3464,6 +4111,7 @@
                                                 <span class="truncate" title="${t.title}">${t.title}</span>
                                             </div>
                                             <div class="flex items-center space-x-1.5 text-[11px] text-zinc-500 font-mono flex-shrink-0 ml-1">
+                                                <span class="track-inline-meta inline-flex items-center gap-1 flex-shrink-0" data-track-idx="${tIdx}">${buildCardTrackMetaHtml(t)}</span>
                                                 <span>${formatTime(t.duration)}</span>
                                                 <span class="track-play-icon w-3 text-center text-[10px] ${isCurrentPlaying ? 'text-bc-400 font-bold' : 'text-zinc-500'}">${isCurrentPlaying && !audio.paused ? '⏸' : '▶'}</span>
                                             </div>
@@ -3552,6 +4200,7 @@
             const scrollActiveNow = pendingScrollToActive;
             pendingScrollToActive = false;
             updateCardHighlights({ scrollToActive: scrollActiveNow });
+            observeListMiniWaveforms();
         }
 
         // 一鍵標記本週全聽完
@@ -3761,8 +4410,20 @@
             dock.classList.add('translate-y-0');
             if (deckCustomPos) {
                 applyDeckPosition(deckCustomPos.left, deckCustomPos.top, false);
+                scheduleDeckViewportClamp(false);
+            }
+            if (pendingSeekFraction && pendingSeekFraction.relId === rel.id && pendingSeekFraction.trackIdx === trackIdx) {
+                if (audio.duration > 0 && !isNaN(audio.duration)) {
+                    const targetFrac = pendingSeekFraction.fraction;
+                    pendingSeekFraction = null;
+                    audio.currentTime = targetFrac * audio.duration;
+                    updateProgressUI(targetFrac * 100, audio.currentTime);
+                }
+            } else {
+                pendingSeekFraction = null;
             }
             syncMiniPillUI();
+            syncActiveListMiniWaveform(null, true);
             enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
         }
 
@@ -3859,7 +4520,7 @@
         }
 
         function closePlayer() {
-            cancelOutgoingReleasePreloads(null);
+            cancelOutgoingReleasePreloads(null, true);
             flushDeferredPlayerState();
             const dock = document.getElementById('player-dock');
             dock.classList.remove('translate-y-0');
@@ -3877,6 +4538,7 @@
             audio.src = '';
             resetTrackAuditionTimer();
             activeRelease = null;
+            syncActiveListMiniWaveform(null, true);
             updateCardHighlights();
         }
 
@@ -4003,9 +4665,30 @@
             }
         }
 
+        function getStarredExportUrl() {
+            const notation = keyNotationMode === 'musical' ? 'musical' : 'camelot';
+            return `/api/export/csv?filter=starred&key_notation=${encodeURIComponent(notation)}`;
+        }
+
+        function exportStarredCsv() {
+            window.location.href = getStarredExportUrl();
+        }
+
+        function syncStarredExportUI() {
+            const bar = document.getElementById('starred-export-bar');
+            if (bar) {
+                bar.classList.toggle('hidden', currentFilter !== 'starred');
+            }
+            const notationEl = document.getElementById('starred-export-notation');
+            if (notationEl) {
+                notationEl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            }
+        }
+
         function setFilter(flt) {
             currentFilter = flt;
             limitWeeks = 12;
+            syncStarredExportUI();
             ['unlistened', 'all', 'starred'].forEach(f => {
                 const btn = document.getElementById(`btn-flt-${f}`);
                 if (!btn) return;
@@ -4083,7 +4766,12 @@
                 } else if (e.key === '3') {
                     e.preventDefault();
                     jumpToFraction(2/3);
-                } else if (e.key === 'j' || e.key === 'J') {
+                } else if (e.key === 'j' || e.key === 'J' || e.key === 'ArrowDown') {
+                    const settingsModal = document.getElementById('settings-modal');
+                    const helpModal = document.getElementById('help-modal');
+                    const modalOpen = Boolean((settingsModal && !settingsModal.classList.contains('hidden')) || (helpModal && !helpModal.classList.contains('hidden')));
+                    if (e.key === 'ArrowDown' && modalOpen) return;
+                    if (e.key === 'ArrowDown') e.preventDefault();
                     const curIdx = getSelectedCardIndex();
                     if (curIdx < flatCards.length - 1) {
                         const nextIdx = curIdx + 1;
@@ -4091,22 +4779,40 @@
                         updateCardHighlights({ scrollToSelected: true });
                         triggerHUD('↓', `RELEASE: ${nextIdx + 1}/${flatCards.length}`);
                     }
-                } else if (e.key === 'k' || e.key === 'K') {
+                } else if (e.key === 'k' || e.key === 'K' || e.key === 'ArrowUp') {
+                    const settingsModal = document.getElementById('settings-modal');
+                    const helpModal = document.getElementById('help-modal');
+                    const modalOpen = Boolean((settingsModal && !settingsModal.classList.contains('hidden')) || (helpModal && !helpModal.classList.contains('hidden')));
+                    if (e.key === 'ArrowUp' && modalOpen) return;
+                    if (e.key === 'ArrowUp') e.preventDefault();
                     const curIdx = getSelectedCardIndex();
                     if (curIdx > 0) {
                         const prevIdx = curIdx - 1;
                         selectedReleaseId = flatCards[prevIdx].data.id;
                         updateCardHighlights({ scrollToSelected: true });
                         triggerHUD('↑', `RELEASE: ${prevIdx + 1}/${flatCards.length}`);
+                    } else if (curIdx === -1 && flatCards.length > 0) {
+                        selectedReleaseId = flatCards[0].data.id;
+                        updateCardHighlights({ scrollToSelected: true });
+                        triggerHUD('↑', `RELEASE: 1/${flatCards.length}`);
                     }
                 } else if (e.key === 'Enter') {
                     const curIdx = getSelectedCardIndex();
                     if (curIdx >= 0 && curIdx < flatCards.length) {
                         const chosen = flatCards[curIdx].data;
                         selectedReleaseId = chosen.id;
-                        playRelease(chosen);
-                        updateCardHighlights();
-                        triggerHUD('▶', 'PLAY SELECTED');
+                        if (browseViewMode === 'list') {
+                            e.preventDefault();
+                            if (hasPlayableTrack(chosen)) {
+                                toggleReleaseExpanded(chosen.id);
+                                const nowOpen = expandedReleaseIds.has(chosen.id);
+                                triggerHUD(nowOpen ? '▾' : '▸', nowOpen ? 'EXPAND' : 'COLLAPSE');
+                            }
+                        } else {
+                            playRelease(chosen);
+                            updateCardHighlights();
+                            triggerHUD('▶', 'PLAY SELECTED');
+                        }
                     }
                 } else if (e.key === 'l' || e.key === 'L') {
                     const curIdx = getSelectedCardIndex();

@@ -17,6 +17,20 @@ from app.services.scraper_service import scrape_bandcamp_metadata
 router = APIRouter(prefix="/api")
 
 VALID_CAMELOT_RE = re.compile(r"^(?:[1-9]|1[0-2])[AB]$")
+CAMELOT_TO_MUSICAL = {
+    "1A": "Ab minor",  "1B": "B major",
+    "2A": "Eb minor",  "2B": "F# major",
+    "3A": "Bb minor",  "3B": "Db major",
+    "4A": "F minor",   "4B": "Ab major",
+    "5A": "C minor",   "5B": "Eb major",
+    "6A": "G minor",   "6B": "Bb major",
+    "7A": "D minor",   "7B": "F major",
+    "8A": "A minor",   "8B": "C major",
+    "9A": "E minor",   "9B": "G major",
+    "10A": "B minor",  "10B": "D major",
+    "11A": "F# minor", "11B": "A major",
+    "12A": "C# minor", "12B": "E major",
+}
 VALID_CONFIDENCE = {"high", "medium", "low"}
 VALID_ANALYSIS_STATUS = {"complete", "partial", "failed", "pending"}
 ANALYSIS_TRACK_FIELDS = (
@@ -383,30 +397,114 @@ def bulk_listened(payload: BulkListenedRequest):
     return {"status": "ok"}
 
 
+def format_key_for_export(key_code: str | None, key_notation: str) -> str:
+    if not key_code:
+        return ""
+    norm = str(key_code).strip().upper()
+    if key_notation == "musical":
+        return CAMELOT_TO_MUSICAL.get(norm, norm)
+    return norm
+
+
+def format_duration_for_export(duration_sec) -> str:
+    if duration_sec is None:
+        return ""
+    try:
+        val = float(duration_sec)
+    except (TypeError, ValueError):
+        return ""
+    if val <= 0:
+        return ""
+    total = int(round(val))
+    return f"{total // 60}:{total % 60:02d}"
+
+
 @router.get("/export/csv")
-def export_csv(filter: str = "starred"):
+def export_csv(filter: str = "starred", key_notation: str = Query(default="camelot")):
+    notation = (key_notation or "camelot").strip().lower()
+    if notation not in ("camelot", "musical"):
+        raise HTTPException(status_code=422, detail="key_notation 必須為 'camelot' 或 'musical'")
+
     output = io.StringIO()
     writer = csv.writer(output)
-    writer.writerow(["ISO_Week", "Artist", "Title", "Bandcamp_URL", "BPM", "Key", "Is_Starred", "Is_Listened", "First_Synced_At"])
-    
+    writer.writerow([
+        "ISO Week",
+        "Artist",
+        "Release",
+        "Track #",
+        "Track Title",
+        "BPM",
+        "Key (K1)",
+        "Key (K2)",
+        "Duration",
+        "Listened",
+        "Bandcamp URL",
+        "First Synced At",
+    ])
+
     with get_db_connection() as conn:
         sql = "SELECT * FROM releases"
         if filter == "starred":
             sql += " WHERE is_starred = 1"
         sql += " ORDER BY iso_week DESC, id DESC;"
-        
+
         for r in conn.execute(sql):
-            writer.writerow([
-                r["iso_week"], r["artist"], r["title"], r["url"],
-                r["bpm"] or "", r["key"] or "",
-                r["is_starred"], r["is_listened"], r["first_synced_at"]
-            ])
-            
+            tracks = parse_release_tracks(r)
+            has_playable = any(isinstance(t, dict) and bool(t.get("stream_url")) for t in tracks)
+            listened_text = "Yes" if r["is_listened"] else "No"
+
+            if not has_playable:
+                writer.writerow([
+                    r["iso_week"],
+                    r["artist"],
+                    r["title"],
+                    "",
+                    "(No preview tracks)",
+                    r["bpm"] if r["bpm"] is not None else "",
+                    format_key_for_export(r["key"], notation),
+                    "",
+                    "",
+                    listened_text,
+                    r["url"],
+                    r["first_synced_at"],
+                ])
+                continue
+
+            indexed_tracks = [
+                (idx, t) for idx, t in enumerate(tracks) if isinstance(t, dict)
+            ]
+            indexed_tracks.sort(key=lambda pair: (int(pair[1].get("track_num") or (pair[0] + 1)), pair[0]))
+            single_track = len(indexed_tracks) == 1
+
+            for idx, tr in indexed_tracks:
+                track_num = tr.get("track_num") or (idx + 1)
+                bpm = tr.get("bpm")
+                if bpm is None and single_track and r["bpm"] is not None:
+                    bpm = r["bpm"]
+                k1 = tr.get("key1")
+                if not k1 and single_track and r["key"]:
+                    k1 = r["key"]
+                k2 = tr.get("key2")
+                writer.writerow([
+                    r["iso_week"],
+                    r["artist"],
+                    r["title"],
+                    track_num,
+                    tr.get("title") or "",
+                    bpm if bpm is not None else "",
+                    format_key_for_export(k1, notation),
+                    format_key_for_export(k2, notation),
+                    format_duration_for_export(tr.get("duration")),
+                    listened_text,
+                    r["url"],
+                    r["first_synced_at"],
+                ])
+
     output.seek(0)
     filename = f"bandcamp_{filter}_{datetime.now().strftime('%Y%m%d')}.csv"
     return StreamingResponse(
         io.BytesIO(output.getvalue().encode("utf-8-sig")),
-        media_type="text/csv",
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )
 

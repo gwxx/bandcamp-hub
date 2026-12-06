@@ -83,6 +83,99 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         self.assertEqual(csv_resp.status_code, 200)
         self.assertIn("127.0,8A", csv_resp.text)
 
+    def test_starred_csv_export_flattens_tracks_with_utf8_bom_notation_and_degraded_fallback(self):
+        import csv
+        import io
+        from app.database import get_db_connection
+
+        # Analyze track 0 of Release 1 and mark Release 1 listened
+        self.client.patch(
+            "/api/releases/1/tracks/0/analysis",
+            json={
+                "bpm": 127.0,
+                "bpm_confidence": "high",
+                "key1": "8A",
+                "key1_confidence": "high",
+                "key2": "10B",
+                "key2_confidence": "medium",
+                "waveform": {"low": [10, 200], "mid": [5, 140], "high": [2, 90]},
+                "analysis_status": "complete",
+            },
+        )
+        with get_db_connection() as conn:
+            conn.execute("UPDATE releases SET is_listened = 1 WHERE id = 1;")
+            # Release 2: Starred Degraded Release (newer ISO Week, zero playable streams)
+            conn.execute(
+                """INSERT INTO releases (id, url, title, artist, iso_week, is_listened, is_starred, stream_url, tracks_json, bpm, key, first_synced_at, updated_at)
+                   VALUES (2, 'https://bc.test/album/2', 'Vinyl Only EP', 'Dorisburg', '2026-W41', 0, 1, '', '[]', NULL, NULL, '2026-10-08', '2026-10-08');"""
+            )
+            # Release 3: Non-starred Release (must be excluded from starred export)
+            conn.execute(
+                """INSERT INTO releases (id, url, title, artist, iso_week, is_listened, is_starred, stream_url, tracks_json, bpm, key, first_synced_at, updated_at)
+                   VALUES (3, 'https://bc.test/album/3', 'Unstarred Gem', 'Wata Igarashi', '2026-W42', 0, 0, 'https://stream.mock/t3.mp3', '[]', 132.0, '5A', '2026-10-15', '2026-10-15');"""
+            )
+            conn.commit()
+
+        # Default camelot export
+        resp = self.client.get("/api/export/csv?filter=starred")
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.content.startswith(b"\xef\xbb\xbf"), "CSV must start with UTF-8 BOM")
+        rows = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
+        self.assertEqual(
+            rows[0],
+            [
+                "ISO Week",
+                "Artist",
+                "Release",
+                "Track #",
+                "Track Title",
+                "BPM",
+                "Key (K1)",
+                "Key (K2)",
+                "Duration",
+                "Listened",
+                "Bandcamp URL",
+                "First Synced At",
+            ],
+        )
+        # 1 row for Degraded Release (2026-W41) + 2 rows for Release 1 (2026-W40); Release 3 excluded
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[1][0], "2026-W41")
+        self.assertEqual(rows[1][1], "Dorisburg")
+        self.assertEqual(rows[1][2], "Vinyl Only EP")
+        self.assertEqual(rows[1][3], "")
+        self.assertEqual(rows[1][4], "(No preview tracks)")
+        self.assertEqual(rows[1][9], "No")
+
+        self.assertEqual(rows[2][0], "2026-W40")
+        self.assertEqual(rows[2][3], "1")
+        self.assertEqual(rows[2][4], "Submersion")
+        self.assertEqual(rows[2][5], "127.0")
+        self.assertEqual(rows[2][6], "8A")
+        self.assertEqual(rows[2][7], "10B")
+        self.assertEqual(rows[2][8], "4:48")
+        self.assertEqual(rows[2][9], "Yes")
+        self.assertEqual(rows[2][10], "https://bc.test/album/1")
+        self.assertEqual(rows[2][11], "2026-10-01")
+
+        self.assertEqual(rows[3][3], "2")
+        self.assertEqual(rows[3][4], "Light Touch")
+        self.assertEqual(rows[3][5], "")
+        self.assertEqual(rows[3][6], "")
+        self.assertEqual(rows[3][7], "")
+        self.assertEqual(rows[3][8], "7:00")
+
+        # Musical key notation export
+        resp_mus = self.client.get("/api/export/csv?filter=starred&key_notation=musical")
+        self.assertEqual(resp_mus.status_code, 200)
+        rows_mus = list(csv.reader(io.StringIO(resp_mus.content.decode("utf-8-sig"))))
+        self.assertEqual(rows_mus[2][6], "A minor")
+        self.assertEqual(rows_mus[2][7], "D major")
+
+        # Invalid key_notation rejected
+        resp_bad = self.client.get("/api/export/csv?filter=starred&key_notation=invalid")
+        self.assertEqual(resp_bad.status_code, 422)
+
     def test_patch_track_analysis_respects_manual_locks_and_validates_bounds(self):
         # Set manually locked BPM and Key
         r1 = self.client.patch(
