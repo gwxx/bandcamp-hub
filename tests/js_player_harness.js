@@ -10,18 +10,21 @@
 //   Floating Deck & Transport:
 //     click_dock_star | click_dock_listen | click_play_pause | click_next | click_prev
 //     click_deck_compact | click_deck_minimize | click_deck_restore | click_deck_close | click_mini_play_pause
-//     click_deck_settings | toggle_deck_theme | click_deck_tempo | click_bpm_toggle | toggle_key_notation
-//     toggle_key_lock | set_tempo_range { mode } | set_pitch { value }
-//     click_bpm_octave { op } | click_bpm_nudge { delta } | click_promote_key2 | click_unlock_bpm
+//     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation
+//     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
+//     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value } | click_apply_custom_bpm | click_tap_tempo
+//     click_key_editor_toggle | click_promote_key2 | click_unlock_bpm
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
+//     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
 //   Browser / Timing / Input:
 //     drag_deck { targetId?, selector?, startX, startY, endX, endY } | set_mock_full_deck_height { height }
 //     resize_window { width, height } | focus_element { id } | press_key { key, code? }
 //     advance_time { ms, duration? } | set_duration { duration } | dispatch_loadedmetadata { duration? } | audio_ended
 //     set_document_hidden { hidden } | clear_scroll_log | beforeunload
+//     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
 //   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' preserving target.
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
@@ -187,6 +190,14 @@ class ElementNode {
         }
     }
 
+    removeAttribute(name) {
+        delete this.attributes[name];
+        if (name.startsWith('data-')) {
+            const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+            delete this.dataset[camel];
+        }
+    }
+
     appendChild(child) {
         child.parentNode = this;
         this.children.push(child);
@@ -269,6 +280,35 @@ class ElementNode {
             const top = hasTop ? parseFloat(this.style.top) : Math.max(0, winH - height - 24);
             return { left, top, width, height, right: left + width, bottom: top + height };
         }
+        if (this.id === 'deck-mini-progress-container') {
+            const dock = this.ownerDocument && this.ownerDocument.getElementById('player-dock');
+            const dockRect = dock ? dock.getBoundingClientRect() : { left: 956, top: 720, width: 300, height: 56 };
+            const left = dockRect.left + 84;
+            const top = dockRect.top + 34;
+            const width = 180;
+            const height = 18;
+            return { left, top, width, height, right: left + width, bottom: top + height };
+        }
+        if (this.id && this.id.startsWith('week-')) {
+            const weekKey = this.id.slice(5);
+            const layout = this.ownerDocument && this.ownerDocument._mockWeekLayout;
+            const winScrollY = (this.ownerDocument && this.ownerDocument._window && this.ownerDocument._window.scrollY) || 0;
+            if (layout && layout[weekKey]) {
+                const top = layout[weekKey].top - winScrollY;
+                const height = layout[weekKey].height;
+                return { left: 264, top, width: 960, height, right: 1224, bottom: top + height };
+            }
+        }
+        if (this.id === 'timeline-weeks-scroll') {
+            const sbH = (this.ownerDocument && this.ownerDocument._mockSidebarHeight) || 300;
+            return { left: 24, top: 200, width: 240, height: sbH, right: 264, bottom: 200 + sbH };
+        }
+        if (this.classList.contains('timeline-week-link')) {
+            const list = this.ownerDocument && this.ownerDocument.getElementById('timeline-weeks');
+            const idx = list ? list.children.indexOf(this) : 0;
+            const top = 200 + Math.max(0, idx) * 52;
+            return { left: 32, top, width: 224, height: 48, right: 256, bottom: top + 48 };
+        }
         if (this.classList.contains('list-track-waveform-slot') || this.classList.contains('list-mini-waveform-canvas')) {
             return { left: 0, top: 0, width: 240, height: 28, right: 240, bottom: 28 };
         }
@@ -277,9 +317,28 @@ class ElementNode {
 
     scrollIntoView(opts) {
         this.ownerDocument._lastScrolledElement = this;
+        const win = this.ownerDocument && this.ownerDocument._window;
+        const layout = this.ownerDocument && this.ownerDocument._mockWeekLayout;
+        if (win && layout && this.classList && this.classList.contains('release-card')) {
+            let cur = this.parentNode;
+            while (cur && cur.tagName) {
+                if (cur.id && cur.id.startsWith('week-')) {
+                    const wk = cur.id.slice(5);
+                    if (layout[wk]) {
+                        win.scrollY = Math.max(0, layout[wk].top - 80);
+                        if (this.ownerDocument.documentElement) {
+                            this.ownerDocument.documentElement.scrollTop = win.scrollY;
+                        }
+                    }
+                    break;
+                }
+                cur = cur.parentNode;
+            }
+        }
         this.ownerDocument._scrollEntries.push({
             element: this,
-            id: this.dataset.id ? Number(this.dataset.id) : this.id,
+            id: this.dataset.id ? Number(this.dataset.id) : (this.dataset.weekLink || this.id),
+            isSidebarWeek: Boolean(this.classList && this.classList.contains('timeline-week-link')),
             opts: opts || {}
         });
     }
@@ -486,9 +545,12 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
     const doc = {
         hidden: false,
         body: null,
+        documentElement: { scrollTop: 0, scrollHeight: 2400 },
         activeElement: null,
         _scrollEntries: [],
         _lastScrolledElement: null,
+        _mockWeekLayout: null,
+        _mockSidebarHeight: 300,
         _vmContext: null,
         addEventListener(type, fn) {
             if (!docListeners[type]) docListeners[type] = [];
@@ -603,6 +665,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         localStorage,
         innerWidth: 1280,
         innerHeight: 800,
+        scrollY: 0,
         devicePixelRatio: 1,
         navigator: { onLine: true },
         location: { port: '8000', href: 'http://127.0.0.1:8000/' },
@@ -848,6 +911,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 isChecked: Boolean(listenBtn && listenBtn.querySelector('path')),
                 isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
                 completenessState: completenessBadge ? (completenessBadge.dataset.completenessState || null) : null,
+                completenessText: completenessBadge ? completenessBadge.innerText.trim() : '',
                 completenessTitle: completenessBadge ? (completenessBadge.title || '') : '',
                 classes: card.className,
                 tracks: trackRows
@@ -861,12 +925,27 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const dock = doc.getElementById('player-dock');
         const tracklistSection = doc.getElementById('deck-tracklist-section');
         const miniPill = doc.getElementById('deck-mini-pill');
+        const miniTime = doc.getElementById('deck-mini-time');
+        const miniMeta = doc.getElementById('deck-mini-meta');
+        const miniProgressContainer = doc.getElementById('deck-mini-progress-container');
+        const miniProgressFill = doc.getElementById('deck-mini-progress-fill');
+        const miniProgressThumb = doc.getElementById('deck-mini-progress-thumb');
+        const miniHoverTooltip = doc.getElementById('deck-mini-hover-tooltip');
         const fullCard = doc.getElementById('deck-full-card');
         const tempoDrawer = doc.getElementById('tempo-adjust-drawer');
         const bpmPanel = doc.getElementById('bpm-panel');
+        const bpmTempoTab = doc.getElementById('bpm-tab-tempo');
+        const bpmCalibrateTab = doc.getElementById('bpm-tab-calibrate');
+        const bpmToggleBtn = doc.getElementById('btn-bpm-toggle');
+        const bpmToggleChevron = doc.getElementById('bpm-toggle-chevron');
+        const customBpmInput = doc.getElementById('custom-bpm-input');
+        const tapTempoLabel = doc.getElementById('tap-tempo-label');
+        const keyEditor = doc.getElementById('deck-key-editor');
         const keyLockInput = doc.getElementById('tempo-key-lock');
         const settingsMenu = doc.getElementById('deck-settings-menu');
         const dockBpmText = doc.getElementById('dock-bpm-text');
+        const analyzeTextEl = doc.getElementById('analyze-text');
+        const stagedBpmValEl = doc.getElementById('staged-bpm-val');
         const deckKey1Text = doc.getElementById('deck-key1-text');
         const deckKey2Text = doc.getElementById('deck-key2-text');
         const deckBpmDot = doc.getElementById('deck-bpm-dot');
@@ -921,6 +1000,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 coverPlayIcon: coverPlayIcon ? coverPlayIcon.innerText.trim() : '',
                 hasDegradedBadge: Boolean(degradedBadge),
                 completenessState: compBadge ? (compBadge.dataset.completenessState || null) : null,
+                completenessText: compBadge ? compBadge.innerText.trim() : '',
+                completenessTitle: compBadge ? (compBadge.title || '') : '',
                 headerText: header ? header.innerText.trim() : '',
                 tracks: trackRows
             };
@@ -928,6 +1009,38 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const weekExpandButtons = {};
         doc.querySelectorAll('[data-week-toggle-expand]').forEach(btn => {
             weekExpandButtons[btn.dataset.weekToggleExpand] = btn.innerText.trim();
+        });
+        const timelineWeeksEl = doc.getElementById('timeline-weeks');
+        const sidebarWeekItems = timelineWeeksEl ? timelineWeeksEl.querySelectorAll('a').map(a => {
+            const codeEl = a.querySelector('.timeline-week-code');
+            const datesEl = a.querySelector('.timeline-week-dates');
+            const countEl = a.querySelector('.timeline-week-count');
+            return {
+                week: a.dataset.weekLink || (a.href ? a.href.replace(/^#week-/, '') : ''),
+                href: a.href || '',
+                title: a.title || '',
+                codeText: codeEl ? codeEl.innerText.trim() : '',
+                datesText: datesEl ? datesEl.innerText.trim() : '',
+                countText: countEl ? countEl.innerText.trim() : '',
+                hasTruncate: Boolean(a.querySelector('.truncate')),
+                isTwoLine: Boolean(codeEl && datesEl),
+                datesClasses: datesEl ? datesEl.className : '',
+                countClasses: countEl ? countEl.className : '',
+                ariaCurrent: a.getAttribute('aria-current') || '',
+                isActiveWeek: a.dataset.activeWeek === 'true',
+                classes: a.className
+            };
+        }) : [];
+        const weekHeaders = doc.querySelectorAll('section').filter(s => s.id && s.id.startsWith('week-')).map(sec => {
+            const hdr = sec.children[0] || null;
+            const dateSpan = hdr ? hdr.querySelector('.week-header-dates') : null;
+            return {
+                week: sec.id.replace(/^week-/, ''),
+                sectionClasses: sec.className,
+                headerClasses: hdr ? hdr.className : '',
+                dateSpanText: dateSpan ? dateSpan.innerText.trim() : '',
+                dateSpanClasses: dateSpan ? dateSpan.className : ''
+            };
         });
         const drawerTrackList = doc.getElementById('drawer-track-list');
         const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-orig-track-idx]').map(row => ({
@@ -961,9 +1074,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
 
         const scrollLog = doc._scrollEntries.map(entry => ({
             id: entry.id,
+            isSidebarWeek: Boolean(entry.isSidebarWeek),
             opts: entry.opts,
             isConnected: isNodeConnected(entry.element)
         }));
+        const activeSidebarWeeks = sidebarWeekItems.filter(w => w.isActiveWeek).map(w => w.week);
+        const topHeaderEl = doc.querySelector('header');
+        const topBannersStackEl = doc.getElementById('top-banners-stack');
 
         const localStorageSnapshot = {};
         for (const [k, v] of storageMap.entries()) {
@@ -983,14 +1100,37 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             deckPosition: dockRect ? { left: dockRect.left, top: dockRect.top, width: dockRect.width, height: dockRect.height } : null,
             deckTracklistVisible: Boolean(tracklistSection && !tracklistSection.classList.contains('hidden') && (!fullCard || !fullCard.classList.contains('hidden'))),
             deckMiniPillVisible: Boolean(miniPill && !miniPill.classList.contains('hidden')),
+            miniTimeText: miniTime ? miniTime.innerText.trim() : '',
+            miniMetaText: miniMeta ? miniMeta.innerText.trim() : '',
+            miniProgressFillWidth: miniProgressFill ? (miniProgressFill.style.width || '') : '',
+            miniProgressNoDrag: Boolean(miniProgressContainer && miniProgressContainer.dataset.noDrag !== undefined),
+            miniProgressClasses: miniProgressContainer ? miniProgressContainer.className : '',
+            miniProgressThumbVisible: Boolean(miniProgressThumb && miniProgressThumb.classList.contains('opacity-100')),
+            miniHoverTooltipVisible: Boolean(miniHoverTooltip && !miniHoverTooltip.classList.contains('hidden')),
+            miniHoverTooltipText: miniHoverTooltip ? miniHoverTooltip.innerText.trim() : '',
+            miniHoverTooltipPlacement: miniHoverTooltip ? (miniHoverTooltip.dataset.tooltipPlacement || 'top') : 'top',
             deckSettingsOpen: Boolean(settingsMenu && !settingsMenu.classList.contains('hidden')),
             bpmPanelOpen: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden')),
+            bpmPanelActiveTab: bpmPanel ? (bpmPanel.dataset.activeTab || '') : '',
+            bpmTempoTabVisible: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden') && bpmTempoTab && !bpmTempoTab.classList.contains('hidden')),
+            bpmCalibrateTabVisible: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden') && bpmCalibrateTab && !bpmCalibrateTab.classList.contains('hidden')),
+            hasStandaloneTempoBtn: Boolean(doc.getElementById('deck-btn-tempo')),
+            hasLegacyTempoDrawer: Boolean(tempoDrawer),
+            hasLegacySaveStagedBtn: Boolean(doc.getElementById('btn-save-staged-bpm')),
+            bpmToggleChevron: bpmToggleChevron ? bpmToggleChevron.innerText.trim() : '',
+            bpmToggleTooltip: bpmToggleBtn ? (bpmToggleBtn.title || '') : '',
+            dockBpmPitched: Boolean(dockBpmText && dockBpmText.dataset.pitched === 'true'),
+            customBpmInputValue: customBpmInput ? String(customBpmInput.value || '') : '',
+            tapTempoLabel: tapTempoLabel ? tapTempoLabel.innerText.trim() : '',
+            keyEditorOpen: Boolean(keyEditor && !keyEditor.classList.contains('hidden')),
             tempoDrawerOpen: Boolean(tempoDrawer && !tempoDrawer.classList.contains('hidden')),
             keyLock: Boolean(keyLockInput ? keyLockInput.checked : (audioEl ? audioEl.preservesPitch : true)),
             tempoRange: dock ? (dock.dataset.tempoRange || 'standard') : 'standard',
             pitchSliderMin: pitchSlider ? parseFloat(pitchSlider.attributes.min || pitchSlider.min || '0.8') : 0.8,
             pitchSliderMax: pitchSlider ? parseFloat(pitchSlider.attributes.max || pitchSlider.max || '1.2') : 1.2,
             dockBpmText: dockBpmText ? dockBpmText.innerText : '',
+            analyzeBtnText: analyzeTextEl ? analyzeTextEl.innerText.trim() : '',
+            stagedBpmText: stagedBpmValEl ? stagedBpmValEl.innerText.trim() : '',
             deckKey1Text: deckKey1Text ? deckKey1Text.innerText : '',
             deckKey1Tooltip: deckKey1Text && deckKey1Text.parentNode ? (deckKey1Text.parentNode.title || '') : '',
             deckKey2Text: deckKey2Text ? deckKey2Text.innerText : '',
@@ -1026,6 +1166,12 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             browseViewMode: Boolean(btnViewList && btnViewList.classList.contains('bg-bc-500')) ? 'list' : 'card',
             listReleases,
             weekExpandButtons,
+            sidebarWeekItems,
+            activeSidebarWeek: activeSidebarWeeks.length > 0 ? activeSidebarWeeks[0] : null,
+            activeSidebarWeeks,
+            weekHeaders,
+            topHeaderClasses: topHeaderEl ? topHeaderEl.className : '',
+            topBannersStackClasses: topBannersStackEl ? topBannersStackEl.className : '',
             lastKeyDefaultPrevented: Boolean(windowObj._lastKeyDefaultPrevented),
             auditionHistory: JSON.parse(localStorage.getItem('bc_hub_played_tracks') || '[]'),
             localStorageSnapshot
@@ -1098,9 +1244,13 @@ rl.on('line', async (line) => {
                 click_reanalyze_release: 'deck-btn-reanalyze-release',
                 toggle_key_notation: 'deck-btn-key-notation',
                 click_bpm_toggle: 'btn-bpm-toggle',
+                click_key_editor_toggle: 'deck-btn-key1',
                 click_promote_key2: 'deck-btn-key2',
                 click_unlock_bpm: 'btn-unlock-bpm',
                 click_manual_analyze_btn: 'btn-analyze-bpm',
+                click_apply_custom_bpm: 'btn-apply-custom-bpm',
+                click_tap_tempo: 'btn-tap-tempo',
+                click_pitch_reset: 'btn-pitch-reset',
                 click_starred_export_csv: 'btn-starred-export-csv',
                 click_settings_export_csv: 'btn-settings-export-csv',
                 click_view_card: 'btn-view-card',
@@ -1152,6 +1302,34 @@ rl.on('line', async (line) => {
                     const container = doc.getElementById('progress-bar-container');
                     container.dispatchEvent('click', { clientX: 300 * msg.pct });
                 }
+            } else if (act === 'click_mini_progress') {
+                const container = doc.getElementById('deck-mini-progress-container');
+                if (!container) throw new Error('deck-mini-progress-container not found');
+                if (a && msg.duration !== undefined) a.duration = msg.duration === null ? NaN : msg.duration;
+                const rect = container.getBoundingClientRect();
+                container.dispatchEvent('click', { clientX: rect.left + rect.width * msg.pct, clientY: rect.top + 8, button: 0 });
+            } else if (act === 'drag_mini_progress') {
+                const container = doc.getElementById('deck-mini-progress-container');
+                if (!container) throw new Error('deck-mini-progress-container not found');
+                if (a && msg.duration !== undefined) a.duration = msg.duration === null ? NaN : msg.duration;
+                const rect = container.getBoundingClientRect();
+                const startX = rect.left + rect.width * msg.startPct;
+                const endX = rect.left + rect.width * msg.endPct;
+                const midY = rect.top + 8;
+                container.dispatchEvent('mousedown', { clientX: startX, clientY: midY, button: 0 });
+                windowObj.dispatchEvent('mousemove', { clientX: endX, clientY: midY });
+                if (msg.hold !== true) {
+                    windowObj.dispatchEvent('mouseup', { clientX: endX, clientY: midY });
+                }
+            } else if (act === 'hover_mini_progress') {
+                const container = doc.getElementById('deck-mini-progress-container');
+                if (!container) throw new Error('deck-mini-progress-container not found');
+                if (msg.leave) {
+                    container.dispatchEvent('mouseleave');
+                } else {
+                    const rect = container.getBoundingClientRect();
+                    container.dispatchEvent('mousemove', { clientX: rect.left + rect.width * msg.pct, clientY: rect.top + 8 });
+                }
             } else if (act === 'set_duration') {
                 if (a) a.duration = msg.duration === null ? NaN : msg.duration;
             } else if (act === 'dispatch_loadedmetadata') {
@@ -1185,6 +1363,22 @@ rl.on('line', async (line) => {
                 const btn = doc.getElementById(`tempo-range-${msg.mode}`);
                 if (!btn) throw new Error(`tempo-range-${msg.mode} not found`);
                 btn.click();
+            } else if (act === 'click_tempo_tab') {
+                const btn = doc.getElementById(msg.tab === 'calibrate' ? 'btn-tab-calibrate' : 'btn-tab-tempo');
+                if (!btn) throw new Error(`tempo/bpm tab ${msg.tab} not found`);
+                btn.click();
+            } else if (act === 'click_pitch_nudge') {
+                const btn = doc.getElementById(msg.delta > 0 ? 'btn-pitch-plus1' : 'btn-pitch-minus1');
+                if (!btn) throw new Error(`pitch nudge button ${msg.delta} not found`);
+                btn.click();
+            } else if (act === 'set_custom_bpm_input') {
+                const input = doc.getElementById('custom-bpm-input');
+                if (!input) throw new Error('custom-bpm-input not found');
+                input.value = String(msg.value);
+                if (msg.submitEnter) {
+                    input.focus();
+                    input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter' });
+                }
             } else if (act === 'set_pitch') {
                 const slider = doc.getElementById('bpm-pitch-slider');
                 if (!slider) throw new Error('bpm-pitch-slider not found');
@@ -1258,6 +1452,33 @@ rl.on('line', async (line) => {
                 const btn = doc.getElementById(`deck-sort-${msg.col}`);
                 if (!btn) throw new Error(`deck-sort-${msg.col} not found`);
                 btn.click();
+            } else if (act === 'set_mock_week_layout') {
+                doc._mockWeekLayout = msg.weeks || null;
+                if (msg.scrollHeight !== undefined && doc.documentElement) {
+                    doc.documentElement.scrollHeight = Number(msg.scrollHeight);
+                }
+                if (msg.sidebarHeight !== undefined) {
+                    doc._mockSidebarHeight = Number(msg.sidebarHeight);
+                }
+                windowObj.dispatchEvent('resize');
+                await advanceTime(24);
+            } else if (act === 'scroll_window') {
+                windowObj.scrollY = Number(msg.scrollY || 0);
+                if (doc.documentElement) doc.documentElement.scrollTop = windowObj.scrollY;
+                windowObj.dispatchEvent('scroll');
+                await advanceTime(24);
+            } else if (act === 'wheel_window') {
+                windowObj.dispatchEvent('wheel');
+            } else if (act === 'click_sidebar_week') {
+                const link = doc.querySelector(`a[data-week-link="${msg.week}"]`);
+                if (!link) throw new Error(`Sidebar week link ${msg.week} not found`);
+                link.click();
+            } else if (act === 'set_search') {
+                const input = doc.getElementById('search-input');
+                if (!input) throw new Error('search-input not found');
+                input.value = String(msg.query ?? '');
+                input.dispatchEvent('input');
+                await advanceTime(350);
             }
 
             await flushMicrotasks(12);

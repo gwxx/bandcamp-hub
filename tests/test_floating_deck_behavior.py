@@ -365,13 +365,15 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
     def test_tempo_adjust_key_lock_and_fine_range_preserve_pitch_across_tracks(self):
         s = self._new_session()
         st = s.act("click_card", releaseId=1)
-        self.assertFalse(st["tempoDrawerOpen"])
+        self.assertFalse(st["bpmPanelOpen"])
         self.assertTrue(st["keyLock"])
         self.assertTrue(st["audioPreservesPitch"])
 
-        # Open Tempo Adjust drawer
-        st = s.act("click_deck_tempo")
-        self.assertTrue(st["tempoDrawerOpen"])
+        # Open unified Tempo & BPM panel via BPM summary row and ensure Tempo tab is accessible
+        st = s.act("click_bpm_toggle")
+        self.assertTrue(st["bpmPanelOpen"])
+        st = s.act("click_tempo_tab", tab="tempo")
+        self.assertTrue(st["bpmTempoTabVisible"])
 
         # Toggle Key Lock off -> audio.preservesPitch becomes false and persists
         st = s.act("toggle_key_lock")

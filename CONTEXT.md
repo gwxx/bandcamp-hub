@@ -45,7 +45,7 @@ _Avoid_: Database Cache, Ephemeral Store, Rolling Log
 ## DJ & Audition Concepts
 
 **Base BPM**:
-The canonical, inherent tempo (in beats per minute, stored within 40.0 to 300.0) of a **Track** (cached per-Track in `tracks_json`), with the representative **Track**'s value automatically synchronized to the parent **Release** when not manually locked.
+The canonical, inherent tempo (in beats per minute, stored within 40.0 to 300.0) of an individual **Track**, surfaced and calibrated strictly at the **Track** level (with legacy **Release**-level fields retained only for backward compatibility and **Degraded Release** export fallback).
 _Avoid_: Song Speed, Song BPM, Master Tempo
 
 **Effective BPM**:
@@ -57,11 +57,11 @@ The primary (`K1`) and secondary (`K2`) tonal center estimates for a **Track**, 
 _Avoid_: Chord, Pitch Class, Single Key
 
 **Analysis Completeness**:
-The four-state analysis status shown on **Release** cards, **Track** rows, and the **Floating Deck** summary readout: **Complete** (green), **Partial** (amber, incomplete fields or subset of playable **Tracks** analyzed), **Unanalyzed** (gray / persisted `pending`), and **Failed** (red, paired with retry).
+The four-state analysis status shown on **Release** headers (dot and analyzed **Track** count without representative BPM/Key), **Track** rows, and the **Floating Deck** summary readout: **Complete** (green), **Partial** (amber, incomplete fields or subset of playable **Tracks** analyzed), **Unanalyzed** (gray / persisted `pending`), and **Failed** (red, paired with retry).
 _Avoid_: Cache Status, Scan Flag, Error State
 
 **Floating Deck**:
-The translucent, draggable floating player supporting three collapse modes (Full Deck, Compact Deck, Mini Pill), Dark/Light frosted-glass themes, 3-band frequency waveform scrubbing, collapsible Tempo Adjust (`Key Lock`), and sortable **Track** tables.
+The translucent, draggable floating player supporting three collapse modes (Full Deck, Compact Deck, and Mini Pill—all supporting interactive playback time scrubbing), Dark/Light frosted-glass themes, 3-band frequency waveform scrubbing, a unified Tempo & BPM panel (separating **Effective BPM** playback pitch with `Key Lock` from **Base BPM** calibration), and sortable **Track** tables.
 _Avoid_: Bottom Bar, Mini Player, Overlay Popup
 
 **Audition History**:
@@ -79,7 +79,7 @@ _Avoid_: Active Card, Focused Album, Playing Item
 ## Browse Views & Export
 
 **Release Card View**:
-The default grid-based browsing layout presenting each **Release** as a vinyl-jacket card with an inline tracklist, **Base BPM**, and primary key (`K1`).
+The default grid-based browsing layout presenting each **Release** as a vinyl-jacket card with **Analysis Completeness** on the **Release** header and per-**Track** **Base BPM** and primary key (`K1`) in the inline tracklist.
 _Avoid_: Album View, Grid Mode, Cover Layout
 
 **Release List View**:

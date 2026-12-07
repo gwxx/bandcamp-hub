@@ -106,8 +106,9 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn("while (bpm > 200) bpm /= 2;", self.html_content)
         # Analysis post-check ceiling at 300 BPM
         self.assertIn("estimatedBpm <= 300", self.html_content)
-        # Dynamic conditional save button toggle
-        self.assertIn("saveBtn.classList.toggle('hidden', !isStagedUnsaved);", self.html_content)
+        # Unified single-step Base BPM save model (legacy two-step save button removed)
+        self.assertNotIn('id="btn-save-staged-bpm"', self.html_content)
+        self.assertIn('id="btn-apply-custom-bpm"', self.html_content)
         # Shared client-side validation helper
         self.assertIn("function validateBpm(rawVal)", self.html_content)
 
@@ -149,10 +150,10 @@ class TestUIRefinements(unittest.TestCase):
         # Verify octave correction buttons (÷2 / ×2) per Floating Deck spec
         self.assertIn('>÷2<', self.html_content)
         self.assertIn('>×2<', self.html_content)
-        # Ticket 02 remediation: no auto-focus trapping T key, clampBpm helper, and real-time staged BPM sync
+        # Ticket 02/03 remediation: no auto-focus trapping T key, clampBpm helper, and preview-only Tap sync
         self.assertNotIn('customInput.focus()', self.html_content)
         self.assertIn('function clampBpm(val)', self.html_content)
-        self.assertIn("document.getElementById('staged-bpm-val').innerText = stagedBpm", self.html_content)
+        self.assertIn("input.value = formatInlineBpmValue(calculatedBpm)", self.html_content)
         # Focus retention on Tap button and defensive input keydown interception
         self.assertIn("document.getElementById('btn-tap-tempo').focus()", self.html_content)
         self.assertIn("setupCustomBpmInputDefense", self.html_content)
@@ -193,7 +194,9 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn('data-deck-mode="full"', dock_tag)
         self.assertIn('data-deck-theme="dark"', dock_tag)
         self.assertIn('id="deck-mini-pill"', self.html_content)
-        self.assertIn('id="tempo-adjust-drawer"', self.html_content)
+        self.assertIn('id="bpm-panel"', self.html_content)
+        self.assertIn('id="bpm-tab-tempo"', self.html_content)
+        self.assertIn('id="bpm-tab-calibrate"', self.html_content)
 
     def test_sync_toast_banner_structure_and_behavior(self):
         """Verify #sync-toast-banner, openSettings link, close button, and showSyncToast handler."""
@@ -209,46 +212,37 @@ class TestUIRefinements(unittest.TestCase):
 
         s = DeckHarnessSession(self.client)
         try:
-            # Open player and all three floating Deck popovers
+            # Open player, unified Tempo & BPM panel, and settings popover
             s.act("click_card", releaseId=1)
-            s.act("click_deck_tempo")
             s.act("click_bpm_toggle")
             st = s.act("click_deck_settings")
             self.assertTrue(st["dockOpen"])
             self.assertTrue(st["deckSettingsOpen"])
             self.assertTrue(st["bpmPanelOpen"])
-            self.assertTrue(st["tempoDrawerOpen"])
 
-            # Tiered Escape hierarchy: deck-settings-menu -> bpm-panel -> tempo-adjust-drawer -> player-dock
+            # Tiered Escape hierarchy: deck-settings-menu -> unified bpm-panel -> player-dock
             st1 = s.act("press_key", key="Escape")
             self.assertTrue(st1["lastKeyDefaultPrevented"])
             self.assertFalse(st1["deckSettingsOpen"])
             self.assertTrue(st1["bpmPanelOpen"])
-            self.assertTrue(st1["tempoDrawerOpen"])
             self.assertTrue(st1["dockOpen"])
 
             st2 = s.act("press_key", key="Escape")
             self.assertFalse(st2["bpmPanelOpen"])
-            self.assertTrue(st2["tempoDrawerOpen"])
             self.assertTrue(st2["dockOpen"])
 
             st3 = s.act("press_key", key="Escape")
-            self.assertFalse(st3["tempoDrawerOpen"])
-            self.assertTrue(st3["dockOpen"])
-
-            st4 = s.act("press_key", key="Escape")
-            self.assertFalse(st4["dockOpen"])
+            self.assertFalse(st3["dockOpen"])
 
             # Closing player directly via closePlayer() cleans up all open popovers at once
             s.act("click_card", releaseId=1)
-            s.act("click_deck_tempo")
             s.act("click_bpm_toggle")
             s.act("click_deck_settings")
             st_closed = s.act("click_deck_close")
             self.assertFalse(st_closed["dockOpen"])
             self.assertFalse(st_closed["deckSettingsOpen"])
             self.assertFalse(st_closed["bpmPanelOpen"])
-            self.assertFalse(st_closed["tempoDrawerOpen"])
+            self.assertFalse(st_closed["keyEditorOpen"])
         finally:
             s.close()
 
