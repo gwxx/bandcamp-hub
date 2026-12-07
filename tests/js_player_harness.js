@@ -27,7 +27,8 @@
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
 //   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree and bubbles unstopped 'keydown' to window.
-//   - ElementNode.scrollIntoView() updates window.scrollY and documentElement.scrollTop when _mockWeekLayout is configured for the target card's ISO Week section.
+//   - ElementNode.scrollIntoView() records scroll entries without mutating window.scrollY (preserving async real-browser smooth-scroll fidelity).
+//   - Multiple isolated VM sessions may share one Node worker process via sessionId (init / action / close).
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
 //   - mockWorkerConfig.deferAudioMetadata = true leaves audio.duration as NaN on src change until dispatch_loadedmetadata fires.
 const fs = require('fs');
@@ -327,24 +328,6 @@ class ElementNode {
 
     scrollIntoView(opts) {
         this.ownerDocument._lastScrolledElement = this;
-        const win = this.ownerDocument && this.ownerDocument._window;
-        const layout = this.ownerDocument && this.ownerDocument._mockWeekLayout;
-        if (win && layout && this.classList && this.classList.contains('release-card')) {
-            let cur = this.parentNode;
-            while (cur && cur.tagName) {
-                if (cur.id && cur.id.startsWith('week-')) {
-                    const wk = cur.id.slice(5);
-                    if (layout[wk]) {
-                        win.scrollY = Math.max(0, layout[wk].top - 80);
-                        if (this.ownerDocument.documentElement) {
-                            this.ownerDocument.documentElement.scrollTop = win.scrollY;
-                        }
-                    }
-                    break;
-                }
-                cur = cur.parentNode;
-            }
-        }
         this.ownerDocument._scrollEntries.push({
             element: this,
             id: this.dataset.id ? Number(this.dataset.id) : (this.dataset.weekLink || this.id),
@@ -478,7 +461,7 @@ function sendOutput(obj) {
     process.stdout.write(JSON.stringify(obj) + '\n');
 }
 
-function callPythonFetch(url, options = {}) {
+function callPythonFetch(url, options = {}, targetFetchLog = null) {
     const rpcId = nextRpcId++;
     const signal = options && options.signal;
     return new Promise((resolve, reject) => {
@@ -499,7 +482,7 @@ function callPythonFetch(url, options = {}) {
         if (signal && typeof signal.addEventListener === 'function') {
             signal.addEventListener('abort', onAbort, { once: true });
         }
-        pendingRpcs.set(rpcId, { resolve, reject, url: String(url), method: (options.method || 'GET').toUpperCase() });
+        pendingRpcs.set(rpcId, { resolve, reject, url: String(url), method: (options.method || 'GET').toUpperCase(), fetchLog: targetFetchLog });
         sendOutput({
             type: 'http_request',
             rpcId,
@@ -511,7 +494,17 @@ function callPythonFetch(url, options = {}) {
     });
 }
 
-let session = null;
+const sessions = new Map();
+const compiledScriptCache = new Map();
+
+function getCompiledScript(code) {
+    let compiled = compiledScriptCache.get(code);
+    if (!compiled) {
+        compiled = new vm.Script(code);
+        compiledScriptCache.set(code, compiled);
+    }
+    return compiled;
+}
 
 function createSession(htmlSource, initialAuditionHistory = null, initialStorage = null, mockWorkerConfig = null) {
     let nowMs = 1000000;
@@ -818,7 +811,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         clearInterval(id) {
             timers.delete(id);
         },
-        fetch: (url, opts) => callPythonFetch(url, opts),
+        fetch: (url, opts) => callPythonFetch(url, opts, fetchLog),
         _fetchLog: fetchLog,
         addEventListener(type, fn) {
             if (!winListeners[type]) winListeners[type] = [];
@@ -848,7 +841,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
     doc._vmContext = context;
 
     for (const code of scripts) {
-        vm.runInContext(code, context);
+        getCompiledScript(code).runInContext(context);
     }
 
     async function flushMicrotasks(rounds = 8) {
@@ -1185,7 +1178,14 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         };
     }
 
-    return { doc, windowObj, audioEl: () => audioEl, flushMicrotasks, advanceTime, inspectState };
+    function dispose() {
+        timers.clear();
+        for (const obs of windowObj._intersectionObservers) {
+            obs.disconnect();
+        }
+    }
+
+    return { doc, windowObj, audioEl: () => audioEl, flushMicrotasks, advanceTime, inspectState, dispose };
 }
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });
@@ -1198,8 +1198,8 @@ rl.on('line', async (line) => {
         const entry = pendingRpcs.get(msg.rpcId);
         if (entry) {
             pendingRpcs.delete(msg.rpcId);
-            if (session && session.windowObj && session.windowObj._fetchLog) {
-                session.windowObj._fetchLog.push({ url: entry.url, method: entry.method, status: msg.status });
+            if (entry.fetchLog) {
+                entry.fetchLog.push({ url: entry.url, method: entry.method, status: msg.status });
             }
             const hdrs = msg.headers || {};
             const lowerHeaders = {};
@@ -1222,13 +1222,26 @@ rl.on('line', async (line) => {
     }
 
     try {
+        const sid = msg.sessionId || 'default';
         if (msg.type === 'init') {
-            session = createSession(msg.html, msg.initialAuditionHistory, msg.initialStorage, msg.mockWorkerConfig);
-            session.windowObj.dispatchEvent('DOMContentLoaded');
-            await session.flushMicrotasks(12);
-            sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: session.inspectState() });
+            const prev = sessions.get(sid);
+            if (prev) prev.dispose();
+            const created = createSession(msg.html, msg.initialAuditionHistory, msg.initialStorage, msg.mockWorkerConfig);
+            sessions.set(sid, created);
+            created.windowObj.dispatchEvent('DOMContentLoaded');
+            await created.flushMicrotasks(12);
+            sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: created.inspectState() });
+        } else if (msg.type === 'close') {
+            const existing = sessions.get(sid);
+            if (existing) {
+                existing.dispose();
+                sessions.delete(sid);
+            }
+            sendOutput({ type: 'cmd_done', cmdId: msg.cmdId, state: null });
         } else if (msg.type === 'action') {
-            const { doc, windowObj, audioEl, flushMicrotasks, advanceTime, inspectState } = session;
+            const activeSession = sessions.get(sid);
+            if (!activeSession) throw new Error(`Session '${sid}' not initialized`);
+            const { doc, windowObj, audioEl, flushMicrotasks, advanceTime, inspectState } = activeSession;
             const act = msg.action;
             const a = audioEl();
 

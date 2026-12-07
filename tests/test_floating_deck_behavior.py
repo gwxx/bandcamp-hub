@@ -1,3 +1,5 @@
+import atexit
+import itertools
 import json
 import subprocess
 import tempfile
@@ -5,6 +7,50 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
+
+
+_SHARED_HARNESS_PROC = None
+_HARNESS_CMD_SEQ = itertools.count(1)
+_HARNESS_SESSION_SEQ = itertools.count(1)
+
+
+def _shutdown_shared_harness():
+    global _SHARED_HARNESS_PROC
+    proc = _SHARED_HARNESS_PROC
+    _SHARED_HARNESS_PROC = None
+    if not proc:
+        return
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except Exception:
+            proc.kill()
+    for stream in (proc.stdin, proc.stdout, proc.stderr):
+        try:
+            if stream:
+                stream.close()
+        except Exception:
+            pass
+
+
+atexit.register(_shutdown_shared_harness)
+
+
+def _get_shared_harness_proc():
+    global _SHARED_HARNESS_PROC
+    if _SHARED_HARNESS_PROC is None or _SHARED_HARNESS_PROC.poll() is not None:
+        _shutdown_shared_harness()
+        harness_path = Path(__file__).parent / "js_player_harness.js"
+        _SHARED_HARNESS_PROC = subprocess.Popen(
+            ["node", str(harness_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+    return _SHARED_HARNESS_PROC
 
 
 def make_mock_httpx_client_factory(statuses=None, chunk_bytes=b"MOCK_MP3_BYTES"):
@@ -40,20 +86,13 @@ def make_mock_httpx_client_factory(statuses=None, chunk_bytes=b"MOCK_MP3_BYTES")
 
 
 class DeckHarnessSession:
-    """Drives index.html inside Node vm bridged to FastAPI TestClient with storage persistence."""
+    """Drives index.html inside an isolated Node vm session bridged to FastAPI TestClient."""
 
     def __init__(self, client: TestClient, initial_audition_history=None, initial_storage=None, mock_worker_config=None):
         self.client = client
-        self._cmd_id = 0
-        harness_path = Path(__file__).parent / "js_player_harness.js"
-        self.proc = subprocess.Popen(
-            ["node", str(harness_path)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        )
+        self._session_id = f"s{next(_HARNESS_SESSION_SEQ)}"
+        self._closed = False
+        self.proc = _get_shared_harness_proc()
         html = self.client.get("/").text
         self.state = self._send_cmd(
             {
@@ -66,9 +105,9 @@ class DeckHarnessSession:
         )
 
     def _send_cmd(self, payload: dict) -> dict:
-        self._cmd_id += 1
-        cmd_id = self._cmd_id
+        cmd_id = next(_HARNESS_CMD_SEQ)
         payload["cmdId"] = cmd_id
+        payload["sessionId"] = self._session_id
         self.proc.stdin.write(json.dumps(payload) + "\n")
         self.proc.stdin.flush()
 
@@ -76,6 +115,7 @@ class DeckHarnessSession:
             line = self.proc.stdout.readline()
             if not line:
                 err = self.proc.stderr.read()
+                _shutdown_shared_harness()
                 raise RuntimeError(f"Node harness exited unexpectedly: {err}")
             msg = json.loads(line)
             if msg["type"] == "http_request":
@@ -108,19 +148,14 @@ class DeckHarnessSession:
         return self._send_cmd({"type": "action", "action": action, **kwargs})
 
     def close(self):
+        if self._closed:
+            return
+        self._closed = True
         if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
             try:
-                self.proc.wait(timeout=2)
+                self._send_cmd({"type": "close"})
             except Exception:
-                self.proc.kill()
-        if self.proc:
-            for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
-                try:
-                    if stream:
-                        stream.close()
-                except Exception:
-                    pass
+                _shutdown_shared_harness()
 
 
 class TestFloatingDeckShellBehavior(unittest.TestCase):

@@ -6,6 +6,16 @@ import re
 from fastapi.testclient import TestClient
 
 class TestUIRefinements(unittest.TestCase):
+    longMessage = False
+
+    def assertHtmlIn(self, needle: str):
+        if needle not in self.html_content:
+            self.fail(f"Expected substring not found in index.html: {needle!r}")
+
+    def assertHtmlNotIn(self, needle: str):
+        if needle in self.html_content:
+            self.fail(f"Unexpected substring found in index.html: {needle!r}")
+
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.data_dir = Path(self.temp_dir.name)
@@ -46,7 +56,7 @@ class TestUIRefinements(unittest.TestCase):
 
     def test_bpm_panel_has_standardized_w80_width(self):
         """[Regression Guardrail]: Verify BPM panel container has fixed w-80 (320px) class."""
-        self.assertIn('id="bpm-panel"', self.html_content)
+        self.assertHtmlIn('id="bpm-panel"')
         bpm_match = re.search(r'<div[^>]*id="bpm-panel"[^>]*>', self.html_content)
         self.assertIsNotNone(bpm_match)
         bpm_tag = bpm_match.group(0)
@@ -56,108 +66,97 @@ class TestUIRefinements(unittest.TestCase):
     def test_transport_seek_buttons_enlarged_two_steps(self):
         """[Regression Guardrail]: Verify rewind 10s and fast-forward 10s buttons are scaled up to h-9 px-3 text-sm."""
         # Check seekRelative(-10) button
-        self.assertIn('onclick="seekRelative(-10)"', self.html_content)
-        self.assertIn('onclick="seekRelative(10)"', self.html_content)
-        self.assertIn('h-9', self.html_content)
-        self.assertIn('px-3', self.html_content)
-        self.assertIn('text-sm font-bold', self.html_content)
+        self.assertHtmlIn('onclick="seekRelative(-10)"')
+        self.assertHtmlIn('onclick="seekRelative(10)"')
+        self.assertHtmlIn('h-9')
+        self.assertHtmlIn('px-3')
+        self.assertHtmlIn('text-sm font-bold')
 
     def test_weekly_triage_icon_button(self):
         """Verify weekly header renders icon button with unlistened/listened circle check and circular geometry."""
         # Must contain markWeekAllListened with icon display
-        self.assertIn("markWeekAllListened", self.html_content)
-        self.assertIn("ICON_CHECKED", self.html_content)
-        self.assertIn("ICON_UNCHECKED", self.html_content)
-        self.assertIn('title="將本週全部標記為已聽"', self.html_content)
+        self.assertHtmlIn("markWeekAllListened")
+        self.assertHtmlIn("ICON_CHECKED")
+        self.assertHtmlIn("ICON_UNCHECKED")
+        self.assertHtmlIn('title="將本週全部標記為已聽"')
         # Concentric circular geometry
-        self.assertIn("rounded-full", self.html_content)
+        self.assertHtmlIn("rounded-full")
         # Plain text '✓ 一鍵已聽' button should be replaced
-        self.assertNotIn('>✓ 一鍵已聽<', self.html_content)
+        self.assertHtmlNotIn('>✓ 一鍵已聽<')
 
     def test_domain_terminology_harmonization(self):
         """Ticket 02 & Ticket 03: Verify Track (曲目) domain term is used and Release base BPM tooltip is present."""
         # Analysis button copy must specifically designate currently playing track
-        self.assertIn("分析目前播放曲目 BPM", self.html_content)
+        self.assertHtmlIn("分析目前播放曲目 BPM")
         # Contextual tooltip must describe Track-level Base BPM (per updated CONTEXT.md)
-        self.assertIn("分析並快取目前播放曲目之基準 BPM", self.html_content)
-        self.assertNotIn("此 BPM 將作為此 Release 之基準節奏", self.html_content)
+        self.assertHtmlIn("分析並快取目前播放曲目之基準 BPM")
+        self.assertHtmlNotIn("此 BPM 將作為此 Release 之基準節奏")
         # No Chinese '歌曲' should appear in UI strings
-        self.assertNotIn("首歌曲", self.html_content)
-        self.assertNotIn("這首歌曲", self.html_content)
-        self.assertNotIn("分析目前歌曲", self.html_content)
+        self.assertHtmlNotIn("首歌曲")
+        self.assertHtmlNotIn("這首歌曲")
+        self.assertHtmlNotIn("分析目前歌曲")
         # '曲目' must be present
-        self.assertIn("曲目", self.html_content)
+        self.assertHtmlIn("曲目")
         # HUD notice must say LISTENED, not COMPLETED
-        self.assertIn(": LISTENED", self.html_content)
-        self.assertNotIn(": COMPLETED", self.html_content)
+        self.assertHtmlIn(": LISTENED")
+        self.assertHtmlNotIn(": COMPLETED")
         # Sidebar ISO WEEKS standard
-        self.assertIn("ISO WEEKS", self.html_content)
-        self.assertNotIn("RELEASE WEEKS", self.html_content)
+        self.assertHtmlIn("ISO WEEKS")
+        self.assertHtmlNotIn("RELEASE WEEKS")
         # Strict negative assertions against barred glossary synonyms (CONTEXT.md)
-        self.assertNotIn("ITEM:", self.html_content)
-        self.assertNotIn("專輯", self.html_content)
-        self.assertNotIn("drawer-album-title", self.html_content)
-        self.assertIn("RELEASE:", self.html_content)
-        self.assertIn("drawer-release-title", self.html_content)
+        self.assertHtmlNotIn("ITEM:")
+        self.assertHtmlNotIn("專輯")
+        self.assertHtmlNotIn("drawer-album-title")
+        self.assertHtmlIn("RELEASE:")
+        self.assertHtmlIn("drawer-release-title")
 
     def test_bpm_normalization_and_state_machine_templates(self):
-        """Verify 70-200 normalization loop, 300 BPM cap, conditional save toggle, and validator."""
+        """Verify 70-200 normalization loop, 40-300 BPM validation bounds, and unified single-step Base BPM save UI."""
         # 70-200 BPM normalization loop
-        self.assertIn("while (bpm < 70) bpm *= 2;", self.html_content)
-        self.assertIn("while (bpm > 200) bpm /= 2;", self.html_content)
-        # Analysis post-check ceiling at 300 BPM (server-authoritative resolved BPM)
-        self.assertIn("resolvedBpm <= 300", self.html_content)
+        self.assertHtmlIn("while (bpm < 70) bpm *= 2;")
+        self.assertHtmlIn("while (bpm > 200) bpm /= 2;")
         # Unified single-step Base BPM save model (legacy two-step save button removed)
-        self.assertNotIn('id="btn-save-staged-bpm"', self.html_content)
-        self.assertIn('id="btn-apply-custom-bpm"', self.html_content)
-        # Shared client-side validation helper
-        self.assertIn("function validateBpm(rawVal)", self.html_content)
+        self.assertHtmlNotIn('id="btn-save-staged-bpm"')
+        self.assertHtmlIn('id="btn-apply-custom-bpm"')
+        # Shared client-side 40-300 validation helper
+        self.assertHtmlIn("function validateBpm(rawVal)")
+        self.assertHtmlIn("val < 40 || val > 300")
 
     def test_dual_band_web_audio_engine_and_harmonic_comb_filtering(self):
         """Ticket 01 & 03: Verify dual-band filters, 200 Hz frame rate, harmonic comb penalties, and RMS peak segment search."""
         # 1. RMS peak window search
-        self.assertIn("findRmsPeakOffset", self.html_content)
+        self.assertHtmlIn("findRmsPeakOffset")
         # 2. Dual-band filter separation: Low (180 Hz) and Mid/High (200~2500 Hz) with Q=1.0
-        self.assertIn("lowFilter.frequency.value = 180", self.html_content)
-        self.assertIn("midFilter.frequency.value = 1000", self.html_content)
-        self.assertIn("midFilter.Q.value = 1.0", self.html_content)
-        self.assertNotIn("midFilter.Q.value = 0.7", self.html_content)
+        self.assertHtmlIn("lowFilter.frequency.value = 180")
+        self.assertHtmlIn("midFilter.frequency.value = 1000")
+        self.assertHtmlIn("midFilter.Q.value = 1.0")
+        self.assertHtmlNotIn("midFilter.Q.value = 0.7")
         # 3. 200 Hz frame rate (5ms hop)
-        self.assertIn("sampleRate / 200", self.html_content)
+        self.assertHtmlIn("sampleRate / 200")
         # 4. Extended autocorrelation lag boundaries (30 to 342)
-        self.assertIn("corrMinLag = 30", self.html_content)
-        self.assertIn("corrMaxLag = 342", self.html_content)
+        self.assertHtmlIn("corrMinLag = 30")
+        self.assertHtmlIn("corrMaxLag = 342")
         # 5. Harmonic comb filtering with 3:4 and 4:3 cross-beat penalties
-        self.assertIn("combScore", self.html_content)
-        self.assertIn("subLag34", self.html_content)
-        self.assertIn("subLag43", self.html_content)
+        self.assertHtmlIn("combScore")
+        self.assertHtmlIn("subLag34")
+        self.assertHtmlIn("subLag43")
         # 6. Self-documenting variable names (no mysterious abbreviations)
-        self.assertIn("sampleLow", self.html_content)
-        self.assertIn("sampleMid", self.html_content)
-        self.assertIn("diffLow", self.html_content)
-        self.assertIn("diffMid", self.html_content)
+        self.assertHtmlIn("sampleLow")
+        self.assertHtmlIn("sampleMid")
+        self.assertHtmlIn("diffLow")
+        self.assertHtmlIn("diffMid")
         self.assertIsNone(re.search(r'\b(diffL|diffM|sL|sM)\b', self.html_content))
 
     def test_bpm_edit_mode_and_tap_tempo_integration(self):
-        """Ticket 02: Verify Tap tempo button, T key binding, 2-sec idle reset, and exclusion of half/double speed buttons."""
-        # Tap tempo button and tap count badge in #bpm-edit-mode
-        self.assertIn('id="btn-tap-tempo"', self.html_content)
-        self.assertIn('handleTapTempo', self.html_content)
-        self.assertIn('tapResetTimer', self.html_content)
-        # Verify 2000ms idle reset
-        self.assertIn('2000', self.html_content)
-        # Verify T/t key event listener
-        self.assertIn("e.key === 't' || e.key === 'T'", self.html_content)
-        # Verify octave correction buttons (÷2 / ×2) per Floating Deck spec
-        self.assertIn('>÷2<', self.html_content)
-        self.assertIn('>×2<', self.html_content)
-        # Ticket 02/03 remediation: no auto-focus trapping T key, clampBpm helper, and preview-only Tap sync
-        self.assertNotIn('customInput.focus()', self.html_content)
-        self.assertIn('function clampBpm(val)', self.html_content)
-        self.assertIn("input.value = formatInlineBpmValue(calculatedBpm)", self.html_content)
-        # Focus retention on Tap button and defensive input keydown interception
-        self.assertIn("document.getElementById('btn-tap-tempo').focus()", self.html_content)
-        self.assertIn("setupCustomBpmInputDefense", self.html_content)
+        """Ticket 02/03: Verify Tap tempo controls, octave buttons (÷2 / ×2), and focus trap prevention (behavioral Tap/T-key verified in harness)."""
+        self.assertHtmlIn('id="btn-tap-tempo"')
+        self.assertHtmlIn('handleTapTempo')
+        self.assertHtmlIn('tapResetTimer')
+        self.assertHtmlIn('>÷2<')
+        self.assertHtmlIn('>×2<')
+        self.assertHtmlNotIn('customInput.focus()')
+        self.assertHtmlIn('function clampBpm(val)')
+        self.assertHtmlIn("setupCustomBpmInputDefense")
 
     def test_bulk_listened_api_contract(self):
         """[Regression Guardrail]: Verify POST /api/releases/bulk-listened marks all releases in the specified week as listened."""
@@ -175,17 +174,17 @@ class TestUIRefinements(unittest.TestCase):
 
     def test_sync_limit_selector_present_and_configured(self):
         """Verify sync limit select dropdown, options, persistence key, and startSync limit parameter."""
-        self.assertIn('id="sync-limit-select"', self.html_content)
-        self.assertIn('value="20"', self.html_content)
-        self.assertIn('value="50"', self.html_content)
-        self.assertIn('value="100"', self.html_content)
-        self.assertIn('value="200"', self.html_content)
-        self.assertIn('bandcamp_hub_sync_limit', self.html_content)
-        self.assertIn('limit=', self.html_content)
+        self.assertHtmlIn('id="sync-limit-select"')
+        self.assertHtmlIn('value="20"')
+        self.assertHtmlIn('value="50"')
+        self.assertHtmlIn('value="100"')
+        self.assertHtmlIn('value="200"')
+        self.assertHtmlIn('bandcamp_hub_sync_limit')
+        self.assertHtmlIn('limit=')
 
     def test_player_dock_floating_deck_layout(self):
         """Verify player dock uses the translucent floating Deck anchored bottom-right instead of a full-width bottom bar."""
-        self.assertIn('id="player-dock"', self.html_content)
+        self.assertHtmlIn('id="player-dock"')
         dock_match = re.search(r'<footer[^>]*id="player-dock"[^>]*>', self.html_content)
         self.assertIsNotNone(dock_match)
         dock_tag = dock_match.group(0)
@@ -194,18 +193,18 @@ class TestUIRefinements(unittest.TestCase):
         self.assertNotIn('inset-x-0', dock_tag)
         self.assertIn('data-deck-mode="full"', dock_tag)
         self.assertIn('data-deck-theme="dark"', dock_tag)
-        self.assertIn('id="deck-mini-pill"', self.html_content)
-        self.assertIn('id="bpm-panel"', self.html_content)
-        self.assertIn('id="bpm-tab-tempo"', self.html_content)
-        self.assertIn('id="bpm-tab-calibrate"', self.html_content)
+        self.assertHtmlIn('id="deck-mini-pill"')
+        self.assertHtmlIn('id="bpm-panel"')
+        self.assertHtmlIn('id="bpm-tab-tempo"')
+        self.assertHtmlIn('id="bpm-tab-calibrate"')
 
     def test_sync_toast_banner_structure_and_behavior(self):
         """Verify #sync-toast-banner, openSettings link, close button, and showSyncToast handler."""
-        self.assertIn('id="sync-toast-banner"', self.html_content)
-        self.assertIn('showSyncToast', self.html_content)
-        self.assertIn('closeSyncToast', self.html_content)
-        self.assertIn('closeToast', self.html_content)
-        self.assertIn('openSettings();', self.html_content)
+        self.assertHtmlIn('id="sync-toast-banner"')
+        self.assertHtmlIn('showSyncToast')
+        self.assertHtmlIn('closeSyncToast')
+        self.assertHtmlIn('closeToast')
+        self.assertHtmlIn('openSettings();')
 
     def test_progressive_escape_hierarchy_and_popover_cleanup(self):
         """Verify closePlayer cleans up floating popovers and Escape dismisses layers in strict tiered order."""
@@ -250,30 +249,30 @@ class TestUIRefinements(unittest.TestCase):
     def test_absolute_bpm_pitch_stepper_and_fallback(self):
         """Ticket 03: Verify absolute BPM pitch stepper [-1 BPM]/[+1 BPM], 120 fallback, and absence of %."""
         # Stepper buttons must use BPM units
-        self.assertIn('>-1 BPM<', self.html_content)
-        self.assertIn('>+1 BPM<', self.html_content)
-        self.assertIn('原速 (1.0x)', self.html_content)
-        self.assertIn('nudgeBpmPitch', self.html_content)
+        self.assertHtmlIn('>-1 BPM<')
+        self.assertHtmlIn('>+1 BPM<')
+        self.assertHtmlIn('原速 (1.0x)')
+        self.assertHtmlIn('nudgeBpmPitch')
         # Pitch stepper must not contain % labels
-        self.assertNotIn('>-1%<', self.html_content)
-        self.assertNotIn('>+1%<', self.html_content)
-        self.assertNotIn('-20%', self.html_content)
-        self.assertNotIn('+20%', self.html_content)
+        self.assertHtmlNotIn('>-1%<')
+        self.assertHtmlNotIn('>+1%<')
+        self.assertHtmlNotIn('-20%')
+        self.assertHtmlNotIn('+20%')
         # 120 fallback baseline for unset base BPM
-        self.assertIn('120', self.html_content)
-        self.assertIn('(以 120 為基準)', self.html_content)
+        self.assertHtmlIn('120')
+        self.assertHtmlIn('(以 120 為基準)')
 
     def test_deferred_listened_commit_and_anchor_stabilization(self):
         """Ticket 04: Verify deferred listened commit state, commit on release transition, and closePlayer/unload hooks."""
         # 1. Pending listened state variable and helper
-        self.assertIn('pendingListenedReleaseId', self.html_content)
-        self.assertIn('commitPendingListened', self.html_content)
+        self.assertHtmlIn('pendingListenedReleaseId')
+        self.assertHtmlIn('commitPendingListened')
         # 2. 30s timer sets pending state without calling toggleListen
-        self.assertIn('pendingListenedReleaseId = rel.id', self.html_content)
+        self.assertHtmlIn('pendingListenedReleaseId = rel.id')
         # 3. Release transition commits previous pending release
-        self.assertIn('commitPendingListened(activeRelease.id)', self.html_content)
+        self.assertHtmlIn('commitPendingListened(activeRelease.id)')
         # 4. Exit hooks (closePlayer and beforeunload) flush pending commit
-        self.assertIn('beforeunload', self.html_content)
+        self.assertHtmlIn('beforeunload')
 
     def test_player_dock_header_truncation_and_dynamic_tooltips(self):
         """Verify floating Deck header maintains flex shrink guards, truncation, and dynamic full-text hover tooltips."""
@@ -288,9 +287,9 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn("truncate", artist_match.group(1))
 
         # playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
-        self.assertIn("const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;", self.html_content)
-        self.assertIn("titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;", self.html_content)
-        self.assertIn("artistLink.title = `${rel.artist} — 前往藝人頁面`;", self.html_content)
+        self.assertHtmlIn("const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;")
+        self.assertHtmlIn("titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;")
+        self.assertHtmlIn("artistLink.title = `${rel.artist} — 前往藝人頁面`;")
 
     def test_player_dock_right_utility_toggles_fixed_dimensions(self):
         """Ticket 02: Verify Mute and Starred utility buttons maintain fixed w-8 h-8 square geometry across initial markup and runtime state updates."""

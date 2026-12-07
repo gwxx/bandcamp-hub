@@ -1,93 +1,24 @@
 import json
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
+from tests.test_floating_deck_behavior import DeckHarnessSession
 
-class PlayerHarnessSession:
-    """Drives the real single-page player script in Node vm bridged to FastAPI TestClient."""
+
+class PlayerHarnessSession(DeckHarnessSession):
+    """Drives the real single-page player script in the shared Node vm host bridged to FastAPI TestClient."""
 
     def __init__(self, client: TestClient, initial_audition_history=None):
-        self.client = client
-        self._cmd_id = 0
-        harness_path = Path(__file__).parent / "js_player_harness.js"
-        self.proc = subprocess.Popen(
-            ["node", str(harness_path)],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-        )
-        html = self.client.get("/").text
-        self.state = self._send_cmd(
-            {"type": "init", "html": html, "initialAuditionHistory": initial_audition_history}
-        )
-
-    def _send_cmd(self, payload: dict) -> dict:
-        self._cmd_id += 1
-        cmd_id = self._cmd_id
-        payload["cmdId"] = cmd_id
-        self.proc.stdin.write(json.dumps(payload) + "\n")
-        self.proc.stdin.flush()
-
-        while True:
-            line = self.proc.stdout.readline()
-            if not line:
-                err = self.proc.stderr.read()
-                raise RuntimeError(f"Node harness exited unexpectedly: {err}")
-            msg = json.loads(line)
-            if msg["type"] == "http_request":
-                method = msg["method"]
-                url = msg["url"]
-                headers = msg.get("headers") or {}
-                body = msg.get("body")
-                resp = self.client.request(
-                    method,
-                    url,
-                    content=body.encode("utf-8") if isinstance(body, str) else body,
-                    headers=headers,
-                )
-                reply = {
-                    "type": "http_response",
-                    "rpcId": msg["rpcId"],
-                    "status": resp.status_code,
-                    "body": resp.text,
-                }
-                self.proc.stdin.write(json.dumps(reply) + "\n")
-                self.proc.stdin.flush()
-            elif msg["type"] == "cmd_done" and msg["cmdId"] == cmd_id:
-                self.state = msg["state"]
-                return self.state
-            elif msg["type"] == "cmd_error" and msg["cmdId"] == cmd_id:
-                raise AssertionError(f"Player harness error: {msg['error']}")
-
-    def act(self, action: str, **kwargs) -> dict:
-        return self._send_cmd({"type": "action", "action": action, **kwargs})
+        super().__init__(client, initial_audition_history=initial_audition_history)
 
     def card_by_id(self, release_id: int) -> dict | None:
         for c in self.state["cards"]:
             if c["id"] == release_id:
                 return c
         return None
-
-    def close(self):
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            try:
-                self.proc.wait(timeout=2)
-            except Exception:
-                self.proc.kill()
-        if self.proc:
-            for stream in (self.proc.stdin, self.proc.stdout, self.proc.stderr):
-                try:
-                    if stream:
-                        stream.close()
-                except Exception:
-                    pass
 
 
 class TestPlaybackCurationBehavior(unittest.TestCase):
