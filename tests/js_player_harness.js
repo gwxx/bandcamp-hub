@@ -18,7 +18,7 @@
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
-//     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration?, hold? } | hover_mini_progress { pct, leave? }
+//     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
 //   Browser / Timing / Input:
 //     drag_deck { targetId?, selector?, startX, startY, endX, endY } | set_mock_full_deck_height { height }
 //     resize_window { width, height } | focus_element { id } | press_key { key, code? }
@@ -939,10 +939,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const miniMeta = doc.getElementById('deck-mini-meta');
         const miniProgressContainer = doc.getElementById('deck-mini-progress-container');
         const miniProgressFill = doc.getElementById('deck-mini-progress-fill');
-        const miniProgressThumb = doc.getElementById('deck-mini-progress-thumb');
         const miniHoverTooltip = doc.getElementById('deck-mini-hover-tooltip');
         const fullCard = doc.getElementById('deck-full-card');
-        const tempoDrawer = doc.getElementById('tempo-adjust-drawer');
         const bpmPanel = doc.getElementById('bpm-panel');
         const bpmTempoTab = doc.getElementById('bpm-tab-tempo');
         const bpmCalibrateTab = doc.getElementById('bpm-tab-calibrate');
@@ -1115,8 +1113,6 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             miniMetaText: miniMeta ? miniMeta.innerText.trim() : '',
             miniProgressFillWidth: miniProgressFill ? (miniProgressFill.style.width || '') : '',
             miniProgressNoDrag: Boolean(miniProgressContainer && miniProgressContainer.dataset.noDrag !== undefined),
-            miniProgressClasses: miniProgressContainer ? miniProgressContainer.className : '',
-            miniProgressThumbVisible: Boolean(miniProgressThumb && miniProgressThumb.classList.contains('opacity-100')),
             miniHoverTooltipVisible: Boolean(miniHoverTooltip && !miniHoverTooltip.classList.contains('hidden')),
             miniHoverTooltipText: miniHoverTooltip ? miniHoverTooltip.innerText.trim() : '',
             miniHoverTooltipPlacement: miniHoverTooltip ? (miniHoverTooltip.dataset.tooltipPlacement || 'top') : 'top',
@@ -1126,7 +1122,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             bpmTempoTabVisible: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden') && bpmTempoTab && !bpmTempoTab.classList.contains('hidden')),
             bpmCalibrateTabVisible: Boolean(bpmPanel && !bpmPanel.classList.contains('hidden') && bpmCalibrateTab && !bpmCalibrateTab.classList.contains('hidden')),
             hasStandaloneTempoBtn: Boolean(doc.getElementById('deck-btn-tempo')),
-            hasLegacyTempoDrawer: Boolean(tempoDrawer),
+            hasLegacyTempoDrawer: Boolean(doc.getElementById('tempo-adjust-drawer')),
             hasLegacySaveStagedBtn: Boolean(doc.getElementById('btn-save-staged-bpm')),
             bpmToggleChevron: bpmToggleChevron ? bpmToggleChevron.innerText.trim() : '',
             bpmToggleTooltip: bpmToggleBtn ? (bpmToggleBtn.title || '') : '',
@@ -1134,7 +1130,6 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             customBpmInputValue: customBpmInput ? String(customBpmInput.value || '') : '',
             tapTempoLabel: tapTempoLabel ? tapTempoLabel.innerText.trim() : '',
             keyEditorOpen: Boolean(keyEditor && !keyEditor.classList.contains('hidden')),
-            tempoDrawerOpen: Boolean(tempoDrawer && !tempoDrawer.classList.contains('hidden')),
             keyLock: Boolean(keyLockInput ? keyLockInput.checked : (audioEl ? audioEl.preservesPitch : true)),
             tempoRange: dock ? (dock.dataset.tempoRange || 'standard') : 'standard',
             pitchSliderMin: pitchSlider ? parseFloat(pitchSlider.attributes.min || pitchSlider.min || '0.8') : 0.8,
@@ -1331,9 +1326,7 @@ rl.on('line', async (line) => {
                 const midY = rect.top + 8;
                 container.dispatchEvent('mousedown', { clientX: startX, clientY: midY, button: 0 });
                 windowObj.dispatchEvent('mousemove', { clientX: endX, clientY: midY });
-                if (msg.hold !== true) {
-                    windowObj.dispatchEvent('mouseup', { clientX: endX, clientY: midY });
-                }
+                windowObj.dispatchEvent('mouseup', { clientX: endX, clientY: midY });
             } else if (act === 'hover_mini_progress') {
                 const container = doc.getElementById('deck-mini-progress-container');
                 if (!container) throw new Error('deck-mini-progress-container not found');

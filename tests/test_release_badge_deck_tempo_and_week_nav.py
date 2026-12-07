@@ -355,10 +355,29 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertIn("128", st_pitched["bpmToggleTooltip"])
         self.assertIn("1.05x", st_pitched["bpmToggleTooltip"])
 
-        # Reset back to 1.0x restores concise format
+        # Reset back to 1.0x restores concise format; +1/-1 BPM pitch nudge adjusts playbackRate with zero DB writes
         st_reset = s.act("click_pitch_reset")
         self.assertEqual(st_reset["dockBpmText"], "128 BPM")
         self.assertFalse(st_reset["dockBpmPitched"])
+        st_nudge_up = s.act("click_pitch_nudge", delta=1)
+        self.assertGreater(st_nudge_up["audioPlaybackRate"], 1.0)
+        self.assertEqual(len([f for f in st_nudge_up["fetchLog"] if f["method"] == "PATCH"]), len(patch_before))
+        s.act("click_pitch_nudge", delta=-1)
+        s.act("click_pitch_reset")
+
+        # Pressing Escape while focused inside #bpm-panel controls (slider / checkbox / input) closes #bpm-panel cleanly
+        for ctrl_id in ("bpm-pitch-slider", "tempo-key-lock"):
+            s.act("focus_element", id=ctrl_id)
+            st_esc_ctrl = s.act("press_key", key="Escape")
+            self.assertFalse(st_esc_ctrl["bpmPanelOpen"])
+            self.assertTrue(st_esc_ctrl["dockOpen"])
+            s.act("click_bpm_toggle")
+        s.act("click_tempo_tab", tab="calibrate")
+        s.act("focus_element", id="custom-bpm-input")
+        st_esc_input = s.act("press_key", key="Escape")
+        self.assertFalse(st_esc_input["bpmPanelOpen"])
+        self.assertTrue(st_esc_input["dockOpen"])
+        s.act("click_bpm_toggle")
 
         # Mutual exclusion: opening Key editor closes unified Tempo & BPM panel and vice versa
         st_key = s.act("click_key_editor_toggle")
@@ -438,6 +457,13 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertEqual(st_modal_t["tapTempoLabel"], "Tap (1)")
         s.act("press_key", key="Escape")  # dismiss settings modal
 
+        # Clicking Tap button directly also previews BPM without DB write
+        s.act("advance_time", ms=2500)
+        s.act("click_tap_tempo")
+        s.act("advance_time", ms=500)
+        st_btn_tap = s.act("click_tap_tempo")
+        self.assertEqual(st_btn_tap["customBpmInputValue"], "120")
+
         # Pressing +1 / ÷2 saves & locks immediately as well
         st_plus = s.act("click_bpm_nudge", delta=1)
         self.assertEqual(st_plus["dockBpmText"], "127.5 BPM")
@@ -458,6 +484,45 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_ke = s.act("press_key", key="Escape")
         self.assertFalse(st_ke["keyEditorOpen"])
         self.assertTrue(st_ke["dockOpen"])
+
+    @patch("httpx.AsyncClient")
+    def test_manual_reanalyze_respects_server_bpm_lock_and_guards_track_switch(self, mock_client_cls):
+        # 1st=Track 0 locked re-analyze (200), 2nd=Track 0 mid-flight re-analyze (200), 3rd=Track 1 auto-analyze (502 so Track 1 stays unanalyzed)
+        mock_client_cls.return_value = make_mock_httpx_client_factory(statuses=[200, 200, 502])
+        s = self._new_session(
+            initial_storage={"bc_hub_auto_preload": "false"},
+            mock_worker_config={
+                "delayMs": 120,
+                "defaultResult": {
+                    "bpm": 142.0,
+                    "bpm_confidence": "high",
+                    "key1": "8A",
+                    "key1_confidence": "high",
+                    "waveform": WF_SAMPLE,
+                    "analysis_status": "complete",
+                },
+            },
+        )
+        # Lock Track 0 of Release 2 manually at 130 BPM
+        s.act("click_card", releaseId=2)
+        s.act("click_bpm_toggle")
+        s.act("click_tempo_tab", tab="calibrate")
+        st_locked = s.act("set_custom_bpm_input", value="130", submitEnter=True)
+        self.assertEqual(st_locked["dockBpmText"], "130 BPM")
+
+        # Re-analyze Track 0 (worker returns 142 BPM): server preserves bpm_locked=130 -> UI must stay 130 BPM!
+        s.act("click_manual_analyze_btn")
+        st_re = s.act("advance_time", ms=200)
+        self.assertEqual(st_re["dockBpmText"], "130 BPM")
+        self.assertEqual(st_re["baseBpmText"], "130")
+
+        # Start manual analysis on Track 0, then switch to unanalyzed Track 1 mid-flight -> Track 1 must NOT leak Track 0's BPM!
+        s.act("click_manual_analyze_btn")
+        s.act("advance_time", ms=40)
+        s.act("click_deck_track", trackIndex=1)
+        st_switched = s.act("advance_time", ms=200)
+        self.assertEqual(st_switched["dockBpmText"], "-- BPM")
+        self.assertEqual(st_switched["baseBpmText"], "--")
 
     # --- Ticket 04: Complete ISO Week Date Range Layout ---
 
@@ -588,10 +653,14 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_kb = s.act("press_key", key="ArrowDown")  # crosses into 4 (W48)
         self.assertEqual(st_kb["activeSidebarWeek"], "2026-W48")
 
-        # Switching to starred filter (only W49 and W01 remain) recomputes active week cleanly
+        # Switching to starred filter (only W49 and W01 remain) clears any active click-lock so subsequent scrolls follow Scroll-Spy
+        s.act("click_sidebar_week", week="2026-W48")  # arms 650ms click-lock on W48
         s.act("scroll_window", scrollY=0)
         st_star = s.act("click_filter", filter="starred")
         self.assertEqual(st_star["activeSidebarWeek"], "2026-W49")
+        # Scroll within the original 650ms window -> must NOT snap back to stale clicked W48!
+        st_star_scroll = s.act("scroll_window", scrollY=1260)
+        self.assertEqual(st_star_scroll["activeSidebarWeek"], "2026-W01")
 
         # Empty search result clears active week cleanly without error
         st_empty = s.act("set_search", query="NON_EXISTENT_XYZ_999")

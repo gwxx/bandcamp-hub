@@ -2380,13 +2380,16 @@
             const unlockBpmBtn = document.getElementById('btn-unlock-bpm');
             if (unlockBpmBtn) unlockBpmBtn.classList.toggle('hidden', !(tr && tr.bpm_locked));
             const statusTag = document.getElementById('bpm-status-tag');
-            if (statusTag && tr) {
-                if (tr.bpm_locked) {
+            if (statusTag) {
+                if (tr && tr.bpm_locked) {
                     statusTag.innerText = '已手動鎖定';
                     statusTag.className = 'text-[10px] text-amber-400 font-bold';
-                } else if (tr.bpm) {
+                } else if (trackHasBpm) {
                     statusTag.innerText = '已自動快取';
                     statusTag.className = 'text-[10px] text-emerald-400 font-semibold';
+                } else {
+                    statusTag.innerText = '未設定';
+                    statusTag.className = 'text-[10px] text-zinc-500';
                 }
             }
             syncMiniPillUI();
@@ -3174,11 +3177,28 @@
                     });
                     showRateLimitBackoff(outcome.retryAfter);
                     triggerHUD('⚠️', 'Bandcamp 限速中，已暫停重試');
-                } else if (estimatedBpm && estimatedBpm >= 40 && estimatedBpm <= 300) {
-                    const formatted = syncActiveTrackBaseBpm(estimatedBpm);
-                    updateBpmUI();
-                    triggerHUD('🔍', `BPM 分析完成: ${formatted}`);
-                } else {
+                } else if (outcome && outcome.ok) {
+                    const syncedRel = resolveReleaseById(targetRel.id) || targetRel;
+                    const syncedTrack = (syncedRel.tracks || [])[targetTrackIdx];
+                    const resolvedBpm = (syncedTrack && syncedTrack.bpm !== undefined && syncedTrack.bpm !== null)
+                        ? parseFloat(syncedTrack.bpm)
+                        : estimatedBpm;
+                    const stillActive = Boolean(activeRelease && activeRelease.id === targetRel.id && activeTrackIndex === targetTrackIdx);
+                    if (stillActive) {
+                        if (resolvedBpm && resolvedBpm >= 40 && resolvedBpm <= 300) {
+                            const formatted = syncActiveTrackBaseBpm(resolvedBpm);
+                            updateBpmUI();
+                            updateDeckAnalysisReadout();
+                            if (syncedTrack && syncedTrack.bpm_locked) {
+                                triggerHUD('🔒', `BPM 維持手動鎖定: ${formatted}`);
+                            } else {
+                                triggerHUD('🔍', `BPM 分析完成: ${formatted}`);
+                            }
+                        } else {
+                            triggerHUD('⚠️', '無法準確分析 BPM，請手動自訂');
+                        }
+                    }
+                } else if (activeRelease && activeRelease.id === targetRel.id && activeTrackIndex === targetTrackIdx) {
                     triggerHUD('⚠️', '無法準確分析 BPM，請手動自訂');
                 }
             } finally {
@@ -3527,12 +3547,16 @@
                 return Boolean(audio && audio.duration && !isNaN(audio.duration) && audio.duration > 0);
             }
 
-            function seekFromEvent(e) {
-                if (!hasValidDuration()) return;
+            function getPointerMetrics(e) {
                 const rect = container.getBoundingClientRect();
                 const width = rect.width > 0 ? rect.width : defaultWidth;
-                const clickX = Math.max(0, Math.min(width, (e.clientX || 0) - rect.left));
-                const pct = clickX / width;
+                const x = Math.max(0, Math.min(width, (e.clientX || 0) - rect.left));
+                return { rect, x, pct: x / width };
+            }
+
+            function seekFromEvent(e) {
+                if (!hasValidDuration()) return;
+                const { pct } = getPointerMetrics(e);
                 audio.currentTime = pct * audio.duration;
                 updateProgressUI(pct * 100, audio.currentTime);
             }
@@ -3571,10 +3595,7 @@
                     tooltip.classList.add('hidden');
                     return;
                 }
-                const rect = container.getBoundingClientRect();
-                const width = rect.width > 0 ? rect.width : defaultWidth;
-                const hoverX = Math.max(0, Math.min(width, (e.clientX || 0) - rect.left));
-                const pct = hoverX / width;
+                const { rect, x: hoverX, pct } = getPointerMetrics(e);
                 const hoverTime = pct * audio.duration;
 
                 if (flipTooltipTopThreshold !== null) {
@@ -3945,8 +3966,30 @@
             });
         }
 
+        function lockSidebarWeekTemporarily(weekStr, { scrollSidebarIntoView = false, durationMs = 650 } = {}) {
+            if (!weekStr) return;
+            weekScrollLockTarget = weekStr;
+            if (weekScrollLockTimer) clearTimeout(weekScrollLockTimer);
+            weekScrollLockTimer = setTimeout(() => {
+                weekScrollLockTarget = null;
+                weekScrollLockTimer = null;
+            }, durationMs);
+            setActiveSidebarWeek(weekStr, { scrollSidebarIntoView });
+        }
+
+        function activateWeekForRelease(rel) {
+            const targetWeek = rel && (rel.iso_week || rel.week);
+            if (targetWeek) {
+                lockSidebarWeekTemporarily(targetWeek, { scrollSidebarIntoView: true });
+            } else {
+                updateActiveIsoWeek({ ignoreLock: true });
+            }
+        }
+
         function updateActiveIsoWeek({ ignoreLock = false, scrollSidebarIntoView = true } = {}) {
-            if (!ignoreLock && weekScrollLockTarget) {
+            if (ignoreLock) {
+                clearWeekScrollLock();
+            } else if (weekScrollLockTarget) {
                 setActiveSidebarWeek(weekScrollLockTarget, { scrollSidebarIntoView: false });
                 return;
             }
@@ -4015,13 +4058,7 @@
                 row.addEventListener('click', (e) => {
                     if (e && e.preventDefault) e.preventDefault();
                     const targetSec = document.getElementById(`week-${w.week}`);
-                    weekScrollLockTarget = w.week;
-                    if (weekScrollLockTimer) clearTimeout(weekScrollLockTimer);
-                    weekScrollLockTimer = setTimeout(() => {
-                        weekScrollLockTarget = null;
-                        weekScrollLockTimer = null;
-                    }, 650);
-                    setActiveSidebarWeek(w.week, { scrollSidebarIntoView: false });
+                    lockSidebarWeekTemporarily(w.week, { scrollSidebarIntoView: false });
                     if (targetSec && targetSec.scrollIntoView) {
                         targetSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }
@@ -4492,7 +4529,7 @@
                 selectedReleaseId = activeRelease.id;
                 updateCardHighlights();
                 flatCards[idx].element.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                updateActiveIsoWeek({ ignoreLock: true });
+                activateWeekForRelease(flatCards[idx].data);
             }
         }
 
@@ -4613,28 +4650,12 @@
             listenBtn.onclick = () => toggleListen(rel.id);
             syncReleaseCurationUI(rel.id, isListenedOrPending, rel.is_starred, pendingListenedReleaseId === rel.id ? '已聽 (切換時歸檔)' : null);
 
-            // 初始化 DJ BPM 狀態 (同步目前曲目之基準節奏或待分析狀態)
-            const statusTag = document.getElementById('bpm-status-tag');
+            // 初始化 DJ BPM 狀態 (狀態標籤統一由下方 updateDeckAnalysisReadout 維護)
             const singleTrack = tracks.length <= 1;
-            if (track && track.bpm && !isNaN(parseFloat(track.bpm)) && parseFloat(track.bpm) > 0) {
-                syncActiveTrackBaseBpm(track.bpm);
-                if (statusTag) {
-                    statusTag.innerText = track.bpm_locked ? '已手動鎖定' : '已自動快取';
-                    statusTag.className = track.bpm_locked ? 'text-[10px] text-amber-400 font-bold' : 'text-[10px] text-emerald-400 font-semibold';
-                }
-            } else if (singleTrack && rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
-                syncActiveTrackBaseBpm(rel.bpm);
-                if (statusTag) {
-                    statusTag.innerText = '已自動快取';
-                    statusTag.className = 'text-[10px] text-emerald-400 font-semibold';
-                }
-            } else {
-                syncActiveTrackBaseBpm(null);
-                if (statusTag) {
-                    statusTag.innerText = '未設定';
-                    statusTag.className = 'text-[10px] text-zinc-500';
-                }
-            }
+            const initialTrackBpm = (track && track.bpm && !isNaN(parseFloat(track.bpm)) && parseFloat(track.bpm) > 0)
+                ? track.bpm
+                : (singleTrack && rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0 ? rel.bpm : null);
+            syncActiveTrackBaseBpm(initialTrackBpm);
 
             // 更新 DJ BPM、雙調性顯示與分析狀態
             updateBpmUI();
@@ -4985,14 +5006,20 @@
                     : '';
                 if (['input', 'textarea', 'select'].includes(activeTag)) {
                     if (e.key === 'Escape') {
-                        const activeId = document.activeElement ? document.activeElement.id : '';
-                        document.activeElement.blur();
+                        const activeEl = document.activeElement;
+                        const activeId = activeEl ? activeEl.id : '';
+                        const inBpmPanel = Boolean(activeEl && activeEl.closest && activeEl.closest('#bpm-panel'));
+                        const inKeyEditor = Boolean(activeId === 'deck-key-select' || (activeEl && activeEl.closest && activeEl.closest('#deck-key-editor')));
+                        if (activeEl && activeEl.blur) activeEl.blur();
                         if (activeId === 'search-input') {
                             document.getElementById('search-input').value = '';
                             currentQuery = '';
                             document.getElementById('clear-search').classList.add('hidden');
                             fetchReleases();
-                        } else if (activeId === 'deck-key-select') {
+                        } else if (inBpmPanel) {
+                            e.preventDefault();
+                            closeBpmPanel();
+                        } else if (inKeyEditor) {
                             e.preventDefault();
                             closeKeyEditor();
                         }
@@ -5136,6 +5163,7 @@
         }
 
         function updateCardHighlights({ scrollToSelected = false, scrollToActive = false } = {}) {
+            let scrolledRelease = null;
             flatCards.forEach((c) => {
                 const isActive = Boolean(activeRelease && c.data.id === activeRelease.id);
                 const isSelected = Boolean(selectedReleaseId !== null && c.data.id === selectedReleaseId);
@@ -5145,15 +5173,19 @@
                     c.element.classList.remove('opacity-55');
                     if (scrollToActive) {
                         c.element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                        scrolledRelease = c.data;
                     }
                 } else if (Boolean(c.data.is_listened || pendingListenedReleaseId === c.data.id)) {
                     c.element.classList.add('opacity-55');
                 }
                 if (isSelected && scrollToSelected) {
                     c.element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                    scrolledRelease = c.data;
                 }
             });
-            if (scrollToSelected || scrollToActive) {
+            if (scrolledRelease) {
+                activateWeekForRelease(scrolledRelease);
+            } else if (scrollToSelected || scrollToActive) {
                 updateActiveIsoWeek({ ignoreLock: true });
             }
         }

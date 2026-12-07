@@ -105,8 +105,8 @@ class TestUIRefinements(unittest.TestCase):
         # 70-200 BPM normalization loop
         self.assertIn("while (bpm < 70) bpm *= 2;", self.html_content)
         self.assertIn("while (bpm > 200) bpm /= 2;", self.html_content)
-        # Analysis post-check ceiling at 300 BPM
-        self.assertIn("estimatedBpm <= 300", self.html_content)
+        # Analysis post-check ceiling at 300 BPM (server-authoritative resolved BPM)
+        self.assertIn("resolvedBpm <= 300", self.html_content)
         # Unified single-step Base BPM save model (legacy two-step save button removed)
         self.assertNotIn('id="btn-save-staged-bpm"', self.html_content)
         self.assertIn('id="btn-apply-custom-bpm"', self.html_content)
