@@ -662,12 +662,12 @@
                             <button id="btn-unlock-bpm" type="button" onclick="unlockActiveTrackBpm()" class="hidden py-1.5 px-2.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 text-[11px] font-bold transition flex-shrink-0" title="解除手動鎖定以允許重新分析">🔓 解鎖 BPM</button>
                         </div>
 
-                        <div id="bpm-staged-container" class="space-y-2 pt-0.5">
+                        <div id="bpm-calibration-controls" class="space-y-2 pt-0.5">
                             <div class="flex items-center justify-between gap-1">
                                 <button id="btn-bpm-half" type="button" onclick="scaleActiveTrackBpm(0.5)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="半速校正並鎖定 (÷2)">÷2</button>
                                 <button id="btn-bpm-minus1" type="button" onclick="nudgeActiveTrackBpm(-1)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="減少 1 BPM 並鎖定">-1</button>
                                 <div class="flex-1 text-center font-bold text-sm text-bc-400 tracking-wider">
-                                    <span id="staged-bpm-val">--</span> <span class="text-[10px] deck-muted font-normal">BPM</span>
+                                    <span id="base-bpm-val">--</span> <span class="text-[10px] deck-muted font-normal">BPM</span>
                                 </div>
                                 <button id="btn-bpm-plus1" type="button" onclick="nudgeActiveTrackBpm(1)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="增加 1 BPM 並鎖定">+1</button>
                                 <button id="btn-bpm-double" type="button" onclick="scaleActiveTrackBpm(2)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="倍速校正並鎖定 (×2)">×2</button>
@@ -925,7 +925,7 @@
             else if ((rel.bpm !== null && rel.bpm !== undefined) || rel.key) state = 'partial';
             return { state, completed, partial, failed, total };
         }
-        let stagedBpm = null;
+        let activeTrackBaseBpm = null;
         let isAnalyzingBpm = false;
         let pendingListenedReleaseId = null;
         let pendingTimelineRefresh = false;
@@ -1468,6 +1468,8 @@
             if (deckMode !== 'mini') deckPreMiniMode = deckMode;
             const menu = document.getElementById('deck-settings-menu');
             if (menu) menu.classList.add('hidden');
+            closeBpmPanel();
+            closeKeyEditor();
             applyDeckMode('mini', true);
         }
 
@@ -1632,17 +1634,24 @@
             }
         }
 
+        function syncActiveTrackBaseBpm(bpm) {
+            const parsed = (bpm !== null && bpm !== undefined && bpm !== '') ? parseFloat(bpm) : NaN;
+            const isValid = !isNaN(parsed) && parsed > 0;
+            activeTrackBaseBpm = isValid ? parsed : null;
+            const formatted = isValid ? formatInlineBpmValue(parsed) : '';
+            const valEl = document.getElementById('base-bpm-val');
+            if (valEl) valEl.innerText = isValid ? formatted : '--';
+            const customInput = document.getElementById('custom-bpm-input');
+            if (customInput) customInput.value = formatted;
+            return formatted;
+        }
+
         async function applyManualTrackBpmOverride(nextBpm) {
             if (!activeRelease) return;
             const val = validateBpm(nextBpm);
             if (val === null) return;
             const normalized = parseFloat(val.toFixed(1));
-            stagedBpm = normalized;
-            const formatted = formatInlineBpmValue(normalized);
-            const stagedValEl = document.getElementById('staged-bpm-val');
-            if (stagedValEl) stagedValEl.innerText = formatted;
-            const customInput = document.getElementById('custom-bpm-input');
-            if (customInput) customInput.value = formatted;
+            const formatted = syncActiveTrackBaseBpm(normalized);
 
             const tracks = activeRelease.tracks || [];
             if (tracks.length > 0) {
@@ -2052,7 +2061,7 @@
         }
 
         function getResolvedBaseBpmOrNull() {
-            if (stagedBpm !== null && !isNaN(stagedBpm) && stagedBpm > 0) return stagedBpm;
+            if (activeTrackBaseBpm !== null && !isNaN(activeTrackBaseBpm) && activeTrackBaseBpm > 0) return activeTrackBaseBpm;
             const tr = getActiveTrackObj();
             if (tr && tr.bpm !== undefined && tr.bpm !== null && !isNaN(parseFloat(tr.bpm)) && parseFloat(tr.bpm) > 0) {
                 return parseFloat(tr.bpm);
@@ -2465,12 +2474,7 @@
                 activeRelease.key = targetRel.key;
                 activeRelease.analysis_completeness = data.completeness;
                 if (activeTrackIndex === trackIdx && data.track && data.track.bpm) {
-                    stagedBpm = parseFloat(data.track.bpm);
-                    const formatted = formatInlineBpmValue(stagedBpm);
-                    const stagedValEl = document.getElementById('staged-bpm-val');
-                    if (stagedValEl) stagedValEl.innerText = formatted;
-                    const customInput = document.getElementById('custom-bpm-input');
-                    if (customInput) customInput.value = formatted;
+                    syncActiveTrackBaseBpm(data.track.bpm);
                 }
                 updateBpmUI();
                 updateDeckAnalysisReadout();
@@ -2770,9 +2774,7 @@
                     clearRateLimitBackoffUI();
                     const syncedTrack = (rel.tracks || [])[job.trackIdx];
                     if (activeRelease && activeRelease.id === rel.id && activeTrackIndex === job.trackIdx && syncedTrack && syncedTrack.bpm) {
-                        stagedBpm = parseFloat(syncedTrack.bpm);
-                        const stagedValEl = document.getElementById('staged-bpm-val');
-                        if (stagedValEl) stagedValEl.innerText = stagedBpm;
+                        syncActiveTrackBaseBpm(syncedTrack.bpm);
                         updateBpmUI();
                     }
                 }
@@ -3173,11 +3175,9 @@
                     showRateLimitBackoff(outcome.retryAfter);
                     triggerHUD('⚠️', 'Bandcamp 限速中，已暫停重試');
                 } else if (estimatedBpm && estimatedBpm >= 40 && estimatedBpm <= 300) {
-                    stagedBpm = estimatedBpm;
-                    const stagedValEl = document.getElementById('staged-bpm-val');
-                    if (stagedValEl) stagedValEl.innerText = stagedBpm;
+                    const formatted = syncActiveTrackBaseBpm(estimatedBpm);
                     updateBpmUI();
-                    triggerHUD('🔍', `BPM 分析完成: ${stagedBpm}`);
+                    triggerHUD('🔍', `BPM 分析完成: ${formatted}`);
                 } else {
                     triggerHUD('⚠️', '無法準確分析 BPM，請手動自訂');
                 }
@@ -3194,7 +3194,7 @@
             if (btn) {
                 btn.disabled = false;
                 btn.classList.remove('animate-pulse');
-                btn.title = "此 BPM 將作為此 Release 之基準節奏";
+                btn.title = "分析並快取目前播放曲目之基準 BPM";
             }
             if (hasBaseBpm()) {
                 if (icon) icon.innerText = '🔄';
@@ -3262,13 +3262,14 @@
             }, 2000);
         }
 
-        // 自訂 BPM 輸入框防呆：按 T/t 切換至打拍測速、按 Enter 直接套用儲存
+        // 自訂 BPM 輸入框防呆：按 T/t 切換至打拍測速、按 Enter 直接套用儲存（阻止冒泡避免重複觸發全域鍵盤事件）
         function setupCustomBpmInputDefense() {
             const input = document.getElementById('custom-bpm-input');
             if (!input) return;
             input.addEventListener('keydown', (e) => {
                 if (e.key === 't' || e.key === 'T') {
                     e.preventDefault();
+                    if (e.stopPropagation) e.stopPropagation();
                     input.blur();
                     const btnTap = document.getElementById('btn-tap-tempo');
                     if (btnTap) {
@@ -3277,6 +3278,7 @@
                     handleTapTempo();
                 } else if (e.key === 'Enter') {
                     e.preventDefault();
+                    if (e.stopPropagation) e.stopPropagation();
                     applyCustomBpmInput();
                 }
             });
@@ -3507,12 +3509,17 @@
             syncActiveListMiniWaveform(pct / 100, false);
         }
 
-        // 傳統線性進度條控制器（含 Mini Pill 互動時間拖曳條）
-        function setupMiniProgressBar() {
-            const container = document.getElementById('deck-mini-progress-container');
-            const tooltip = document.getElementById('deck-mini-hover-tooltip');
-            const thumb = document.getElementById('deck-mini-progress-thumb');
-            const rail = document.getElementById('deck-mini-progress-rail');
+        // 共用線性進度條互動綁定（Full/Compact Deck 與 Mini Pill 共用）
+        function bindLinearProgressScrubber({
+            container,
+            tooltip = null,
+            thumb = null,
+            rail = null,
+            defaultWidth = 300,
+            stopMouseDownPropagation = false,
+            flipTooltipTopThreshold = null,
+            activeRailClass = null
+        }) {
             if (!container) return;
             let isDragging = false;
 
@@ -3523,7 +3530,7 @@
             function seekFromEvent(e) {
                 if (!hasValidDuration()) return;
                 const rect = container.getBoundingClientRect();
-                const width = rect.width > 0 ? rect.width : 180;
+                const width = rect.width > 0 ? rect.width : defaultWidth;
                 const clickX = Math.max(0, Math.min(width, (e.clientX || 0) - rect.left));
                 const pct = clickX / width;
                 audio.currentTime = pct * audio.duration;
@@ -3536,11 +3543,11 @@
 
             container.addEventListener('mousedown', (e) => {
                 if (e.button !== undefined && e.button !== 0) return;
-                if (e.stopPropagation) e.stopPropagation();
+                if (stopMouseDownPropagation && e.stopPropagation) e.stopPropagation();
                 if (!hasValidDuration()) return;
                 isDragging = true;
                 if (thumb) thumb.classList.add('opacity-100');
-                if (rail) rail.classList.add('h-1.5');
+                if (rail && activeRailClass) rail.classList.add(activeRailClass);
                 seekFromEvent(e);
             });
 
@@ -3554,7 +3561,7 @@
                 if (isDragging) {
                     isDragging = false;
                     if (thumb) thumb.classList.remove('opacity-100');
-                    if (rail) rail.classList.remove('h-1.5');
+                    if (rail && activeRailClass) rail.classList.remove(activeRailClass);
                 }
             });
 
@@ -3565,17 +3572,19 @@
                     return;
                 }
                 const rect = container.getBoundingClientRect();
-                const width = rect.width > 0 ? rect.width : 180;
+                const width = rect.width > 0 ? rect.width : defaultWidth;
                 const hoverX = Math.max(0, Math.min(width, (e.clientX || 0) - rect.left));
                 const pct = hoverX / width;
                 const hoverTime = pct * audio.duration;
 
-                const flipBelow = rect.top < 48;
-                tooltip.dataset.tooltipPlacement = flipBelow ? 'bottom' : 'top';
-                tooltip.classList.toggle('bottom-full', !flipBelow);
-                tooltip.classList.toggle('mb-1', !flipBelow);
-                tooltip.classList.toggle('top-full', flipBelow);
-                tooltip.classList.toggle('mt-1', flipBelow);
+                if (flipTooltipTopThreshold !== null) {
+                    const flipBelow = rect.top < flipTooltipTopThreshold;
+                    tooltip.dataset.tooltipPlacement = flipBelow ? 'bottom' : 'top';
+                    tooltip.classList.toggle('bottom-full', !flipBelow);
+                    tooltip.classList.toggle('mb-1', !flipBelow);
+                    tooltip.classList.toggle('top-full', flipBelow);
+                    tooltip.classList.toggle('mt-1', flipBelow);
+                }
                 tooltip.innerText = formatTime(hoverTime);
                 tooltip.style.left = `${hoverX}px`;
                 tooltip.classList.remove('hidden');
@@ -3587,59 +3596,21 @@
         }
 
         function setupProgressBar() {
-            setupMiniProgressBar();
-            const container = document.getElementById('progress-bar-container');
-            const tooltip = document.getElementById('progress-hover-tooltip');
-            const thumb = document.getElementById('progress-bar-thumb');
-            let isDragging = false;
-
-            function updateFromEvent(e) {
-                if (!audio.duration || isNaN(audio.duration) || audio.duration <= 0) return;
-                const rect = container.getBoundingClientRect();
-                const clickX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-                const pct = clickX / rect.width;
-                audio.currentTime = pct * audio.duration;
-                updateProgressUI(pct * 100, audio.currentTime);
-            }
-
-            container.addEventListener('click', (e) => {
-                updateFromEvent(e);
+            bindLinearProgressScrubber({
+                container: document.getElementById('deck-mini-progress-container'),
+                tooltip: document.getElementById('deck-mini-hover-tooltip'),
+                thumb: document.getElementById('deck-mini-progress-thumb'),
+                rail: document.getElementById('deck-mini-progress-rail'),
+                defaultWidth: 180,
+                stopMouseDownPropagation: true,
+                flipTooltipTopThreshold: 48,
+                activeRailClass: 'h-1.5'
             });
-
-            container.addEventListener('mousedown', (e) => {
-                isDragging = true;
-                if (thumb) thumb.classList.add('opacity-100');
-                updateFromEvent(e);
-            });
-
-            window.addEventListener('mousemove', (e) => {
-                if (isDragging) {
-                    updateFromEvent(e);
-                }
-            });
-
-            window.addEventListener('mouseup', () => {
-                if (isDragging) {
-                    isDragging = false;
-                    if (thumb) thumb.classList.remove('opacity-100');
-                }
-            });
-
-            // 懸停時間預覽 Tooltip
-            container.addEventListener('mousemove', (e) => {
-                if (!audio.duration || isNaN(audio.duration) || audio.duration <= 0) return;
-                const rect = container.getBoundingClientRect();
-                const hoverX = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
-                const pct = hoverX / rect.width;
-                const hoverTime = pct * audio.duration;
-
-                tooltip.innerText = formatTime(hoverTime);
-                tooltip.style.left = `${hoverX}px`;
-                tooltip.classList.remove('hidden');
-            });
-
-            container.addEventListener('mouseleave', () => {
-                tooltip.classList.add('hidden');
+            bindLinearProgressScrubber({
+                container: document.getElementById('progress-bar-container'),
+                tooltip: document.getElementById('progress-hover-tooltip'),
+                thumb: document.getElementById('progress-bar-thumb'),
+                defaultWidth: 300
             });
         }
 
@@ -3900,7 +3871,8 @@
         let weekScrollSpyRaf = null;
         let weekScrollLockTarget = null;
         let weekScrollLockTimer = null;
-        const WEEK_SCROLL_SPY_READING_LINE_PX = 96;
+        // 保留 8px 容錯餘裕於 scroll-mt-24 (96px) 下方，避免高 DPI 子像素落地時誤判為上一週
+        const WEEK_SCROLL_SPY_READING_LINE_PX = 104;
 
         function clearWeekScrollLock() {
             weekScrollLockTarget = null;
@@ -4642,37 +4614,22 @@
             syncReleaseCurationUI(rel.id, isListenedOrPending, rel.is_starred, pendingListenedReleaseId === rel.id ? '已聽 (切換時歸檔)' : null);
 
             // 初始化 DJ BPM 狀態 (同步目前曲目之基準節奏或待分析狀態)
-            const stagedContainer = document.getElementById('bpm-staged-container');
             const statusTag = document.getElementById('bpm-status-tag');
-            const stagedValEl = document.getElementById('staged-bpm-val');
-            const customInput = document.getElementById('custom-bpm-input');
-
             const singleTrack = tracks.length <= 1;
             if (track && track.bpm && !isNaN(parseFloat(track.bpm)) && parseFloat(track.bpm) > 0) {
-                stagedBpm = parseFloat(track.bpm);
-                const formatted = formatInlineBpmValue(stagedBpm);
-                if (stagedContainer) stagedContainer.classList.remove('hidden');
-                if (stagedValEl) stagedValEl.innerText = formatted;
-                if (customInput) customInput.value = formatted;
+                syncActiveTrackBaseBpm(track.bpm);
                 if (statusTag) {
                     statusTag.innerText = track.bpm_locked ? '已手動鎖定' : '已自動快取';
                     statusTag.className = track.bpm_locked ? 'text-[10px] text-amber-400 font-bold' : 'text-[10px] text-emerald-400 font-semibold';
                 }
             } else if (singleTrack && rel.bpm && !isNaN(parseFloat(rel.bpm)) && parseFloat(rel.bpm) > 0) {
-                stagedBpm = parseFloat(rel.bpm);
-                const formatted = formatInlineBpmValue(stagedBpm);
-                if (stagedContainer) stagedContainer.classList.remove('hidden');
-                if (stagedValEl) stagedValEl.innerText = formatted;
-                if (customInput) customInput.value = formatted;
+                syncActiveTrackBaseBpm(rel.bpm);
                 if (statusTag) {
                     statusTag.innerText = '已自動快取';
                     statusTag.className = 'text-[10px] text-emerald-400 font-semibold';
                 }
             } else {
-                stagedBpm = null;
-                if (stagedContainer) stagedContainer.classList.remove('hidden');
-                if (stagedValEl) stagedValEl.innerText = '--';
-                if (customInput) customInput.value = '';
+                syncActiveTrackBaseBpm(null);
                 if (statusTag) {
                     statusTag.innerText = '未設定';
                     statusTag.className = 'text-[10px] text-zinc-500';
@@ -5027,14 +4984,17 @@
                     ? document.activeElement.tagName.toLowerCase()
                     : '';
                 if (['input', 'textarea', 'select'].includes(activeTag)) {
-                    if (e.key === 'Escape' && (activeTag === 'input' || activeTag === 'textarea')) {
-                        const isSearch = document.activeElement && document.activeElement.id === 'search-input';
+                    if (e.key === 'Escape') {
+                        const activeId = document.activeElement ? document.activeElement.id : '';
                         document.activeElement.blur();
-                        if (isSearch) {
+                        if (activeId === 'search-input') {
                             document.getElementById('search-input').value = '';
                             currentQuery = '';
                             document.getElementById('clear-search').classList.add('hidden');
                             fetchReleases();
+                        } else if (activeId === 'deck-key-select') {
+                            e.preventDefault();
+                            closeKeyEditor();
                         }
                     }
                     return;
@@ -5129,7 +5089,13 @@
                     openHelp();
                 } else if (e.key === 't' || e.key === 'T') {
                     const bpmPanel = document.getElementById('bpm-panel');
-                    if (bpmPanel && !bpmPanel.classList.contains('hidden') && bpmPanel.dataset.activeTab === 'calibrate') {
+                    if (
+                        !isAnyTopModalOpen() &&
+                        deckMode !== 'mini' &&
+                        bpmPanel &&
+                        !bpmPanel.classList.contains('hidden') &&
+                        bpmPanel.dataset.activeTab === 'calibrate'
+                    ) {
                         e.preventDefault();
                         handleTapTempo();
                     }

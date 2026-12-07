@@ -78,8 +78,9 @@ class TestUIRefinements(unittest.TestCase):
         """Ticket 02 & Ticket 03: Verify Track (曲目) domain term is used and Release base BPM tooltip is present."""
         # Analysis button copy must specifically designate currently playing track
         self.assertIn("分析目前播放曲目 BPM", self.html_content)
-        # Contextual tooltip must explain base BPM for Release
-        self.assertIn("此 BPM 將作為此 Release 之基準節奏", self.html_content)
+        # Contextual tooltip must describe Track-level Base BPM (per updated CONTEXT.md)
+        self.assertIn("分析並快取目前播放曲目之基準 BPM", self.html_content)
+        self.assertNotIn("此 BPM 將作為此 Release 之基準節奏", self.html_content)
         # No Chinese '歌曲' should appear in UI strings
         self.assertNotIn("首歌曲", self.html_content)
         self.assertNotIn("這首歌曲", self.html_content)

@@ -12,13 +12,13 @@
 //     click_deck_compact | click_deck_minimize | click_deck_restore | click_deck_close | click_mini_play_pause
 //     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
-//     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value } | click_apply_custom_bpm | click_tap_tempo
-//     click_key_editor_toggle | click_promote_key2 | click_unlock_bpm
+//     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
+//     click_key_editor_toggle | click_promote_key2 | click_unlock_bpm | click_dock_title | click_load_more | open_settings
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
-//     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
+//     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration?, hold? } | hover_mini_progress { pct, leave? }
 //   Browser / Timing / Input:
 //     drag_deck { targetId?, selector?, startX, startY, endX, endY } | set_mock_full_deck_height { height }
 //     resize_window { width, height } | focus_element { id } | press_key { key, code? }
@@ -26,7 +26,8 @@
 //     set_document_hidden { hidden } | clear_scroll_log | beforeunload
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
-//   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' preserving target.
+//   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree and bubbles unstopped 'keydown' to window.
+//   - ElementNode.scrollIntoView() updates window.scrollY and documentElement.scrollTop when _mockWeekLayout is configured for the target card's ISO Week section.
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
 //   - mockWorkerConfig.deferAudioMetadata = true leaves audio.duration as NaN on src change until dispatch_loadedmetadata fires.
 const fs = require('fs');
@@ -245,6 +246,9 @@ class ElementNode {
 
         if ((type === 'click' || type === 'mousedown') && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
             this.parentNode.dispatchEvent(type, Object.assign({}, extra, { _originalTarget: originalTarget }));
+        } else if (type === 'keydown' && !stopped && this.ownerDocument && this.ownerDocument._window) {
+            const winNotPrevented = this.ownerDocument._window.dispatchEvent('keydown', Object.assign({}, extra, { target: originalTarget }));
+            if (!winNotPrevented) defaultPrevented = true;
         }
         return !defaultPrevented;
     }
@@ -298,6 +302,12 @@ class ElementNode {
                 const height = layout[weekKey].height;
                 return { left: 264, top, width: 960, height, right: 1224, bottom: top + height };
             }
+            const main = this.ownerDocument && this.ownerDocument.getElementById('main-content');
+            const sections = main ? main.querySelectorAll('section').filter(s => s.id && s.id.startsWith('week-')) : [];
+            const idx = Math.max(0, sections.indexOf(this));
+            const top = 80 + idx * 600 - winScrollY;
+            const height = 560;
+            return { left: 264, top, width: 960, height, right: 1224, bottom: top + height };
         }
         if (this.id === 'timeline-weeks-scroll') {
             const sbH = (this.ownerDocument && this.ownerDocument._mockSidebarHeight) || 300;
@@ -944,8 +954,9 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const keyLockInput = doc.getElementById('tempo-key-lock');
         const settingsMenu = doc.getElementById('deck-settings-menu');
         const dockBpmText = doc.getElementById('dock-bpm-text');
+        const analyzeBtnEl = doc.getElementById('btn-analyze-bpm');
         const analyzeTextEl = doc.getElementById('analyze-text');
-        const stagedBpmValEl = doc.getElementById('staged-bpm-val');
+        const baseBpmValEl = doc.getElementById('base-bpm-val');
         const deckKey1Text = doc.getElementById('deck-key1-text');
         const deckKey2Text = doc.getElementById('deck-key2-text');
         const deckBpmDot = doc.getElementById('deck-bpm-dot');
@@ -1130,7 +1141,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             pitchSliderMax: pitchSlider ? parseFloat(pitchSlider.attributes.max || pitchSlider.max || '1.2') : 1.2,
             dockBpmText: dockBpmText ? dockBpmText.innerText : '',
             analyzeBtnText: analyzeTextEl ? analyzeTextEl.innerText.trim() : '',
-            stagedBpmText: stagedBpmValEl ? stagedBpmValEl.innerText.trim() : '',
+            analyzeBtnTooltip: analyzeBtnEl ? (analyzeBtnEl.title || '') : '',
+            baseBpmText: baseBpmValEl ? baseBpmValEl.innerText.trim() : '',
             deckKey1Text: deckKey1Text ? deckKey1Text.innerText : '',
             deckKey1Tooltip: deckKey1Text && deckKey1Text.parentNode ? (deckKey1Text.parentNode.title || '') : '',
             deckKey2Text: deckKey2Text ? deckKey2Text.innerText : '',
@@ -1236,7 +1248,6 @@ rl.on('line', async (line) => {
                 click_mini_play_pause: 'deck-mini-play',
                 click_deck_settings: 'deck-btn-settings',
                 toggle_deck_theme: 'deck-btn-theme-toggle',
-                click_deck_tempo: 'deck-btn-tempo',
                 click_ratelimit_retry: 'global-ratelimit-retry',
                 click_ratelimit_disable: 'global-ratelimit-disable',
                 toggle_auto_preload: 'deck-btn-preload-toggle',
@@ -1251,6 +1262,8 @@ rl.on('line', async (line) => {
                 click_apply_custom_bpm: 'btn-apply-custom-bpm',
                 click_tap_tempo: 'btn-tap-tempo',
                 click_pitch_reset: 'btn-pitch-reset',
+                click_dock_title: 'dock-title-link',
+                click_load_more: 'load-more-btn',
                 click_starred_export_csv: 'btn-starred-export-csv',
                 click_settings_export_csv: 'btn-settings-export-csv',
                 click_view_card: 'btn-view-card',
@@ -1371,13 +1384,18 @@ rl.on('line', async (line) => {
                 const btn = doc.getElementById(msg.delta > 0 ? 'btn-pitch-plus1' : 'btn-pitch-minus1');
                 if (!btn) throw new Error(`pitch nudge button ${msg.delta} not found`);
                 btn.click();
+            } else if (act === 'open_settings') {
+                doc.body.querySelector('button[title*="設定與資料管理"]').click();
             } else if (act === 'set_custom_bpm_input') {
                 const input = doc.getElementById('custom-bpm-input');
                 if (!input) throw new Error('custom-bpm-input not found');
-                input.value = String(msg.value);
+                if (msg.value !== undefined) input.value = String(msg.value);
                 if (msg.submitEnter) {
                     input.focus();
                     input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter' });
+                } else if (msg.pressKey) {
+                    input.focus();
+                    input.dispatchEvent('keydown', { key: msg.pressKey, code: msg.pressKey });
                 }
             } else if (act === 'set_pitch') {
                 const slider = doc.getElementById('bpm-pitch-slider');

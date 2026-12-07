@@ -225,9 +225,11 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
 
         self.assertIn("-- BPM", st["dockBpmText"])
         self.assertNotIn("134", st["dockBpmText"])
-        self.assertEqual(st["stagedBpmText"], "--")
-        # Analyze button must NOT think Track 1 already has a BPM from activeRelease.bpm
+        self.assertEqual(st["baseBpmText"], "--")
+        # Analyze button text and tooltip must stay strictly Track-level (never stale Release wording)
         self.assertEqual(st["analyzeBtnText"], "分析目前播放曲目 BPM")
+        self.assertNotIn("Release", st["analyzeBtnTooltip"])
+        self.assertIn("曲目", st["analyzeBtnTooltip"])
 
         # Existing Starred Export CSV still preserves Degraded Release legacy fallback
         csv_resp = self.client.get("/api/export/csv?filter=starred&key_notation=camelot")
@@ -413,17 +415,46 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertEqual(len(patch_after_apply), len(patch_before_tap) + 1)
         self.assertEqual(st_apply["dockBpmText"], "120 BPM")
 
-        # Enter inside custom BPM input also saves & locks immediately
+        # Enter inside custom BPM input saves & locks WITHOUT bubbling to global Enter (must not expand List row)
+        s.act("click_view_list")
+        s.act("click_bpm_toggle")  # toggle closed/open check: ensure panel is open on calibrate
+        if not s.act("click_bpm_toggle")["bpmPanelOpen"]:
+            s.act("click_bpm_toggle")
+        s.act("click_tempo_tab", tab="calibrate")
         st_enter = s.act("set_custom_bpm_input", value="126.5", submitEnter=True)
         self.assertEqual(st_enter["dockBpmText"], "126.5 BPM")
         self.assertEqual(st_enter["customBpmInputValue"], "126.5")
+        r1_list_state = {r["id"]: r for r in st_enter["listReleases"]}[1]
+        self.assertFalse(r1_list_state["isExpanded"])
+
+        # Pressing T inside custom BPM input fires Tap Tempo ONCE (must not double-fire via window keydown bubble)
+        s.act("advance_time", ms=2500)
+        st_input_t = s.act("set_custom_bpm_input", pressKey="t")
+        self.assertEqual(st_input_t["tapTempoLabel"], "Tap (1)")
+
+        # Pressing T while a top modal (Settings) is open over calibrate tab must be ignored
+        s.act("open_settings")
+        st_modal_t = s.act("press_key", key="t")
+        self.assertEqual(st_modal_t["tapTempoLabel"], "Tap (1)")
+        s.act("press_key", key="Escape")  # dismiss settings modal
 
         # Pressing +1 / ÷2 saves & locks immediately as well
         st_plus = s.act("click_bpm_nudge", delta=1)
         self.assertEqual(st_plus["dockBpmText"], "127.5 BPM")
 
-        # Pressing Escape while Key Editor is open dismisses Key Editor before closing dock
+        # Minimizing to Mini Pill closes open inline panels so Escape closes Mini Pill in one step & T does not tap
+        st_mini = s.act("click_deck_minimize")
+        self.assertFalse(st_mini["bpmPanelOpen"])
+        s.act("press_key", key="t")
+        st_mini_esc = s.act("press_key", key="Escape")
+        self.assertFalse(st_mini_esc["dockOpen"])
+
+        # Pressing Escape while focused in Key Editor's <select> closes Key Editor cleanly without closing dock
+        s.act("click_view_card")
+        s.act("click_card", releaseId=1)
+        s.act("click_deck_restore")
         s.act("click_key_editor_toggle")
+        s.act("focus_element", id="deck-key-select")
         st_ke = s.act("press_key", key="Escape")
         self.assertFalse(st_ke["keyEditorOpen"])
         self.assertTrue(st_ke["dockOpen"])
@@ -533,10 +564,26 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_after_wheel = s.act("scroll_window", scrollY=960)
         self.assertEqual(st_after_wheel["activeSidebarWeek"], "2026-W48")
 
+        # Subpixel landing tolerance: scroll-mt-24 landing at rect.top=97px (scrollY=903 for W48@1000) stays on 2026-W48
+        st_subpx = s.act("scroll_window", scrollY=903)
+        self.assertEqual(st_subpx["activeSidebarWeek"], "2026-W48")
+
+        # View toggle (Card <-> List) and List expand/collapse re-evaluate active week cleanly
+        st_list_toggle = s.act("click_view_list")
+        self.assertEqual(st_list_toggle["activeSidebarWeek"], "2026-W48")
+        st_list_exp = s.act("click_list_expand", releaseId=3)
+        self.assertEqual(st_list_exp["activeSidebarWeek"], "2026-W48")
+        s.act("click_view_card")
+
+        # jumpToActiveReleaseCard syncs active week when jumping to an active release in another week
+        s.act("click_card", releaseId=5)  # W01
+        s.act("scroll_window", scrollY=0)  # scroll back to W49
+        st_jump = s.act("click_dock_title")
+        self.assertEqual(st_jump["activeSidebarWeek"], "2026-W01")
+
         # Keyboard navigation across week boundaries syncs active week
         s.act("scroll_window", scrollY=0)
-        # Releases order (week DESC, id DESC): W49 [2, 1], W48 [4, 3], W01 [6, 5]
-        s.act("press_key", key="ArrowDown")  # selects 2 (W49)
+        s.act("click_card", releaseId=2)  # select 2 (W49)
         s.act("press_key", key="ArrowDown")  # selects 1 (W49)
         st_kb = s.act("press_key", key="ArrowDown")  # crosses into 4 (W48)
         self.assertEqual(st_kb["activeSidebarWeek"], "2026-W48")
@@ -550,6 +597,28 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_empty = s.act("set_search", query="NON_EXISTENT_XYZ_999")
         self.assertIsNone(st_empty["activeSidebarWeek"])
         self.assertEqual(st_empty["sidebarWeekItems"], [])
+
+    def test_scroll_spy_recomputes_after_load_more_weeks(self):
+        # Seed 14 distinct ISO Weeks so initial limit_weeks=12 renders Load More button
+        from app.database import get_db_connection
+        with get_db_connection() as conn:
+            for wk_num in range(20, 34):
+                wk = f"2025-W{wk_num:02d}"
+                conn.execute(
+                    """INSERT INTO releases (id, url, title, artist, iso_week, is_listened, is_starred, stream_url, tracks_json, first_synced_at, updated_at)
+                       VALUES (?, ?, ?, 'Archive Artist', ?, 0, 0, 'https://stream.mock/a.mp3', '[]', '2025-06-01', '2025-06-01');""",
+                    (200 + wk_num, f"https://bc.test/album/{200 + wk_num}", f"Archive {wk}", wk),
+                )
+            conn.commit()
+
+        s = self._new_session(initial_storage={"bc_hub_auto_preload": "false"})
+        st_before = s.act("click_filter", filter="all")
+        self.assertEqual(len(st_before["sidebarWeekItems"]), 12)
+        self.assertEqual(st_before["activeSidebarWeek"], "2026-W49")
+
+        st_after = s.act("click_load_more")
+        self.assertGreater(len(st_after["sidebarWeekItems"]), 12)
+        self.assertEqual(st_after["activeSidebarWeek"], "2026-W49")
 
 
 if __name__ == "__main__":
