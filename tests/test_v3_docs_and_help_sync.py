@@ -7,6 +7,7 @@ from app.main import app
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+CHANGELOG_VERSION_HEADING_RE = re.compile(r"^(## \[v([^\]]+)\].*)$", re.MULTILINE)
 
 
 def extract_help_modal_html(full_html: str) -> str:
@@ -58,6 +59,7 @@ class TestAppVersionAndHelpModalContract(unittest.TestCase):
 
         # Synchronized v3.0.0 shortcut descriptions
         self.assertIn("自動跨發行", modal_html)
+        self.assertIn("清單版面", modal_html)
         self.assertIn("目前播放曲目", modal_html)
         self.assertIn("基準校正", modal_html)
         self.assertIn("Tap Tempo", modal_html)
@@ -122,6 +124,9 @@ class TestPrimaryUserGuideContract(unittest.TestCase):
             "Mini Pill",
             "Compact Deck",
             "🔧 Deck 設定",
+            "淺色 Deck",
+            "樂理",
+            "無試聽軌",
             "重算本曲",
             "重算整張",
             "低頻=紅",
@@ -194,10 +199,10 @@ class TestChangelogAndCrossSurfaceParityContract(unittest.TestCase):
         cls.changelog_text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_changelog_leads_with_v3_and_preserves_history(self):
-        version_headings = re.findall(r"^## \[v[^\]]+\].*$", self.changelog_text, re.MULTILINE)
-        self.assertGreaterEqual(len(version_headings), 4, "Expected v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
+        version_entries = CHANGELOG_VERSION_HEADING_RE.findall(self.changelog_text)
+        self.assertGreaterEqual(len(version_entries), 4, "Expected v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
         self.assertEqual(
-            version_headings[0],
+            version_entries[0][0],
             "## [v3.0.0] - Studio Edition (目前最新版本) - 2026-12",
             "CHANGELOG.md must lead with v3.0.0 Studio Edition (2026-12)",
         )
@@ -233,11 +238,16 @@ class TestChangelogAndCrossSurfaceParityContract(unittest.TestCase):
     def test_cross_surface_version_and_edition_parity(self):
         openapi_version = self.client.get("/openapi.json").json()["info"]["version"]
         readme_h1 = self.readme_text.splitlines()[0]
-        latest_changelog_heading = re.findall(r"^## \[v[^\]]+\].*$", self.changelog_text, re.MULTILINE)[0]
-        changelog_latest = re.findall(r"^## \[v([^\]]+)\].*$", self.changelog_text, re.MULTILINE)[0]
+        latest_changelog_heading, changelog_latest_version = CHANGELOG_VERSION_HEADING_RE.findall(
+            self.changelog_text
+        )[0]
         index_html = self.client.get("/").text
 
-        self.assertEqual(openapi_version, changelog_latest, "OpenAPI version must match latest CHANGELOG version")
+        self.assertEqual(
+            openapi_version,
+            changelog_latest_version,
+            "OpenAPI version must match latest CHANGELOG version",
+        )
         self.assertIn(f"v{openapi_version}", readme_h1, "README.md H1 must match OpenAPI version")
         self.assertIn("Studio Edition", readme_h1)
         self.assertIn("Studio Edition", index_html)
