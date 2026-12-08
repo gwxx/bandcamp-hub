@@ -3924,7 +3924,7 @@
 
         function loadMoreWeeks() {
             limitWeeks += 12;
-            fetchReleases({ preserveAnchor: false });
+            fetchReleases();
         }
 
         // ISO Week Scroll-Spy 與側欄高亮追蹤
@@ -4603,7 +4603,7 @@
             }
             triggerHUD('✓', `WEEK ${weekStr}: LISTENED`);
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
-            fetchReleases({ preserveAnchor: false });
+            fetchReleases();
         }
 
         // 捲動畫面至目前播放發行之卡片 (支援點擊播放器標題快速跳轉)
