@@ -1,0 +1,248 @@
+import re
+import unittest
+from pathlib import Path
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def extract_help_modal_html(full_html: str) -> str:
+    match = re.search(
+        r'<div[^>]*id="help-modal"[^>]*>([\s\S]*?)<!--\s*JavaScript',
+        full_html,
+    )
+    if not match:
+        raise AssertionError("Could not locate #help-modal block in rendered index HTML")
+    return match.group(0)
+
+
+class TestAppVersionAndHelpModalContract(unittest.TestCase):
+    """Ticket 01: App version metadata and rendered in-app #help-modal contract."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_openapi_metadata_declares_v3_0_0(self):
+        resp = self.client.get("/openapi.json")
+        self.assertEqual(resp.status_code, 200)
+        info = resp.json().get("info", {})
+        self.assertEqual(info.get("title"), "Bandcamp-Hub")
+        self.assertEqual(info.get("version"), "3.0.0")
+
+    def test_rendered_help_modal_documents_v3_shortcuts_and_visual_legends(self):
+        resp = self.client.get("/")
+        self.assertEqual(resp.status_code, 200)
+        modal_html = extract_help_modal_html(resp.text)
+
+        # Core shortcut key labels
+        for key_label in (
+            "Space",
+            "[ / ]",
+            "← / →",
+            "1 / 2 / 3",
+            "↑ / ↓ / J / K",
+            "Enter",
+            "L",
+            "S",
+            "O",
+            "M",
+            ">T<",
+            "Esc",
+            ">?<",
+        ):
+            self.assertIn(key_label, modal_html, f"Missing shortcut {key_label} in #help-modal")
+
+        # Synchronized v3.0.0 shortcut descriptions
+        self.assertIn("自動跨發行", modal_html)
+        self.assertIn("目前播放曲目", modal_html)
+        self.assertIn("基準校正", modal_html)
+        self.assertIn("Tap Tempo", modal_html)
+        self.assertIn("Deck", modal_html)
+
+        # Compact two-line visual color legends (RYB waveform + 4-state completeness)
+        self.assertIn("低頻=紅 · 中頻=黃 · 高頻=青", modal_html)
+        self.assertIn("綠=完整 · 琥珀=部分 · 灰=未分析 · 紅=失敗", modal_html)
+
+        # Strict terminology guardrail: #help-modal must never introduce '專輯'
+        self.assertNotIn("專輯", modal_html)
+
+
+class TestPrimaryUserGuideContract(unittest.TestCase):
+    """Ticket 02: Primary user guide (README.md) v3.0.0 Studio Edition contract."""
+
+    longMessage = False
+
+    @classmethod
+    def setUpClass(cls):
+        cls.readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+
+    def test_header_version_branding_and_glossary_cleanliness(self):
+        first_line = self.readme_text.splitlines()[0]
+        self.assertIn("Studio Edition v3.0.0", first_line)
+
+        # Retired version/branding/ADR and barred glossary prose terms must not appear
+        for forbidden in (
+            "v2.1.0",
+            "Studio Pro",
+            "ADR 0004",
+            "ADR-0004",
+            "專輯名稱",
+            "多軌專輯",
+            "歌曲",
+        ):
+            self.assertNotIn(
+                forbidden,
+                self.readme_text,
+                f"Stale or barred term {forbidden!r} found in README.md",
+            )
+
+        self.assertIn("ADR 0005", self.readme_text)
+        # No fabricated local image embeds pointing to non-existent screenshot files
+        self.assertIsNone(re.search(r"!\[[^\]]*\]\([^)]+\.(?:png|jpg|jpeg|gif|webp)\)", self.readme_text, re.IGNORECASE))
+
+    def test_six_chapter_skeleton_and_preserved_oauth_anchor(self):
+        for chapter_prefix in ("## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6."):
+            self.assertIn(chapter_prefix, self.readme_text)
+
+        self.assertIn("start_hub.bat", self.readme_text)
+        self.assertIn("start_hub.command", self.readme_text)
+        self.assertIn("Google Auth 平台", self.readme_text)
+        self.assertIn("#q2匯入憑證後點擊連結帳號出現錯誤-400redirect_uri_mismatch", self.readme_text)
+        self.assertIn("### Q2：匯入憑證後點擊「連結帳號」，出現「錯誤 400：redirect_uri_mismatch」？", self.readme_text)
+
+    def test_v3_features_shortcuts_csv_columns_and_faq_coverage(self):
+        required_features = (
+            "⊞ 專輯",
+            "☰ 清單",
+            "Floating Deck",
+            "Mini Pill",
+            "Compact Deck",
+            "🔧 Deck 設定",
+            "重算本曲",
+            "重算整張",
+            "低頻=紅",
+            "中頻=黃",
+            "高頻=青",
+            "播放變速 (Tempo)",
+            "基準校正 (Base BPM)",
+            "Key Lock",
+            "±20%",
+            "±8%",
+            "÷2",
+            "×2",
+            "🔓 解鎖 BPM",
+            "Tap (T)",
+            "Camelot",
+            "次選",
+            "採用次選",
+            "Scroll-Spy",
+            "載入更多歷史週別",
+            "HTTP 429",
+            "立即重試",
+            "關閉預載",
+            "30 秒",
+            "⭐ 收藏發行清單",
+        )
+        for token in required_features:
+            self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")
+
+        # All 12 Starred Export CSV columns must be documented
+        for col in (
+            "ISO Week",
+            "Artist",
+            "Release",
+            "Track #",
+            "Track Title",
+            "BPM",
+            "Primary Key",
+            "Alt Key",
+            "Duration",
+            "Listened",
+            "Bandcamp URL",
+            "First Synced At",
+        ):
+            self.assertIn(col, self.readme_text, f"Missing CSV column {col!r} in README.md")
+
+        # Keyboard shortcut section includes arrows and list-view Enter behavior
+        self.assertIn("↑", self.readme_text)
+        self.assertIn("↓", self.readme_text)
+        self.assertIn("展開／收合", self.readme_text)
+
+        # FAQ preserves Q1..Q10 and adds Q11..Q14 in ascending order
+        last_pos = -1
+        for num in range(1, 15):
+            marker = f"### Q{num}："
+            pos = self.readme_text.find(marker)
+            self.assertNotEqual(pos, -1, f"Missing FAQ heading {marker}")
+            self.assertGreater(pos, last_pos, f"FAQ heading {marker} is out of order")
+            last_pos = pos
+
+
+class TestChangelogAndCrossSurfaceParityContract(unittest.TestCase):
+    """Ticket 03: Changelog v3.0.0 consolidation and cross-surface version/branding parity."""
+
+    longMessage = False
+
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+        cls.readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        cls.changelog_text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+
+    def test_changelog_leads_with_v3_and_preserves_history(self):
+        version_headings = re.findall(r"^## \[v[^\]]+\].*$", self.changelog_text, re.MULTILINE)
+        self.assertGreaterEqual(len(version_headings), 4, "Expected v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
+        self.assertEqual(
+            version_headings[0],
+            "## [v3.0.0] - Studio Edition (目前最新版本) - 2026-12",
+            "CHANGELOG.md must lead with v3.0.0 Studio Edition (2026-12)",
+        )
+        # Only the top v3.0.0 entry should carry the '(目前最新版本)' marker
+        self.assertEqual(self.changelog_text.count("(目前最新版本)"), 1, "Only v3.0.0 should be marked latest")
+        self.assertIn("## [v2.1.0] - Studio Pro Edition - 2026-09", self.changelog_text)
+        self.assertIn("## [v2.0.0] - Studio Edition - 2026-08", self.changelog_text)
+        self.assertIn("## [v1.0.0] - 初期原型版 - 2026-08", self.changelog_text)
+
+        # v3.0.0 entry covers core milestones & v2.1.0 upgrade migration note
+        v3_end = self.changelog_text.find("## [v2.1.0]")
+        v3_section = self.changelog_text[:v3_end]
+        for expected in (
+            "Floating Deck",
+            "Mini Pill",
+            "Studio RYB",
+            "Dual Key",
+            "⊞ 專輯",
+            "☰ 清單",
+            "Scroll-Spy",
+            "ADR 0005",
+            "HTTP 429",
+            "v2.1.0",
+            "遷移",
+        ):
+            self.assertIn(expected, v3_section, f"Missing {expected!r} in CHANGELOG v3.0.0 section")
+
+        # Historical v2.0.0 ADR 0004 line must note supersession by ADR 0005 in v3.0.0
+        v2_section = self.changelog_text[self.changelog_text.find("## [v2.0.0]") : self.changelog_text.find("## [v1.0.0]")]
+        self.assertIn("ADR 0004", v2_section)
+        self.assertIn("ADR 0005", v2_section)
+
+    def test_cross_surface_version_and_edition_parity(self):
+        openapi_version = self.client.get("/openapi.json").json()["info"]["version"]
+        readme_h1 = self.readme_text.splitlines()[0]
+        latest_changelog_heading = re.findall(r"^## \[v[^\]]+\].*$", self.changelog_text, re.MULTILINE)[0]
+        changelog_latest = re.findall(r"^## \[v([^\]]+)\].*$", self.changelog_text, re.MULTILINE)[0]
+        index_html = self.client.get("/").text
+
+        self.assertEqual(openapi_version, changelog_latest, "OpenAPI version must match latest CHANGELOG version")
+        self.assertIn(f"v{openapi_version}", readme_h1, "README.md H1 must match OpenAPI version")
+        self.assertIn("Studio Edition", readme_h1)
+        self.assertIn("Studio Edition", index_html)
+        self.assertIn("Studio Edition", latest_changelog_heading)
+
+
+if __name__ == "__main__":
+    unittest.main()

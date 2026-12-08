@@ -779,26 +779,37 @@
 
     <!-- 快捷鍵指南 Modal -->
     <div id="help-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
-        <div class="glass-panel border border-studio-border rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+        <div class="glass-panel border border-studio-border rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scrollbar p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-studio-border pb-2.5">
                 <h3 class="font-bold text-base text-bc-400 flex items-center gap-2">
                     <span>⚡</span> 淘歌極速鍵盤流指南
                 </h3>
                 <button onclick="closeHelp()" class="text-zinc-500 hover:text-zinc-300">✕</button>
             </div>
-            <div class="space-y-2 text-sm text-zinc-300 font-mono">
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">Space</span><span>播放 / 暫停</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">[ / ]</span><span>上一首 / 下一首</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">← / →</span><span>倒帶 10 秒 / 快轉 10 秒</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">1 / 2 / 3</span><span>快速跳轉至 1/3、1/2、2/3</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">↑ / ↓ / J / K</span><span>向上 / 向下 選取發行作品</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">Enter</span><span>播放選取作品（清單模式為展開／收合）</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">L</span><span>切換 已聽 / 未聽 狀態</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">S</span><span>切換 ⭐ 收藏 標記</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">O</span><span>在 Bandcamp 原站開啟當前作品</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">M</span><span>靜音切換</span></div>
-                <div class="flex justify-between py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold">Esc</span><span>清除搜尋 / 關閉播放器或彈窗</span></div>
-                <div class="flex justify-between py-1.5"><span class="text-bc-400 font-bold">?</span><span>開啟本快捷鍵說明</span></div>
+            <div class="space-y-1.5 text-xs sm:text-sm text-zinc-300 font-mono">
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Space</span><span class="text-right">播放 / 暫停</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">[ / ]</span><span class="text-right">上一首 / 下一首曲目（自動跨發行）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">← / →</span><span class="text-right">倒帶 10 秒 / 快轉 10 秒</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">1 / 2 / 3</span><span class="text-right">快速跳轉至 1/3、1/2、2/3</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">↑ / ↓ / J / K</span><span class="text-right">向上 / 向下 選取發行</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Enter</span><span class="text-right">播放選取發行（清單模式為展開／收合）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">L</span><span class="text-right">切換發行 已聽 / 未聽 狀態</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">S</span><span class="text-right">收藏 / 取消收藏目前播放曲目（單軌發行可直接收藏）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">O</span><span class="text-right">在 Bandcamp 原站開啟發行頁面</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">M</span><span class="text-right">靜音切換</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">T</span><span class="text-right">基準校正頁籤內打拍測速（Tap Tempo）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Esc</span><span class="text-right">依序清除搜尋 / 關閉彈窗、Deck 面板或播放器</span></div>
+                <div class="flex justify-between gap-4 py-1.5"><span class="text-bc-400 font-bold flex-shrink-0">?</span><span class="text-right">開啟本快捷鍵說明</span></div>
+            </div>
+            <div class="border-t border-studio-border pt-3 space-y-1.5 text-[11px] font-mono text-zinc-400">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-zinc-500">三頻段波形</span>
+                    <span class="text-zinc-200">低頻=紅 · 中頻=黃 · 高頻=青</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-zinc-500">分析完整度</span>
+                    <span class="text-zinc-200">綠=完整 · 琥珀=部分 · 灰=未分析 · 紅=失敗</span>
+                </div>
             </div>
         </div>
     </div>
@@ -807,7 +818,7 @@
          HTML Markup Map (above):
          - Top Nav, Filters & View Switcher (#view-mode-switcher): ~L208–320
          - Sidebar, Banners & Floating Deck (#player-dock, #bpm-panel, #deck-key-editor): ~L325–725
-         - Settings & Help Modals (#settings-modal, #help-modal): ~L728–804
+         - Settings & Help Modals (#settings-modal, #help-modal): ~L728–815
 
          Section Map (search "// === [SECTION" for instant jump):
          [SECTION 1] Global State, Audition History & Completeness Helpers
