@@ -43,6 +43,7 @@ INLINE_SCRIPT_TRIGGER_PATHS = {
 ADR_FILE_RE = re.compile(r"^(\d{4})-[a-zA-Z0-9_-]+\.md$")
 ADR_REF_NUM_RE = re.compile(r"\bADR[- ]?(\d{4})\b")
 ADR_REF_PATH_RE = re.compile(r"docs/adr/(\d{4}-[a-zA-Z0-9_-]+\.md)")
+MD_IMAGE_LINK_RE = re.compile(r"!\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 INLINE_SCRIPT_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>[\s\S]*?)</script>", re.IGNORECASE)
 
 VALID_STATUSES = {
@@ -175,6 +176,9 @@ def check_adr_references() -> list[str]:
         candidate = REPO_ROOT / root_doc
         if candidate.exists():
             scan_paths.append(candidate)
+    docs_root = REPO_ROOT / "docs"
+    if docs_root.exists():
+        scan_paths.extend(p for p in docs_root.glob("*.md") if p.is_file())
     agents_docs = REPO_ROOT / "docs" / "agents"
     if agents_docs.exists():
         scan_paths.extend(p for p in agents_docs.rglob("*.md") if p.is_file())
@@ -197,6 +201,29 @@ def check_adr_references() -> list[str]:
                         f"{rel}:{lineno}: references missing/superseded ADR-{num} "
                         f"(active ADRs: {', '.join(sorted(valid_nums))})"
                     )
+    return errors
+
+
+def check_markdown_image_links() -> list[str]:
+    doc_paths: list[Path] = []
+    readme = REPO_ROOT / "README.md"
+    if readme.exists():
+        doc_paths.append(readme)
+    docs_root = REPO_ROOT / "docs"
+    if docs_root.exists():
+        doc_paths.extend(p for p in docs_root.glob("*.md") if p.is_file())
+
+    errors: list[str] = []
+    for path in doc_paths:
+        rel = path.relative_to(REPO_ROOT)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for target in MD_IMAGE_LINK_RE.findall(line):
+                if target.startswith(("http://", "https://", "data:")):
+                    continue
+                resolved = (path.parent / target).resolve()
+                if not resolved.is_file() or resolved.stat().st_size == 0:
+                    errors.append(f"{rel}:{lineno}: broken or empty image link '{target}'")
     return errors
 
 
@@ -250,12 +277,13 @@ def main() -> int:
     if should_check_inline_js:
         errors.extend(check_inline_script_syntax())
     errors.extend(check_adr_references())
+    errors.extend(check_markdown_image_links())
     if errors:
         print("Repo hygiene check failed:")
         for err in errors:
             print(f"  - {err}")
         return 1
-    scope = "staged files" if staged_only else ".scratch/ + harness + ADR + inline JS"
+    scope = "staged files" if staged_only else ".scratch/ + harness + ADR + doc images + inline JS"
     print(f"Repo hygiene check passed ({scope}).")
     return 0
 

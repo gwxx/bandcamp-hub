@@ -89,7 +89,9 @@ class TestUpgradeGuideContract(unittest.TestCase):
         readme = self._readme_text
         self.assertIn("(docs/UPGRADE.md)", readme)
 
-        toc_section = readme[: readme.find("## 1.")]
+        toc_end = readme.find("## 1.")
+        self.assertNotEqual(toc_end, -1, "Missing Chapter 1 heading in README.md")
+        toc_section = readme[:toc_end]
         q10_start = readme.find("### Q10：")
         q11_start = readme.find("### Q11：")
         q14_start = readme.find("### Q14：")
