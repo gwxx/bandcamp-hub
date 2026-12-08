@@ -12,7 +12,7 @@ from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH
 from app.database import (
     backup_and_reset_database,
     get_db_connection,
-    merge_tracks_preserving_metadata,
+    merge_tracks_json_preserving_metadata,
     compute_starred_track_count,
 )
 from app.services.gmail_service import get_oauth_flow, get_credentials, disconnect_account
@@ -38,20 +38,6 @@ CAMELOT_TO_MUSICAL = {
 }
 VALID_CONFIDENCE = {"high", "medium", "low"}
 VALID_ANALYSIS_STATUS = {"complete", "partial", "failed", "pending"}
-ANALYSIS_TRACK_FIELDS = (
-    "bpm",
-    "bpm_confidence",
-    "bpm_locked",
-    "key1",
-    "key1_confidence",
-    "key2",
-    "key2_confidence",
-    "key_locked",
-    "waveform",
-    "analysis_status",
-    "analysis_error",
-    "analyzed_at",
-)
 MAX_WAVEFORM_BUCKETS = 512
 
 def get_now_iso() -> str:
@@ -133,10 +119,6 @@ class TrackAnalysisUpdateRequest(BaseModel):
                 for v in arr:
                     if not isinstance(v, (int, float)) or v < 0 or v > 255:
                         raise HTTPException(status_code=400, detail="波形數值必須介於 0 ~ 255")
-
-
-def merge_tracks_preserving_analysis(existing_tracks: list[dict], fresh_tracks: list[dict]) -> list[dict]:
-    return merge_tracks_preserving_metadata(existing_tracks, fresh_tracks)
 
 
 def compute_track_completeness(track: dict) -> str:
@@ -361,9 +343,9 @@ def _apply_track_star_update(conn, row, track_index: int, explicit_starred: bool
     starred_count = compute_starred_track_count(updated_tracks)
     derived_release_starred = 1 if starred_count > 0 else 0
     new_listened = row["is_listened"]
-    # ADR 0005: Starring sole track of a single-track Release promotes is_listened = 1;
-    # multi-track starring does not auto-promote; unstarring always retains is_listened.
-    if len(updated_tracks) == 1 and next_track_starred:
+    # ADR 0005: Starring sole track of a single-track Release (false -> true) promotes is_listened = 1;
+    # multi-track starring or idempotent true -> true does not auto-promote; unstarring always retains is_listened.
+    if len(updated_tracks) == 1 and next_track_starred and not current_starred:
         new_listened = 1
 
     now_iso = get_now_iso()
@@ -692,10 +674,7 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
         if not row:
             return None
         rel_url = row["url"]
-        try:
-            existing_tracks = json.loads(row["tracks_json"] or "[]")
-        except Exception:
-            existing_tracks = []
+        existing_tracks_json = row["tracks_json"]
 
     meta = await scrape_bandcamp_metadata(rel_url)
     if not meta:
@@ -703,14 +682,10 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
 
     stream_url = meta.get("stream_url", "")
     cover_image_url = meta.get("cover_image_url", "")
-    try:
-        fresh_tracks = json.loads(meta.get("tracks_json", "[]"))
-    except Exception:
-        fresh_tracks = []
-
-    merged_tracks = merge_tracks_preserving_analysis(existing_tracks, fresh_tracks)
-    merged_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
-    derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
+    merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+        existing_tracks_json,
+        meta.get("tracks_json", "[]"),
+    )
     now_iso = get_now_iso()
 
     with get_db_connection() as conn:

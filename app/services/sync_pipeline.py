@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.config import DB_PATH, logger
-from app.database import get_db_connection, merge_tracks_preserving_metadata, compute_starred_track_count
+from app.database import get_db_connection, merge_tracks_json_preserving_metadata
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services.scraper_service import scrape_bandcamp_metadata, unwrap_bandcamp_url
 
@@ -126,17 +126,10 @@ async def run_sync_pipeline(force_rescan: bool = False, limit: int = 50):
                         ).fetchone()
                         derived_starred = 0
                         if existing_row:
-                            try:
-                                prev_tracks = json.loads(existing_row["tracks_json"] or "[]")
-                            except Exception:
-                                prev_tracks = []
-                            try:
-                                fresh_tracks = json.loads(fresh_tracks_json or "[]")
-                            except Exception:
-                                fresh_tracks = []
-                            merged_tracks = merge_tracks_preserving_metadata(prev_tracks, fresh_tracks)
-                            fresh_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
-                            derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
+                            _, fresh_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+                                existing_row["tracks_json"],
+                                fresh_tracks_json,
+                            )
 
                         conn.execute("""
                         INSERT INTO releases (url, title, artist, cover_image_url, entity_type, entity_id, stream_url, tracks_json, is_starred, iso_week, first_synced_at, updated_at)

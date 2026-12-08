@@ -2051,7 +2051,7 @@
             const keyBtn = document.getElementById('deck-sort-key1');
             const bpmBtn = document.getElementById('deck-sort-bpm');
             if (numBtn) numBtn.innerText = tracklistSort.col === 'num' ? `# ${arrow}` : '#';
-            if (keyBtn) keyBtn.innerText = tracklistSort.col === 'key1' ? `K1 ${arrow}` : 'K1';
+            if (keyBtn) keyBtn.innerText = tracklistSort.col === 'key1' ? `KEY ${arrow}` : 'KEY';
             if (bpmBtn) bpmBtn.innerText = tracklistSort.col === 'bpm' ? `BPM ${arrow}` : 'BPM';
         }
 
@@ -3877,9 +3877,11 @@
         }
 
         // 資料抓取與渲染
-        async function fetchReleases() {
+        async function fetchReleases({ preserveAnchor = true } = {}) {
+            const isAnchorableFilter = currentFilter === 'unlistened' || currentFilter === 'starred';
             const anchoredActive = (
-                currentFilter === 'unlistened' &&
+                preserveAnchor &&
+                isAnchorableFilter &&
                 !currentQuery.trim() &&
                 activeRelease &&
                 findReleaseById(activeRelease.id)
@@ -3896,7 +3898,7 @@
                     anchoredActive &&
                     activeRelease &&
                     activeRelease.id === anchoredActive.id &&
-                    currentFilter === 'unlistened' &&
+                    (currentFilter === 'unlistened' || currentFilter === 'starred') &&
                     !currentQuery.trim() &&
                     !findReleaseById(anchoredActive.id)
                 ) {
@@ -3922,7 +3924,7 @@
 
         function loadMoreWeeks() {
             limitWeeks += 12;
-            fetchReleases();
+            fetchReleases({ preserveAnchor: false });
         }
 
         // ISO Week Scroll-Spy 與側欄高亮追蹤
@@ -4141,9 +4143,24 @@
             renderAccordion();
         }
 
+        function hasExpandableTracks(rel) {
+            if (!rel) return false;
+            return (Array.isArray(rel.tracks) && rel.tracks.length > 0) || Boolean(rel.stream_url);
+        }
+
+        function getOrderedTrackEntries(tracks) {
+            return (tracks || [])
+                .map((track, origIdx) => ({ track, origIdx }))
+                .sort((a, b) => {
+                    const na = (a.track && a.track.track_num) || (a.origIdx + 1);
+                    const nb = (b.track && b.track.track_num) || (b.origIdx + 1);
+                    return na !== nb ? na - nb : a.origIdx - b.origIdx;
+                });
+        }
+
         function toggleReleaseExpanded(relId) {
             const rel = findReleaseById(relId);
-            if (!rel || !hasPlayableTrack(rel)) return;
+            if (!rel || !hasExpandableTracks(rel)) return;
             if (expandedReleaseIds.has(relId)) {
                 expandedReleaseIds.delete(relId);
             } else {
@@ -4154,7 +4171,7 @@
 
         function getWeekExpandState(group) {
             const expandableIds = (group && group.releases ? group.releases : [])
-                .filter(r => hasPlayableTrack(r))
+                .filter(r => hasExpandableTracks(r))
                 .map(r => r.id);
             const allExpanded = expandableIds.length > 0 && expandableIds.every(id => expandedReleaseIds.has(id));
             return { expandableIds, allExpanded };
@@ -4208,20 +4225,14 @@
             const playableCount = effectiveTracks.filter(t => t && t.stream_url).length;
             const starredCount = getReleaseStarredCount(rel);
             const starBadgeText = formatReleaseStarBadgeText(starredCount);
-            const canExpand = playable || (currentFilter === 'starred' && starredCount > 0);
+            const canExpand = hasExpandableTracks(rel);
             const isExpanded = canExpand && expandedReleaseIds.has(rel.id);
 
             row.className = `release-card release-list-row bg-studio-900/80 border rounded-2xl transition-all duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
 
             let expandedTracksHtml = '';
             if (isExpanded && effectiveTracks.length > 0) {
-                let orderedPairs = effectiveTracks
-                    .map((t, origIdx) => ({ track: t, origIdx }))
-                    .sort((a, b) => {
-                        const na = a.track.track_num || (a.origIdx + 1);
-                        const nb = b.track.track_num || (b.origIdx + 1);
-                        return na !== nb ? na - nb : a.origIdx - b.origIdx;
-                    });
+                let orderedPairs = getOrderedTrackEntries(effectiveTracks);
                 if (currentFilter === 'starred') {
                     orderedPairs = orderedPairs.filter(({ track }) => Boolean(track && track.is_starred));
                 }
@@ -4592,7 +4603,7 @@
             }
             triggerHUD('✓', `WEEK ${weekStr}: LISTENED`);
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
-            fetchReleases();
+            fetchReleases({ preserveAnchor: false });
         }
 
         // 捲動畫面至目前播放發行之卡片 (支援點擊播放器標題快速跳轉)
@@ -4658,16 +4669,9 @@
         }
 
         function getFirstStarredPlayableTrackIndex(rel) {
-            const tracks = (rel && rel.tracks) || [];
-            const ordered = tracks
-                .map((t, idx) => ({ t, idx }))
-                .sort((a, b) => {
-                    const na = (a.t && a.t.track_num) || (a.idx + 1);
-                    const nb = (b.t && b.t.track_num) || (b.idx + 1);
-                    return na !== nb ? na - nb : a.idx - b.idx;
-                });
-            for (const { t, idx } of ordered) {
-                if (t && t.is_starred && t.stream_url) return idx;
+            const ordered = getOrderedTrackEntries((rel && rel.tracks) || []);
+            for (const { track, origIdx } of ordered) {
+                if (track && track.is_starred && track.stream_url) return origIdx;
             }
             return -1;
         }
@@ -5014,6 +5018,14 @@
             }
         }
 
+        function applyTrackStarPayload(targetRel, data) {
+            if (!targetRel || !data) return;
+            targetRel.tracks = data.tracks;
+            targetRel.is_starred = data.is_starred;
+            targetRel.starred_track_count = data.starred_track_count;
+            targetRel.is_listened = data.is_listened;
+        }
+
         async function toggleTrackStar(relId, trackIdx) {
             const relObj = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
             const prevListened = relObj ? Number(relObj.is_listened || 0) : 0;
@@ -5031,17 +5043,9 @@
             if (pendingListenedReleaseId === relId && data.is_listened) {
                 pendingListenedReleaseId = null;
             }
-            if (relObj) {
-                relObj.tracks = data.tracks;
-                relObj.is_starred = data.is_starred;
-                relObj.starred_track_count = data.starred_track_count;
-                relObj.is_listened = data.is_listened;
-            }
+            applyTrackStarPayload(relObj, data);
             if (activeRelease && activeRelease.id === relId) {
-                activeRelease.tracks = data.tracks;
-                activeRelease.is_starred = data.is_starred;
-                activeRelease.starred_track_count = data.starred_track_count;
-                activeRelease.is_listened = data.is_listened;
+                applyTrackStarPayload(activeRelease, data);
                 renderMultiTrackDrawer(activeRelease, activeTrackIndex);
             }
             syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
@@ -5055,11 +5059,19 @@
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
 
             const isActiveRel = Boolean(activeRelease && activeRelease.id === relId);
-            const needsListRemoval =
-                (currentFilter === 'unlistened' && Boolean(data.is_listened)) ||
-                (currentFilter === 'starred' && (!data.track_is_starred || data.starred_track_count === 0));
-
-            if (needsListRemoval) {
+            if (currentFilter === 'starred') {
+                if (data.starred_track_count === 0) {
+                    if (isActiveRel) {
+                        pendingTimelineRefresh = true;
+                    } else {
+                        fetchReleases();
+                    }
+                } else {
+                    // Sibling starred track added or one of multiple starred tracks removed:
+                    // re-render browse cards/list rows immediately so ⭐ view tracklists stay in sync.
+                    renderAccordion();
+                }
+            } else if (currentFilter === 'unlistened' && Boolean(data.is_listened)) {
                 if (isActiveRel) {
                     pendingTimelineRefresh = true;
                 } else {
@@ -5109,7 +5121,7 @@
                     }
                 }
             });
-            fetchReleases();
+            fetchReleases({ preserveAnchor: false });
         }
 
         function setupSearch() {
@@ -5225,7 +5237,7 @@
                         selectedReleaseId = chosen.id;
                         if (browseViewMode === 'list') {
                             e.preventDefault();
-                            if (hasPlayableTrack(chosen)) {
+                            if (hasExpandableTracks(chosen)) {
                                 toggleReleaseExpanded(chosen.id);
                                 const nowOpen = expandedReleaseIds.has(chosen.id);
                                 triggerHUD(nowOpen ? '▾' : '▸', nowOpen ? 'EXPAND' : 'COLLAPSE');
@@ -5241,6 +5253,7 @@
                     if (activeRelease) toggleListen(activeRelease.id);
                     else if (curIdx >= 0) toggleListen(flatCards[curIdx].data.id);
                 } else if (e.key === 's' || e.key === 'S') {
+                    if (isAnyTopModalOpen()) return;
                     if (activeRelease) {
                         toggleTrackStar(activeRelease.id, activeTrackIndex);
                     } else {

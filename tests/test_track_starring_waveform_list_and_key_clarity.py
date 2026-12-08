@@ -306,6 +306,12 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
         self.assertEqual(r2_unlisten.json()["is_listened"], 0)
         self.assertEqual(r2_unlisten.json()["is_starred"], 1)
 
+        # Idempotent true -> true on an unlisted single-track Release MUST NOT re-promote is_listened
+        r2_idempotent = self.client.patch("/api/releases/2/tracks/0/star", json={"is_starred": True})
+        self.assertEqual(r2_idempotent.status_code, 200)
+        self.assertEqual(r2_idempotent.json()["is_listened"], 0)
+        self.assertTrue(r2_idempotent.json()["track_is_starred"])
+
         # 3. Trackless Degraded Release 3 -> rejected with 400; out-of-range track index -> 404
         r3_star = self.client.patch("/api/releases/3/tracks/0/star")
         self.assertEqual(r3_star.status_code, 400)
@@ -365,7 +371,7 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
         """Ticket 03: Per-track star buttons across Card/List/Deck, read-only Release count badges, and S shortcut 4-branch behavior."""
         s = DeckHarnessSession(self.client)
         try:
-            # 1. Album View has no Release-level star toggle buttons; track rows have per-track star buttons
+            # 1. Release Card View (labeled 專輯版面) has no Release-level star toggle buttons; track rows have per-track star buttons
             c1 = next(c for c in s.state["cards"] if c["id"] == 1)
             self.assertFalse(c1["hasReleaseStarButton"])
             self.assertFalse(c1["starBadgeVisible"])
@@ -513,7 +519,7 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
         self.assertIn("Solo Acid", all_titles)
         self.assertIn("(No preview tracks)", all_titles)
 
-    def test_list_view_enlarged_bpm_key_typography_six_column_grid_and_album_view_label(self):
+    def test_list_view_enlarged_bpm_key_typography_six_column_grid_and_card_view_label(self):
         """Ticket 05: Enlarged 16px bold BPM/KEY in List View, finalized 6-column grid across playable & unplayable rows, and ⊞ 專輯 view-switcher label."""
         s = DeckHarnessSession(self.client)
         try:
@@ -534,6 +540,77 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             # Playable tracks use bold emphasis on enlarged BPM & KEY
             self.assertIn("font-bold", r1["tracks"][0]["bpmClasses"])
             self.assertIn("font-bold", r1["tracks"][0]["k1Classes"])
+        finally:
+            s.close()
+
+    def test_review_regressions_sort_header_unplayable_expand_starred_sync_and_modal_s_guard(self):
+        """Code-review regressions: KEY sort header stays KEY, unplayable named-track Release expands in List View, sibling Deck star syncs ⭐ view, ⭐ Active Release survives unrelated fetchReleases, and S is blocked by open top modal."""
+        from app.database import get_db_connection
+        unplayable_only_tracks = json.dumps([
+            {"track_num": 1, "title": "Vinyl Only A1", "duration": 220, "stream_url": ""},
+        ])
+        with get_db_connection() as conn:
+            conn.execute(
+                """INSERT INTO releases
+                   (id, url, title, artist, iso_week, is_listened, is_starred, stream_url, tracks_json, first_synced_at, updated_at)
+                   VALUES (4, 'https://bc.test/album/unplayable-named', 'Named Unplayable EP', 'Artist Four', '2026-W39', 0, 0, '', ?, '2026-09-25', '2026-09-25');""",
+                (unplayable_only_tracks,),
+            )
+            conn.commit()
+
+        s = DeckHarnessSession(self.client)
+        try:
+            # 1. Deck KEY sort header stays KEY (never reverts to K1) on sort click AND release switch
+            s.act("click_card", releaseId=1)
+            st_sorted = s.act("click_sort_column", col="key1")
+            self.assertIn("KEY", st_sorted["deckTrackHeaderText"])
+            self.assertNotIn("K1", st_sorted["deckTrackHeaderText"])
+            st_switched = s.act("click_card", releaseId=2)
+            self.assertIn("KEY", st_switched["deckTrackHeaderText"])
+            self.assertNotIn("K1", st_switched["deckTrackHeaderText"])
+
+            # 2. Pressing S while Settings modal is open MUST NOT toggle starring on active Track
+            self.assertFalse(st_switched["dockStarred"])
+            s.act("open_settings")
+            st_modal_s = s.act("press_key", key="s")
+            self.assertFalse(st_modal_s["dockStarred"], "S shortcut must be guarded when top modal is open")
+            s.act("press_key", key="Escape")  # close settings modal
+
+            # 3. Unplayable-only named-track Release 4 expands in Release List View and lets user star its track
+            s.act("click_view_list")
+            st_exp4 = s.act("click_list_header", releaseId=4)
+            r4 = next(r for r in st_exp4["listReleases"] if r["id"] == 4)
+            self.assertTrue(r4["isExpandable"])
+            self.assertTrue(r4["isExpanded"])
+            self.assertEqual(len(r4["tracks"]), 1)
+            self.assertTrue(r4["tracks"][0]["hasStarBtn"])
+            st_star4 = s.act("click_list_track_star", releaseId=4, trackIndex=0)
+            # Release 4 is a single-track Release (not active) -> ADR-0005 promotes Listened & removes from unlistened view
+            self.assertNotIn(4, [r["id"] for r in st_star4["listReleases"]])
+
+            # 4. In ⭐ view: Release 4 appears with ⭐ badge & expands cleanly; starring a sibling track from Deck immediately renders it in browse view,
+            #    and anchored Active Release survives fetchReleases triggered by unstarring an inactive Release!
+            self.client.patch("/api/releases/1/tracks/0/star")
+            st_star_view = s.act("click_filter", filter="starred")
+            r4_in_star = next(r for r in st_star_view["listReleases"] if r["id"] == 4)
+            self.assertEqual(r4_in_star["starBadgeText"], "⭐")
+            s.act("click_list_header", releaseId=1)
+            st_play1 = s.act("click_list_cover_play", releaseId=1)
+            # Star sibling Track 1 from Deck track table -> List View immediately shows 2 starred tracks
+            st_sib = s.act("click_deck_track_star", trackIndex=1)
+            r1_sib = next(r for r in st_sib["listReleases"] if r["id"] == 1)
+            self.assertEqual([t["origIdx"] for t in r1_sib["tracks"]], [0, 1])
+
+            # Unstar both tracks of active Release 1 -> stays anchored; then unstar inactive Release 4 -> triggers fetchReleases()
+            s.act("click_deck_track_star", trackIndex=1)
+            s.act("click_deck_track_star", trackIndex=0)
+            # Release 4 is already expanded from step 3; unstar its sole track -> Release 4 removed, Active Release 1 MUST STAY ANCHORED!
+            st_after_r4_unstar = s.act("click_list_track_star", releaseId=4, trackIndex=0)
+            self.assertEqual([r["id"] for r in st_after_r4_unstar["listReleases"]], [1])
+
+            # Closing Deck flushes deferred refresh and removes Release 1 too
+            st_final = s.act("click_deck_close")
+            self.assertEqual(st_final["listReleases"], [])
         finally:
             s.close()
 

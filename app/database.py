@@ -65,6 +65,24 @@ def merge_tracks_preserving_metadata(existing_tracks: list[dict], fresh_tracks: 
     return merged
 
 
+def merge_tracks_json_preserving_metadata(
+    existing_tracks_json: str | None,
+    fresh_tracks_json: str | None,
+) -> tuple[list[dict], str, int]:
+    try:
+        prev_tracks = json.loads(existing_tracks_json or "[]")
+    except Exception:
+        prev_tracks = []
+    try:
+        fresh_tracks = json.loads(fresh_tracks_json or "[]")
+    except Exception:
+        fresh_tracks = []
+    merged_tracks = merge_tracks_preserving_metadata(prev_tracks, fresh_tracks)
+    merged_json = json.dumps(merged_tracks, ensure_ascii=False)
+    derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
+    return merged_tracks, merged_json, derived_starred
+
+
 def migrate_legacy_release_stars(conn):
     """Idempotently migrate legacy Release-level is_starred=1 rows to Track-level is_starred=True (ADR-0005)."""
     cur = conn.cursor()
