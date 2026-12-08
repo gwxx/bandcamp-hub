@@ -171,7 +171,7 @@ def check_adr_references() -> list[str]:
                 valid_names.add(p.name)
 
     scan_paths: list[Path] = []
-    for root_doc in ("AGENTS.md", "CODING_STANDARDS.md", "CONTEXT.md"):
+    for root_doc in ("AGENTS.md", "CODING_STANDARDS.md", "CONTEXT.md", "README.md"):
         candidate = REPO_ROOT / root_doc
         if candidate.exists():
             scan_paths.append(candidate)

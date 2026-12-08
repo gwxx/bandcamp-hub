@@ -30,7 +30,7 @@ jobs:
 
       - name: Run Python and JS syntax checks
         run: |
-          python -m compileall -q app
+          python -m compileall -q app tests
           node --check app/static/audio_analyzer_worker.js
           node --check tests/js_player_harness.js
 

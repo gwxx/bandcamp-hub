@@ -23,3 +23,8 @@ These intentional architecture choices override the default Fowler smell baselin
 - **Keyboard & popover focus isolation**: Guard global `keydown` shortcuts against `input`, `textarea`, `select`, open top modals (`isAnyTopModalOpen()`), and collapsed `Mini Pill` state; local form-control `keydown` handlers that blur synchronously call `stopPropagation()` to prevent double-firing on `window`; `Esc` inside an inline Deck popover's form control blurs and closes that popover; and deck collapse/close transitions (`minimizeDeckToMini`, `closePlayer`) close all inline Deck popovers.
 - **Filtered/sorted DOM index & payload shape**: When a browse view or table filters or reorders tracks (e.g., `starred` view or sorted tracklists), derive the underlying `rel.tracks` index from `dataset.origTrackIdx` rather than DOM child position; read and construct `releasesData` week groups with `{ week, releases }` (while individual Release records carry `rel.iso_week`).
 - **Behavioral verification**: Client playback/curation logic changes must include executable behavioral tests through `tests/js_player_harness.js` rather than relying solely on HTML substring assertions.
+
+## Documentation & Copy Fidelity
+
+- **Verify documented behavior against live code**: When reviewing edits to `README.md`, `CHANGELOG.md`, or in-app help markup (`#help-modal`), cross-check quoted UI button labels, persistence/lock triggers, and state-machine thresholds directly against `app/templates/index.html` and `app/routers/api.py`.
+- **Keep version surfaces in lockstep**: Match the declared `FastAPI(version=...)` in `app/main.py`, the primary `README.md` heading, and the top `CHANGELOG.md` release entry across version bumps.
