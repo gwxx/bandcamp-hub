@@ -20,12 +20,29 @@ def extract_help_modal_html(full_html: str) -> str:
     return match.group(0)
 
 
-class TestAppVersionAndHelpModalContract(unittest.TestCase):
-    """Ticket 01: App version metadata and rendered in-app #help-modal contract."""
+class _V3DocsContractTestCase(unittest.TestCase):
+    """Shared read-only fixtures for v3.0.0 app/documentation contract tests."""
+
+    longMessage = False
+    _shared_client = None
+    _shared_readme_text = None
+    _shared_changelog_text = None
 
     @classmethod
     def setUpClass(cls):
-        cls.client = TestClient(app)
+        if _V3DocsContractTestCase._shared_client is None:
+            _V3DocsContractTestCase._shared_client = TestClient(app)
+        if _V3DocsContractTestCase._shared_readme_text is None:
+            _V3DocsContractTestCase._shared_readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        if _V3DocsContractTestCase._shared_changelog_text is None:
+            _V3DocsContractTestCase._shared_changelog_text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        cls.client = _V3DocsContractTestCase._shared_client
+        cls.readme_text = _V3DocsContractTestCase._shared_readme_text
+        cls.changelog_text = _V3DocsContractTestCase._shared_changelog_text
+
+
+class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
+    """Ticket 01: App version metadata and rendered in-app #help-modal contract."""
 
     def test_openapi_metadata_declares_v3_0_0(self):
         resp = self.client.get("/openapi.json")
@@ -73,14 +90,8 @@ class TestAppVersionAndHelpModalContract(unittest.TestCase):
         self.assertNotIn("專輯", modal_html)
 
 
-class TestPrimaryUserGuideContract(unittest.TestCase):
+class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
     """Ticket 02: Primary user guide (README.md) v3.0.0 Studio Edition contract."""
-
-    longMessage = False
-
-    @classmethod
-    def setUpClass(cls):
-        cls.readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
 
     def test_header_version_branding_and_glossary_cleanliness(self):
         first_line = self.readme_text.splitlines()[0]
@@ -187,16 +198,8 @@ class TestPrimaryUserGuideContract(unittest.TestCase):
             last_pos = pos
 
 
-class TestChangelogAndCrossSurfaceParityContract(unittest.TestCase):
+class TestChangelogAndCrossSurfaceParityContract(_V3DocsContractTestCase):
     """Ticket 03: Changelog v3.0.0 consolidation and cross-surface version/branding parity."""
-
-    longMessage = False
-
-    @classmethod
-    def setUpClass(cls):
-        cls.client = TestClient(app)
-        cls.readme_text = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        cls.changelog_text = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 
     def test_changelog_leads_with_v3_and_preserves_history(self):
         version_entries = CHANGELOG_VERSION_HEADING_RE.findall(self.changelog_text)
