@@ -78,7 +78,8 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         self.assertEqual(rel["tracks"][1]["title"], "Light Touch")
         self.assertIsNone(rel["tracks"][1].get("bpm"))
 
-        # Verify CSV export reflects synced BPM and Key
+        # Verify CSV export reflects synced BPM and Key for starred Track 0
+        self.client.patch("/api/releases/1/tracks/0/star")
         csv_resp = self.client.get("/api/export/csv?filter=starred")
         self.assertEqual(csv_resp.status_code, 200)
         self.assertIn("127.0,8A", csv_resp.text)
@@ -102,12 +103,14 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
                 "analysis_status": "complete",
             },
         )
+        # Star only Track 0 (Submersion) on Release 1 via Track-level star API (ADR-0005)
+        self.client.patch("/api/releases/1/tracks/0/star")
         with get_db_connection() as conn:
             conn.execute("UPDATE releases SET is_listened = 1 WHERE id = 1;")
-            # Release 2: Starred Degraded Release (newer ISO Week, zero playable streams)
+            # Release 2: Trackless Degraded Release (excluded from starred export, preserved in filter=all)
             conn.execute(
                 """INSERT INTO releases (id, url, title, artist, iso_week, is_listened, is_starred, stream_url, tracks_json, bpm, key, first_synced_at, updated_at)
-                   VALUES (2, 'https://bc.test/album/2', 'Vinyl Only EP', 'Dorisburg', '2026-W41', 0, 1, '', '[]', NULL, NULL, '2026-10-08', '2026-10-08');"""
+                   VALUES (2, 'https://bc.test/album/2', 'Vinyl Only EP', 'Dorisburg', '2026-W41', 0, 0, '', '[]', NULL, NULL, '2026-10-08', '2026-10-08');"""
             )
             # Release 3: Non-starred Release (must be excluded from starred export)
             conn.execute(
@@ -116,7 +119,7 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
             )
             conn.commit()
 
-        # Default camelot export
+        # Default camelot export: strictly starred tracks only (Track 0 of Release 1)
         resp = self.client.get("/api/export/csv?filter=starred")
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.content.startswith(b"\xef\xbb\xbf"), "CSV must start with UTF-8 BOM")
@@ -130,47 +133,40 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
                 "Track #",
                 "Track Title",
                 "BPM",
-                "Key (K1)",
-                "Key (K2)",
+                "Primary Key",
+                "Alt Key",
                 "Duration",
                 "Listened",
                 "Bandcamp URL",
                 "First Synced At",
             ],
         )
-        # 1 row for Degraded Release (2026-W41) + 2 rows for Release 1 (2026-W40); Release 3 excluded
-        self.assertEqual(len(rows), 4)
-        self.assertEqual(rows[1][0], "2026-W41")
-        self.assertEqual(rows[1][1], "Dorisburg")
-        self.assertEqual(rows[1][2], "Vinyl Only EP")
-        self.assertEqual(rows[1][3], "")
-        self.assertEqual(rows[1][4], "(No preview tracks)")
-        self.assertEqual(rows[1][9], "No")
-
-        self.assertEqual(rows[2][0], "2026-W40")
-        self.assertEqual(rows[2][3], "1")
-        self.assertEqual(rows[2][4], "Submersion")
-        self.assertEqual(rows[2][5], "127.0")
-        self.assertEqual(rows[2][6], "8A")
-        self.assertEqual(rows[2][7], "10B")
-        self.assertEqual(rows[2][8], "4:48")
-        self.assertEqual(rows[2][9], "Yes")
-        self.assertEqual(rows[2][10], "https://bc.test/album/1")
-        self.assertEqual(rows[2][11], "2026-10-01")
-
-        self.assertEqual(rows[3][3], "2")
-        self.assertEqual(rows[3][4], "Light Touch")
-        self.assertEqual(rows[3][5], "")
-        self.assertEqual(rows[3][6], "")
-        self.assertEqual(rows[3][7], "")
-        self.assertEqual(rows[3][8], "7:00")
+        # Strictly 1 starred track row (Submersion); unstarred Track 2, Degraded Release 2, and Release 3 excluded
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[1][0], "2026-W40")
+        self.assertEqual(rows[1][3], "1")
+        self.assertEqual(rows[1][4], "Submersion")
+        self.assertEqual(rows[1][5], "127.0")
+        self.assertEqual(rows[1][6], "8A")
+        self.assertEqual(rows[1][7], "10B")
+        self.assertEqual(rows[1][8], "4:48")
+        self.assertEqual(rows[1][9], "Yes")
+        self.assertEqual(rows[1][10], "https://bc.test/album/1")
+        self.assertEqual(rows[1][11], "2026-10-01")
 
         # Musical key notation export
         resp_mus = self.client.get("/api/export/csv?filter=starred&key_notation=musical")
         self.assertEqual(resp_mus.status_code, 200)
         rows_mus = list(csv.reader(io.StringIO(resp_mus.content.decode("utf-8-sig"))))
-        self.assertEqual(rows_mus[2][6], "A minor")
-        self.assertEqual(rows_mus[2][7], "D major")
+        self.assertEqual(rows_mus[1][6], "A minor")
+        self.assertEqual(rows_mus[1][7], "D major")
+
+        # Full catalog export (filter=all) preserves Degraded Release placeholder row
+        resp_all = self.client.get("/api/export/csv?filter=all")
+        rows_all = list(csv.reader(io.StringIO(resp_all.content.decode("utf-8-sig"))))
+        degraded_rows = [r for r in rows_all[1:] if r[2] == "Vinyl Only EP"]
+        self.assertEqual(len(degraded_rows), 1)
+        self.assertEqual(degraded_rows[0][4], "(No preview tracks)")
 
         # Invalid key_notation rejected
         resp_bad = self.client.get("/api/export/csv?filter=starred&key_notation=invalid")

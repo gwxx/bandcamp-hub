@@ -23,12 +23,12 @@ _Avoid_: Checkpoint, Sync Offset, Last Synced Date
 ## User States & Actions
 
 **Listened**:
-A binary status indicating whether the user has audited/reviewed a **Release**; promoted manually, implicitly via **Starred**, or automatically once every playable **Track** in the **Release** has entered **Audition History** and met the audition threshold.
+A binary status indicating whether the user has audited/reviewed a **Release**; promoted manually, automatically once every playable **Track** in the **Release** has entered **Audition History** and met the audition threshold, or implicitly when starring the sole **Track** of a single-track **Release** (starring a **Track** in a multi-track **Release** does not auto-promote **Listened**).
 _Avoid_: Played, Read, Seen, Completed
 
 **Starred**:
-A favorite marker indicating the user selected the release for purchase, DJ sets, or future reference; marking a release as Starred automatically promotes it to Listened, but unstarring retains the Listened state.
-_Avoid_: Favorited, Bookmarked, Liked, Saved
+A **Track**-level favorite marker indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference; starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, while unstarring always retains **Listened**.
+_Avoid_: Favorited, Bookmarked, Liked, Saved, Release Star
 
 **Weekly Digest**:
 The collection of releases grouped under a specific ISO Week waiting for or having completed user curation.
@@ -53,7 +53,7 @@ The real-time playback tempo after applying the pitch multiplier (`0.80x ~ 1.20x
 _Avoid_: Current BPM, Altered Speed, Staged Tempo
 
 **Dual Key (`K1` / `K2`)**:
-The primary (`K1`) and secondary (`K2`) tonal center estimates for a **Track**, persisted in canonical Camelot notation (`1A–12B`) with optional musical key display (`A minor`, `D major`) and per-key confidence indicators (`high`, `medium`, `low`).
+The primary (`K1`) and secondary alternate (`K2`) tonal center estimates for a **Track**, persisted in canonical Camelot notation (`1A–12B`) with optional musical key display (`A minor`, `D major`) and per-key confidence indicators (`high`, `medium`, `low`); browse views and track tables surface only the primary key to avoid ambiguity, while the alternate candidate appears as a muted suggestion in the **Floating Deck** until the primary key is manually locked.
 _Avoid_: Chord, Pitch Class, Single Key
 
 **Analysis Completeness**:
@@ -79,15 +79,15 @@ _Avoid_: Active Card, Focused Album, Playing Item
 ## Browse Views & Export
 
 **Release Card View**:
-The default grid-based browsing layout presenting each **Release** as a vinyl-jacket card with **Analysis Completeness** on the **Release** header and per-**Track** **Base BPM** and primary key (`K1`) in the inline tracklist.
-_Avoid_: Album View, Grid Mode, Cover Layout
+The default grid-based browsing layout (labeled「專輯版面」in the UI view switcher while retaining **Release** as the domain entity) presenting each **Release** as a vinyl-jacket card with **Analysis Completeness** on the **Release** header and per-**Track** **Base BPM**, primary key (`K1`), and **Starred** controls in the inline tracklist.
+_Avoid_: Grid Mode, Cover Layout
 
 **Release List View**:
-The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** as compact rows that expand to reveal per-**Track** metadata, **Dual Key (`K1` / `K2`)**, **Base BPM**, duration, and interactive 3-band mini waveforms.
+The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** as compact rows that expand to reveal per-**Track** metadata, primary key (`K1`, with `K2` on hover), **Base BPM**, **Starred** toggles, duration, and interactive 3-band mini waveforms.
 _Avoid_: Table View, Compact Mode, Track Sheet
 
 **Starred Export**:
-A UTF-8 CSV (`.csv`) export of all **Starred** **Releases** flattened to one row per **Track** (retaining a single placeholder row for each **Degraded Release**), including **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
+A UTF-8 CSV (`.csv`) export of all **Starred** **Tracks** (one row per **Starred** **Track**), including parent **Release** metadata, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
 _Avoid_: Favorite Download, Excel Dump, Playlist Export
 
 

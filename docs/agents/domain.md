@@ -20,7 +20,7 @@ Single-context repo:
 │   ├── 0001-local-first-web-app.md
 │   ├── 0002-tralbumdata-reverse-scraping.md
 │   ├── 0003-gmail-watermark-incremental-sync.md
-│   └── 0004-one-way-promotion-curation-state-machine.md
+│   └── 0005-track-level-starring-and-selective-listened-promotion.md
 └── app/
 ```
 
@@ -34,4 +34,4 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0004 (one-way-promotion-curation-state-machine), but worth reopening because…_
+> _Contradicts ADR-0005 (track-level-starring-and-selective-listened-promotion), but worth reopening because…_

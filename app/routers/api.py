@@ -9,7 +9,12 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Query
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel, Field
 from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH
-from app.database import backup_and_reset_database, get_db_connection
+from app.database import (
+    backup_and_reset_database,
+    get_db_connection,
+    merge_tracks_preserving_metadata,
+    compute_starred_track_count,
+)
 from app.services.gmail_service import get_oauth_flow, get_credentials, disconnect_account
 from app.services.sync_pipeline import run_sync_pipeline
 from app.services.scraper_service import scrape_bandcamp_metadata
@@ -76,7 +81,8 @@ def parse_release_tracks(row) -> list[dict]:
             "title": row_dict.get("title", ""),
             "duration": 0,
             "stream_url": row_dict["stream_url"],
-            "entity_id": row_dict.get("entity_id") or ""
+            "entity_id": row_dict.get("entity_id") or "",
+            "is_starred": bool(row_dict.get("is_starred")),
         }]
     return tracks
 
@@ -130,31 +136,7 @@ class TrackAnalysisUpdateRequest(BaseModel):
 
 
 def merge_tracks_preserving_analysis(existing_tracks: list[dict], fresh_tracks: list[dict]) -> list[dict]:
-    by_entity = {}
-    by_num = {}
-    for idx, t in enumerate(existing_tracks or []):
-        if not isinstance(t, dict):
-            continue
-        eid = str(t.get("entity_id") or "").strip()
-        if eid:
-            by_entity[eid] = t
-        tnum = t.get("track_num") or (idx + 1)
-        by_num[tnum] = t
-
-    merged = []
-    for idx, ft in enumerate(fresh_tracks or []):
-        item = dict(ft)
-        eid = str(item.get("entity_id") or "").strip()
-        tnum = item.get("track_num") or (idx + 1)
-        prev = (by_entity.get(eid) if eid else None) or by_num.get(tnum)
-        if prev is None and idx < len(existing_tracks or []):
-            prev = existing_tracks[idx]
-        if isinstance(prev, dict):
-            for field in ANALYSIS_TRACK_FIELDS:
-                if field in prev and prev[field] is not None and field not in item:
-                    item[field] = prev[field]
-        merged.append(item)
-    return merged
+    return merge_tracks_preserving_metadata(existing_tracks, fresh_tracks)
 
 
 def compute_track_completeness(track: dict) -> str:
@@ -322,6 +304,7 @@ def get_releases(response: Response, filter: str = "all", q: str = "", limit_wee
             weeks_map[w] = []
             
         r["tracks"] = parse_release_tracks(r)
+        r["starred_track_count"] = compute_starred_track_count(r["tracks"])
         r["analysis_completeness"] = compute_release_completeness(
             r["tracks"], legacy_bpm=r.get("bpm"), legacy_key=r.get("key")
         )
@@ -355,28 +338,87 @@ def toggle_listened(release_id: int):
         conn.commit()
     return {"status": "ok", "is_listened": new_listened, "is_starred": row["is_starred"]}
 
+class TrackStarRequest(BaseModel):
+    is_starred: bool | None = None
+
+
+def _apply_track_star_update(conn, row, track_index: int, explicit_starred: bool | None = None) -> dict:
+    tracks = parse_release_tracks(row)
+    if len(tracks) == 0:
+        raise HTTPException(status_code=400, detail="此發行無曲目資料，無法單曲收藏")
+    if track_index < 0 or track_index >= len(tracks):
+        raise HTTPException(status_code=404, detail="Track index out of range")
+
+    current_starred = bool(tracks[track_index].get("is_starred"))
+    next_track_starred = (not current_starred) if explicit_starred is None else bool(explicit_starred)
+
+    updated_tracks = []
+    for idx, tr in enumerate(tracks):
+        item = dict(tr) if isinstance(tr, dict) else {}
+        item["is_starred"] = next_track_starred if idx == track_index else bool(item.get("is_starred"))
+        updated_tracks.append(item)
+
+    starred_count = compute_starred_track_count(updated_tracks)
+    derived_release_starred = 1 if starred_count > 0 else 0
+    new_listened = row["is_listened"]
+    # ADR 0005: Starring sole track of a single-track Release promotes is_listened = 1;
+    # multi-track starring does not auto-promote; unstarring always retains is_listened.
+    if len(updated_tracks) == 1 and next_track_starred:
+        new_listened = 1
+
+    now_iso = get_now_iso()
+    conn.execute(
+        """UPDATE releases
+           SET tracks_json = ?, is_starred = ?, is_listened = ?, updated_at = ?
+           WHERE id = ?;""",
+        (json.dumps(updated_tracks, ensure_ascii=False), derived_release_starred, new_listened, now_iso, row["id"]),
+    )
+    conn.commit()
+    return {
+        "status": "ok",
+        "release_id": row["id"],
+        "track_index": track_index,
+        "track_is_starred": next_track_starred,
+        "is_starred": derived_release_starred,
+        "starred_track_count": starred_count,
+        "is_listened": new_listened,
+        "tracks": updated_tracks,
+    }
+
+
+@router.patch("/releases/{release_id}/tracks/{track_index}/star")
+def toggle_track_star(release_id: int, track_index: int, payload: TrackStarRequest | None = None):
+    with get_db_connection() as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT id, title, stream_url, entity_id, tracks_json, is_starred, is_listened FROM releases WHERE id = ?;",
+            (release_id,),
+        )
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Release not found")
+        explicit = payload.is_starred if payload is not None else None
+        return _apply_track_star_update(conn, row, track_index, explicit_starred=explicit)
+
+
 @router.patch("/releases/{release_id}/star")
 def toggle_star(release_id: int):
     with get_db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT is_starred, is_listened FROM releases WHERE id = ?;", (release_id,))
+        cur.execute(
+            "SELECT id, title, stream_url, entity_id, tracks_json, is_starred, is_listened FROM releases WHERE id = ?;",
+            (release_id,),
+        )
         row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Release not found")
-        new_starred = 1 - row["is_starred"]
-        now_iso = get_now_iso()
-        
-        if new_starred == 1:
-            # ADR 0004: Starring (0 -> 1) implicitly promotes is_listened = 1
-            conn.execute("UPDATE releases SET is_starred = 1, is_listened = 1, updated_at = ? WHERE id = ?;", (now_iso, release_id))
-            new_listened = 1
-        else:
-            # ADR 0004: Unstarring (1 -> 0) retains is_listened state
-            conn.execute("UPDATE releases SET is_starred = 0, updated_at = ? WHERE id = ?;", (now_iso, release_id))
-            new_listened = row["is_listened"]
-            
-        conn.commit()
-    return {"status": "ok", "is_starred": new_starred, "is_listened": new_listened}
+        tracks = parse_release_tracks(row)
+        if len(tracks) == 1:
+            return _apply_track_star_update(conn, row, 0)
+        raise HTTPException(
+            status_code=400,
+            detail="收藏已改為單曲層級，請改用單曲收藏端點 /api/releases/{id}/tracks/{track_index}/star",
+        )
 
 @router.post("/releases/bulk-listened")
 def bulk_listened(payload: BulkListenedRequest):
@@ -434,8 +476,8 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
         "Track #",
         "Track Title",
         "BPM",
-        "Key (K1)",
-        "Key (K2)",
+        "Primary Key",
+        "Alt Key",
         "Duration",
         "Listened",
         "Bandcamp URL",
@@ -453,28 +495,36 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
             has_playable = any(isinstance(t, dict) and bool(t.get("stream_url")) for t in tracks)
             listened_text = "Yes" if r["is_listened"] else "No"
 
-            if not has_playable:
-                writer.writerow([
-                    r["iso_week"],
-                    r["artist"],
-                    r["title"],
-                    "",
-                    "(No preview tracks)",
-                    r["bpm"] if r["bpm"] is not None else "",
-                    format_key_for_export(r["key"], notation),
-                    "",
-                    "",
-                    listened_text,
-                    r["url"],
-                    r["first_synced_at"],
-                ])
-                continue
+            if filter == "starred":
+                indexed_tracks = [
+                    (idx, t) for idx, t in enumerate(tracks)
+                    if isinstance(t, dict) and bool(t.get("is_starred"))
+                ]
+                if not indexed_tracks:
+                    continue
+            else:
+                if not has_playable:
+                    writer.writerow([
+                        r["iso_week"],
+                        r["artist"],
+                        r["title"],
+                        "",
+                        "(No preview tracks)",
+                        r["bpm"] if r["bpm"] is not None else "",
+                        format_key_for_export(r["key"], notation),
+                        "",
+                        "",
+                        listened_text,
+                        r["url"],
+                        r["first_synced_at"],
+                    ])
+                    continue
+                indexed_tracks = [
+                    (idx, t) for idx, t in enumerate(tracks) if isinstance(t, dict)
+                ]
 
-            indexed_tracks = [
-                (idx, t) for idx, t in enumerate(tracks) if isinstance(t, dict)
-            ]
             indexed_tracks.sort(key=lambda pair: (int(pair[1].get("track_num") or (pair[0] + 1)), pair[0]))
-            single_track = len(indexed_tracks) == 1
+            single_track = len(tracks) == 1
 
             for idx, tr in indexed_tracks:
                 track_num = tr.get("track_num") or (idx + 1)
@@ -484,7 +534,7 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
                 k1 = tr.get("key1")
                 if not k1 and single_track and r["key"]:
                     k1 = r["key"]
-                k2 = tr.get("key2")
+                k2 = None if tr.get("key_locked") else tr.get("key2")
                 writer.writerow([
                     r["iso_week"],
                     r["artist"],
@@ -660,6 +710,7 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
 
     merged_tracks = merge_tracks_preserving_analysis(existing_tracks, fresh_tracks)
     merged_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
+    derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
     now_iso = get_now_iso()
 
     with get_db_connection() as conn:
@@ -667,10 +718,11 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
             UPDATE releases
             SET stream_url = ?,
                 tracks_json = ?,
+                is_starred = ?,
                 cover_image_url = CASE WHEN ? != '' THEN ? ELSE cover_image_url END,
                 updated_at = ?
             WHERE id = ?;
-        """, (stream_url, merged_tracks_json, cover_image_url, cover_image_url, now_iso, release_id))
+        """, (stream_url, merged_tracks_json, derived_starred, cover_image_url, cover_image_url, now_iso, release_id))
         conn.commit()
 
     return {

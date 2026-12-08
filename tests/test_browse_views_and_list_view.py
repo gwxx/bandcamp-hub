@@ -300,15 +300,16 @@ class TestBrowseViewsAndListView(unittest.TestCase):
         t_opening = [t for t in r1["tracks"] if t["origIdx"] == 1][0]
         self.assertEqual(t_opening["bpmText"], "128")
         self.assertEqual(t_opening["k1Text"], "8A")
-        self.assertEqual(t_opening["k2Text"], "10B")
+        self.assertFalse(t_opening["hasK2Pill"])
+        self.assertIn("10B", t_opening["k1Tooltip"])
         self.assertTrue(t_opening["hasWaveform"])
 
-        # Toggle global key notation -> K1 & K2 update live to Musical (Am / D)
+        # Toggle global key notation -> primary KEY updates live to Musical (Am) and tooltip keeps alternate ref
         st_mus = s.act("toggle_key_notation")
         r1_mus = [r for r in st_mus["listReleases"] if r["id"] == 1][0]
         t_mus = [t for t in r1_mus["tracks"] if t["origIdx"] == 1][0]
         self.assertEqual(t_mus["k1Text"], "Am")
-        self.assertEqual(t_mus["k2Text"], "D")
+        self.assertIn("10B (D major)", t_mus["k1Tooltip"])
 
         # Enter key in List View toggles expand/collapse on Selected Release instead of playing
         st_up = s.act("press_key", key="ArrowUp")

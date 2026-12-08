@@ -16,8 +16,8 @@ These intentional architecture choices override the default Fowler smell baselin
 
 ## Playback & Curation Invariants
 
-- **Asymmetric one-way promotion**: Per `docs/adr/0004-one-way-promotion-curation-state-machine.md`, starring a Release promotes it to `Listened`; unstarring preserves `Listened`.
-- **Active Release anchoring**: Defer timeline removal of the `Active Release` in `unlistened` view until playback transitions to another Release or the player closes.
+- **Track-level starring & selective promotion**: Per `docs/adr/0005-track-level-starring-and-selective-listened-promotion.md`, `Starred` lives per `Track` inside `tracks_json` (`releases.is_starred` is a derived summary flag); starring the sole track of a single-track `Release` promotes `Listened`, starring a track in a multi-track `Release` does not, unstarring preserves `Listened`, and unlistening preserves starred tracks.
+- **Active Release anchoring**: Defer timeline removal of the `Active Release` in `unlistened` view (when marked `Listened`) and `starred` view (when its final starred track is unstarred) until playback transitions to another Release or the player closes.
 - **Server-authoritative analysis sync**: After audio analysis persists, update UI readouts from the server-merged `Release` track record (`rel.tracks[idx]`) so manual `bpm_locked` / `key_locked` overrides stay authoritative over raw worker output.
 - **Lazy observer invalidation**: When `IntersectionObserver` defers off-screen canvas/DOM updates, invalidate cached drawn state (`dataset.wfDrawn = 'false'`) on track switch, re-analysis, or viewport resize so returning rows redraw cleanly.
 - **Keyboard & popover focus isolation**: Guard global `keydown` shortcuts against `input`, `textarea`, `select`, open top modals (`isAnyTopModalOpen()`), and collapsed `Mini Pill` state; local form-control `keydown` handlers that blur synchronously call `stopPropagation()` to prevent double-firing on `window`; `Esc` inside an inline Deck popover's form control blurs and closes that popover; and deck collapse/close transitions (`minimizeDeckToMini`, `closePlayer`) close all inline Deck popovers.

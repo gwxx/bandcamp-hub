@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.config import DB_PATH, logger
-from app.database import get_db_connection
+from app.database import get_db_connection, merge_tracks_preserving_metadata, compute_starred_track_count
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services.scraper_service import scrape_bandcamp_metadata, unwrap_bandcamp_url
 
@@ -119,9 +119,28 @@ async def run_sync_pipeline(force_rescan: bool = False, limit: int = 50):
                         continue
                     
                     with get_db_connection() as conn:
+                        fresh_tracks_json = meta.get("tracks_json", "[]")
+                        existing_row = conn.execute(
+                            "SELECT tracks_json FROM releases WHERE url = ?;",
+                            (meta["url"],),
+                        ).fetchone()
+                        derived_starred = 0
+                        if existing_row:
+                            try:
+                                prev_tracks = json.loads(existing_row["tracks_json"] or "[]")
+                            except Exception:
+                                prev_tracks = []
+                            try:
+                                fresh_tracks = json.loads(fresh_tracks_json or "[]")
+                            except Exception:
+                                fresh_tracks = []
+                            merged_tracks = merge_tracks_preserving_metadata(prev_tracks, fresh_tracks)
+                            fresh_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
+                            derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
+
                         conn.execute("""
-                        INSERT INTO releases (url, title, artist, cover_image_url, entity_type, entity_id, stream_url, tracks_json, iso_week, first_synced_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        INSERT INTO releases (url, title, artist, cover_image_url, entity_type, entity_id, stream_url, tracks_json, is_starred, iso_week, first_synced_at, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(url) DO UPDATE SET
                             title = excluded.title,
                             artist = excluded.artist,
@@ -130,11 +149,12 @@ async def run_sync_pipeline(force_rescan: bool = False, limit: int = 50):
                             entity_id = excluded.entity_id,
                             stream_url = excluded.stream_url,
                             tracks_json = excluded.tracks_json,
+                            is_starred = excluded.is_starred,
                             updated_at = excluded.updated_at;
                         """, (
                             meta["url"], meta["title"], meta["artist"], meta["cover_image_url"],
                             meta["entity_type"], meta["entity_id"], meta.get("stream_url", ""),
-                            meta.get("tracks_json", "[]"), iso_week, now_iso, now_iso
+                            fresh_tracks_json, derived_starred, iso_week, now_iso, now_iso
                         ))
                         conn.commit()
                         added_count += 1

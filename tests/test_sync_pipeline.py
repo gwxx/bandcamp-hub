@@ -187,6 +187,94 @@ class TestSyncPipeline(unittest.TestCase):
             self.assertEqual(resp_ok.status_code, 200)
             self.assertEqual(resp_ok.json()["bpm"], 124.5)
 
+    def test_run_sync_pipeline_preserves_track_is_starred_and_analysis_on_upsert(self):
+        import asyncio
+        import gc
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.services.sync_pipeline import run_sync_pipeline
+
+        tmp = tempfile.TemporaryDirectory()
+        db_path = Path(tmp.name) / "sync_preserve.db"
+        try:
+            with patch("app.database.DB_PATH", db_path):
+                from app.database import init_db, get_db_connection
+                init_db()
+                seeded_tracks = json.dumps([
+                    {
+                        "track_num": 1,
+                        "title": "Fav Track",
+                        "duration": 200,
+                        "stream_url": "https://old/1.mp3",
+                        "bpm": 128.0,
+                        "key1": "8A",
+                        "is_starred": True,
+                    },
+                    {
+                        "track_num": 2,
+                        "title": "Other Track",
+                        "duration": 180,
+                        "stream_url": "https://old/2.mp3",
+                        "is_starred": False,
+                    },
+                ])
+                with get_db_connection() as conn:
+                    conn.execute(
+                        """INSERT INTO releases (url, title, artist, cover_image_url, entity_type, entity_id, stream_url, tracks_json, is_starred, iso_week, first_synced_at, updated_at)
+                           VALUES ('https://artist.bandcamp.com/album/ep', 'Old EP', 'Artist', '', 'album', '1', 'https://old/1.mp3', ?, 1, '2026-W39', '2026-09-20', '2026-09-20');""",
+                        (seeded_tracks,),
+                    )
+                    conn.commit()
+
+                fresh_meta = {
+                    "url": "https://artist.bandcamp.com/album/ep",
+                    "title": "Updated EP",
+                    "artist": "Artist",
+                    "cover_image_url": "https://img/new.jpg",
+                    "entity_type": "album",
+                    "entity_id": "1",
+                    "stream_url": "https://new/1.mp3",
+                    "tracks_json": json.dumps([
+                        {"track_num": 1, "title": "Fav Track", "duration": 200, "stream_url": "https://new/1.mp3"},
+                        {"track_num": 2, "title": "Other Track", "duration": 180, "stream_url": "https://new/2.mp3"},
+                    ]),
+                }
+
+                async def _run():
+                    fake_service = MagicMock()
+                    fake_service.users().messages().get().execute.return_value = {
+                        "internalDate": str(int(datetime(2026, 9, 24, tzinfo=timezone.utc).timestamp() * 1000)),
+                        "payload": {},
+                    }
+                    with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.sync_pipeline.fetch_messages_paginated", return_value=[{"id": "m1"}]), \
+                         patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://artist.bandcamp.com/album/ep">link</a>'), \
+                         patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=fresh_meta):
+                        async for _ in run_sync_pipeline(force_rescan=False, limit=10):
+                            pass
+
+                asyncio.run(_run())
+                with get_db_connection() as conn:
+                    row = conn.execute(
+                        "SELECT title, is_starred, tracks_json FROM releases WHERE url = ?;",
+                        (fresh_meta["url"],),
+                    ).fetchone()
+                self.assertEqual(row["title"], "Updated EP")
+                self.assertEqual(row["is_starred"], 1)
+                merged = json.loads(row["tracks_json"])
+                self.assertEqual([t.get("is_starred") for t in merged], [True, False])
+                self.assertEqual(merged[0].get("bpm"), 128.0)
+                self.assertEqual(merged[0].get("key1"), "8A")
+                self.assertEqual(merged[0].get("stream_url"), "https://new/1.mp3")
+        finally:
+            gc.collect()
+            try:
+                tmp.cleanup()
+            except Exception:
+                pass
+
     from contextlib import contextmanager
     @contextmanager
     def _mock_sync_pipeline(self, messages=None):

@@ -3,6 +3,7 @@
 //   Card & List Views:
 //     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' }
 //     click_card { releaseId } | click_track { releaseId, trackIndex }
+//     click_card_track_star { releaseId, trackIndex } | click_list_track_star { releaseId, trackIndex } | click_deck_track_star { trackIndex }
 //     click_card_star { releaseId } | click_card_listen { releaseId }
 //     click_list_header { releaseId } | click_list_expand { releaseId } | click_list_cover_play { releaseId }
 //     click_week_expand_all { week } | click_list_track { releaseId, trackIndex }
@@ -13,7 +14,7 @@
 //     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
-//     click_key_editor_toggle | click_promote_key2 | click_unlock_bpm | click_dock_title | click_load_more | open_settings
+//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_unlock_bpm | click_dock_title | click_load_more | open_settings
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
@@ -893,15 +894,20 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
     function inspectState() {
         const cards = doc.querySelectorAll('.release-card').map(card => {
             const listenBtn = card.querySelector('button[title*="聽"]');
-            const starBtn = card.querySelector('button[title*="收藏"]');
-            const trackRows = card.querySelectorAll('.track-item').map(row => {
+            const releaseStarBtn = card.querySelector('button[title="切換收藏 (S)"]');
+            const coverBadge = card.querySelector('.card-star-badge');
+            const trackRows = card.querySelectorAll('.track-item').map((row, rIdx) => {
                 const inlineMeta = row.querySelector('.track-inline-meta');
+                const trStarBtn = row.querySelector('.card-track-star-btn');
                 return {
+                    origIdx: row.dataset.origTrackIdx !== undefined ? Number(row.dataset.origTrackIdx) : rIdx,
                     text: row.innerText.trim(),
                     inlineMetaText: inlineMeta ? inlineMeta.innerText.trim() : '',
                     isDimmed: row.classList.contains('opacity-60'),
                     isCurrent: row.classList.contains('font-bold') && row.classList.contains('text-bc-400'),
                     isLocked: row.classList.contains('cursor-not-allowed'),
+                    hasStarBtn: Boolean(trStarBtn),
+                    isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
                     classes: row.className
                 };
             });
@@ -912,7 +918,10 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 isSelectedHighlight: card.classList.contains('selected-card'),
                 isDimmed: card.classList.contains('opacity-55'),
                 isChecked: Boolean(listenBtn && listenBtn.querySelector('path')),
-                isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
+                isStarred: Boolean(coverBadge && !coverBadge.classList.contains('hidden')),
+                starBadgeVisible: Boolean(coverBadge && !coverBadge.classList.contains('hidden')),
+                starBadgeText: coverBadge ? coverBadge.innerText.trim() : '',
+                hasReleaseStarButton: Boolean(releaseStarBtn),
                 completenessState: completenessBadge ? (completenessBadge.dataset.completenessState || null) : null,
                 completenessText: completenessBadge ? completenessBadge.innerText.trim() : '',
                 completenessTitle: completenessBadge ? (completenessBadge.title || '') : '',
@@ -950,11 +959,33 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const baseBpmValEl = doc.getElementById('base-bpm-val');
         const deckKey1Text = doc.getElementById('deck-key1-text');
         const deckKey2Text = doc.getElementById('deck-key2-text');
+        const deckKey2Btn = doc.getElementById('deck-btn-key2');
+        const keyAltSuggestion = doc.getElementById('deck-key-alt-suggestion');
         const deckBpmDot = doc.getElementById('deck-bpm-dot');
         const deckKey1Dot = doc.getElementById('deck-key1-dot');
         const deckKey2Dot = doc.getElementById('deck-key2-dot');
         const deckStage = doc.getElementById('deck-analysis-stage');
         const wfCanvas = doc.getElementById('deck-waveform-canvas');
+        const progressBarContainer = doc.getElementById('progress-bar-container');
+        const extractLastCanvasRects = (canvas) => {
+            if (!canvas || !Array.isArray(canvas._canvasOps) || canvas._canvasOps.length === 0) return [];
+            let startIdx = 0;
+            for (let i = canvas._canvasOps.length - 1; i >= 0; i--) {
+                if (canvas._canvasOps[i][0] === 'clearRect') {
+                    startIdx = i + 1;
+                    break;
+                }
+            }
+            const rects = [];
+            for (let i = startIdx; i < canvas._canvasOps.length; i++) {
+                const op = canvas._canvasOps[i];
+                if (op[0] === 'fillRect') {
+                    rects.push({ x: op[1], y: op[2], w: op[3], h: op[4], fill: op[5] });
+                }
+            }
+            return rects;
+        };
+        const deckWfRects = extractLastCanvasRects(wfCanvas);
         const fallbackProgress = doc.getElementById('deck-fallback-progress');
         const globalRateLimitBanner = doc.getElementById('global-ratelimit-banner');
         const deckRateLimitBanner = doc.getElementById('deck-ratelimit-banner');
@@ -971,6 +1002,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const coverPlayIcon = rowEl.querySelector('.list-cover-play-icon');
             const degradedBadge = rowEl.querySelector('.list-degraded-badge');
             const compBadge = rowEl.querySelector('.release-completeness-badge');
+            const listStarBadge = rowEl.querySelector('.card-star-badge');
+            const releaseStarBtn = header ? header.querySelector('button[title="切換收藏 (S)"]') : null;
             const trackRows = rowEl.querySelectorAll('.list-track-row').map(row => {
                 const bpmEl = row.querySelector('.list-track-bpm');
                 const k1El = row.querySelector('.list-track-k1');
@@ -978,16 +1011,25 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 const wfSlot = row.querySelector('.list-track-waveform-slot');
                 const phEl = row.querySelector('.list-waveform-placeholder');
                 const wfCanvas = row.querySelector('.list-mini-waveform-canvas');
+                const trStarBtn = row.querySelector('.list-track-star-btn');
                 return {
                     origIdx: Number(row.dataset.origTrackIdx),
                     trackNum: Number(row.dataset.trackNum || 0),
                     text: row.innerText.trim(),
                     bpmText: bpmEl ? bpmEl.innerText.trim() : '',
+                    bpmClasses: bpmEl ? bpmEl.className : '',
                     k1Text: k1El ? k1El.innerText.trim() : '',
+                    k1Classes: k1El ? k1El.className : '',
+                    k1Tooltip: k1El ? (k1El.title || '') : '',
                     k2Text: k2El ? k2El.innerText.trim() : '',
+                    hasK2Pill: Boolean(k2El),
                     hasWaveform: Boolean(wfSlot && wfSlot.dataset.hasWaveform === 'true'),
                     placeholderText: phEl ? phEl.innerText.trim() : '',
                     miniWaveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
+                    miniWaveformFillStyles: Array.from(new Set(extractLastCanvasRects(wfCanvas).map(r => r.fill))),
+                    hasStarBtn: Boolean(trStarBtn),
+                    isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
+                    rowClasses: row.className,
                     isCurrent: row.dataset.isCurrent === 'true',
                     isDimmed: row.classList.contains('opacity-60')
                 };
@@ -1001,6 +1043,9 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 hasExpandButton: Boolean(expandBtn),
                 coverPlayIcon: coverPlayIcon ? coverPlayIcon.innerText.trim() : '',
                 hasDegradedBadge: Boolean(degradedBadge),
+                starBadgeVisible: Boolean(listStarBadge && !listStarBadge.classList.contains('hidden')),
+                starBadgeText: listStarBadge ? listStarBadge.innerText.trim() : '',
+                hasReleaseStarButton: Boolean(releaseStarBtn),
                 completenessState: compBadge ? (compBadge.dataset.completenessState || null) : null,
                 completenessText: compBadge ? compBadge.innerText.trim() : '',
                 completenessTitle: compBadge ? (compBadge.title || '') : '',
@@ -1045,12 +1090,24 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             };
         });
         const drawerTrackList = doc.getElementById('drawer-track-list');
-        const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-orig-track-idx]').map(row => ({
-            origIdx: Number(row.dataset.origTrackIdx),
-            completeness: row.dataset.trackCompleteness || null,
-            isQueued: row.dataset.trackQueued === 'true',
-            text: row.innerText.trim()
-        })) : [];
+        const multiTrackDrawer = doc.getElementById('multi-track-drawer');
+        const deckTrackHeaderText = multiTrackDrawer && multiTrackDrawer.children[0]
+            ? multiTrackDrawer.children[0].innerText.trim()
+            : '';
+        const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-track-completeness][data-orig-track-idx]').map(row => {
+            const keyCell = row.querySelector('.deck-track-key');
+            const starBtn = row.querySelector('.deck-track-star-btn');
+            return {
+                origIdx: Number(row.dataset.origTrackIdx),
+                completeness: row.dataset.trackCompleteness || null,
+                isQueued: row.dataset.trackQueued === 'true',
+                keyText: keyCell ? keyCell.innerText.trim() : '',
+                keyTooltip: keyCell ? (keyCell.title || '') : '',
+                hasStarBtn: Boolean(starBtn),
+                isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
+                text: row.innerText.trim()
+            };
+        }) : [];
         const pitchSlider = doc.getElementById('bpm-pitch-slider');
         const dockRect = dock ? dock.getBoundingClientRect() : null;
 
@@ -1088,8 +1145,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         for (const [k, v] of storageMap.entries()) {
             localStorageSnapshot[k] = v;
         }
+        const hudTextEl = doc.getElementById('hud-text');
+        const btnViewCard = doc.getElementById('btn-view-card');
 
         return {
+            hudText: hudTextEl ? hudTextEl.innerText.trim() : '',
+            viewCardBtnText: btnViewCard ? btnViewCard.innerText.trim() : '',
+            viewCardBtnTitle: btnViewCard ? (btnViewCard.title || '') : '',
             audioSrc: audioEl ? audioEl.src : '',
             audioPaused: audioEl ? audioEl.paused : true,
             audioCurrentTime: audioEl ? audioEl.currentTime : 0,
@@ -1134,7 +1196,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             deckKey1Text: deckKey1Text ? deckKey1Text.innerText : '',
             deckKey1Tooltip: deckKey1Text && deckKey1Text.parentNode ? (deckKey1Text.parentNode.title || '') : '',
             deckKey2Text: deckKey2Text ? deckKey2Text.innerText : '',
-            deckKey2Tooltip: deckKey2Text && deckKey2Text.parentNode ? (deckKey2Text.parentNode.title || '') : '',
+            deckKey2BtnText: deckKey2Btn ? deckKey2Btn.innerText.trim() : '',
+            deckKey2Visible: Boolean(deckKey2Btn && !deckKey2Btn.classList.contains('hidden')),
+            deckKey2HasDot: Boolean(deckKey2Dot),
+            deckKey2Tooltip: deckKey2Btn ? (deckKey2Btn.title || '') : '',
+            keyEditorAltVisible: Boolean(keyAltSuggestion && !keyAltSuggestion.classList.contains('hidden')),
+            keyEditorAltText: keyAltSuggestion ? keyAltSuggestion.innerText.trim() : '',
+            deckTrackHeaderText,
             deckBpmDotClass: deckBpmDot ? deckBpmDot.className : '',
             deckKey1DotClass: deckKey1Dot ? deckKey1Dot.className : '',
             deckKey2DotClass: deckKey2Dot ? deckKey2Dot.className : '',
@@ -1142,6 +1210,9 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             deckStageText: deckStage ? deckStage.innerText : '',
             waveformCanvasVisible: Boolean(wfCanvas && !wfCanvas.classList.contains('hidden')),
             waveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
+            waveformFillStyles: Array.from(new Set(deckWfRects.map(r => r.fill))),
+            waveformRects: deckWfRects,
+            deckWaveformTooltip: progressBarContainer ? (progressBarContainer.title || '') : '',
             fallbackProgressVisible: Boolean(fallbackProgress && !fallbackProgress.classList.contains('hidden')),
             rateLimitBannerVisible: isNodeVisiblyShown(globalRateLimitBanner),
             hasDeckInternalRateLimitBanner: Boolean(deckRateLimitBanner),
@@ -1265,6 +1336,8 @@ rl.on('line', async (line) => {
                 click_bpm_toggle: 'btn-bpm-toggle',
                 click_key_editor_toggle: 'deck-btn-key1',
                 click_promote_key2: 'deck-btn-key2',
+                click_adopt_alt_key: 'btn-adopt-alt-key',
+                click_unlock_key: 'btn-unlock-key',
                 click_unlock_bpm: 'btn-unlock-bpm',
                 click_manual_analyze_btn: 'btn-analyze-bpm',
                 click_apply_custom_bpm: 'btn-apply-custom-bpm',
@@ -1305,7 +1378,21 @@ rl.on('line', async (line) => {
                 row.click();
             } else if (act === 'click_card_star') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
-                card.querySelector('button[title*="收藏"]').click();
+                const btn = card && (card.querySelector('button[title="切換收藏 (S)"]') || card.querySelector('.card-track-star-btn'));
+                if (!btn) throw new Error(`Star button not found on card ${msg.releaseId}`);
+                btn.click();
+            } else if (act === 'click_card_track_star') {
+                const btn = doc.querySelector(`.card-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Card track star button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.click();
+            } else if (act === 'click_list_track_star') {
+                const btn = doc.querySelector(`.list-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`List track star button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.click();
+            } else if (act === 'click_deck_track_star') {
+                const btn = doc.querySelector(`.deck-track-star-btn[data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Deck track star button not found for track ${msg.trackIndex}`);
+                btn.click();
             } else if (act === 'click_card_listen') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
                 card.querySelector('button[title*="聽"]').click();
@@ -1422,7 +1509,8 @@ rl.on('line', async (line) => {
                 windowObj.innerHeight = msg.height;
                 windowObj.dispatchEvent('resize');
             } else if (act === 'click_deck_track') {
-                const row = doc.querySelector(`[data-orig-track-idx="${msg.trackIndex}"]`);
+                const drawer = doc.getElementById('drawer-track-list');
+                const row = drawer ? drawer.querySelector(`[data-track-completeness][data-orig-track-idx="${msg.trackIndex}"]`) : null;
                 if (!row) throw new Error(`Deck track row ${msg.trackIndex} not found`);
                 row.click();
             } else if (act === 'click_track_retry') {

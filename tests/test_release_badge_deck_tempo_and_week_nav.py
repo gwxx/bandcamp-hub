@@ -204,12 +204,13 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertNotIn("0/0", list_by_id[6]["headerText"])
         self.assertNotIn("125", list_by_id[6]["headerText"])
 
-        # Expanding Release 1 in List View still shows per-track Base BPM & Dual Key in active notation
+        # Expanding Release 1 in List View shows per-track Base BPM & single primary Key in active notation (with alt in tooltip)
         st_exp = s.act("click_list_expand", releaseId=1)
         r1_exp = {r["id"]: r for r in st_exp["listReleases"]}[1]
         self.assertEqual(r1_exp["tracks"][0]["bpmText"], "128")
         self.assertEqual(r1_exp["tracks"][0]["k1Text"], "Am")
-        self.assertEqual(r1_exp["tracks"][0]["k2Text"], "D")
+        self.assertFalse(r1_exp["tracks"][0]["hasK2Pill"])
+        self.assertIn("10B (D major)", r1_exp["tracks"][0]["k1Tooltip"])
 
     @patch("httpx.AsyncClient")
     def test_multitrack_unanalyzed_track_does_not_inherit_release_bpm_in_controls(self, mock_client_cls):
@@ -231,8 +232,8 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertNotIn("Release", st["analyzeBtnTooltip"])
         self.assertIn("曲目", st["analyzeBtnTooltip"])
 
-        # Existing Starred Export CSV still preserves Degraded Release legacy fallback
-        csv_resp = self.client.get("/api/export/csv?filter=starred&key_notation=camelot")
+        # Full catalog CSV export preserves Degraded Release legacy BPM/Key fallback
+        csv_resp = self.client.get("/api/export/csv?filter=all&key_notation=camelot")
         self.assertEqual(csv_resp.status_code, 200)
         self.assertIn("(No preview tracks)", csv_resp.text)
         self.assertIn(",125.0,4A,", csv_resp.text)

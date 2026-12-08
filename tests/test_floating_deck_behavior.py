@@ -723,13 +723,14 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertIn("70", st["dockBpmText"])
 
         st = s.act("click_promote_key2")
-        self.assertEqual(st["deckKey1Text"], "10B")
+        self.assertEqual(st["deckKey1Text"], "10B 🔒")
+        self.assertFalse(st["deckKey2Visible"])
 
         # Re-analyze current Track -> locked BPM (70) and locked Key (10B) MUST NOT be overwritten by auto result (140 / 8A)!
         s.act("click_reanalyze_track")
         st = s.act("advance_time", ms=300)
         self.assertIn("70", st["dockBpmText"])
-        self.assertEqual(st["deckKey1Text"], "10B")
+        self.assertEqual(st["deckKey1Text"], "10B 🔒")
 
         # Now analyze Track 1 too -> Release 1 becomes 'complete' (green, 2/2)!
         st = s.act("click_deck_track", trackIndex=1)

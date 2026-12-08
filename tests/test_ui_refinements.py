@@ -104,9 +104,14 @@ class TestUIRefinements(unittest.TestCase):
         self.assertHtmlIn("ISO WEEKS")
         self.assertHtmlNotIn("RELEASE WEEKS")
         # Strict negative assertions against barred glossary synonyms (CONTEXT.md)
+        # Note: '專輯' is intentionally permitted strictly as the UI view-switcher label (btn-view-card = 專輯版面)
         self.assertHtmlNotIn("ITEM:")
-        self.assertHtmlNotIn("專輯")
         self.assertHtmlNotIn("drawer-album-title")
+        self.assertHtmlIn('id="btn-view-card"')
+        self.assertHtmlIn('title="專輯版面"')
+        html_without_view_btn = re.sub(r'<button id="btn-view-card"[\s\S]*?</button>', '', self.html_content)
+        if "專輯" in html_without_view_btn:
+            self.fail("Unexpected '專輯' found in index.html outside #btn-view-card")
         self.assertHtmlIn("RELEASE:")
         self.assertHtmlIn("drawer-release-title")
 

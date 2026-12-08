@@ -1,7 +1,119 @@
+import json
 import sqlite3
 import shutil
 from datetime import datetime
 from app.config import DB_PATH, DATA_DIR, logger
+
+PRESERVED_TRACK_FIELDS = (
+    "bpm",
+    "bpm_confidence",
+    "bpm_locked",
+    "key1",
+    "key1_confidence",
+    "key2",
+    "key2_confidence",
+    "key_locked",
+    "waveform",
+    "analysis_status",
+    "analysis_error",
+    "analyzed_at",
+    "is_starred",
+)
+
+
+def compute_starred_track_count(tracks: list[dict] | None) -> int:
+    return sum(1 for t in (tracks or []) if isinstance(t, dict) and bool(t.get("is_starred")))
+
+
+def merge_tracks_preserving_metadata(existing_tracks: list[dict], fresh_tracks: list[dict]) -> list[dict]:
+    by_entity = {}
+    by_num = {}
+    by_title = {}
+    for idx, t in enumerate(existing_tracks or []):
+        if not isinstance(t, dict):
+            continue
+        eid = str(t.get("entity_id") or "").strip()
+        if eid:
+            by_entity[eid] = t
+        tnum = t.get("track_num") or (idx + 1)
+        by_num[tnum] = t
+        title_key = str(t.get("title") or "").strip().lower()
+        if title_key and title_key not in by_title:
+            by_title[title_key] = t
+
+    merged = []
+    for idx, ft in enumerate(fresh_tracks or []):
+        item = dict(ft)
+        eid = str(item.get("entity_id") or "").strip()
+        tnum = item.get("track_num") or (idx + 1)
+        title_key = str(item.get("title") or "").strip().lower()
+        prev = (
+            (by_entity.get(eid) if eid else None)
+            or by_num.get(tnum)
+            or (by_title.get(title_key) if title_key else None)
+        )
+        if prev is None and idx < len(existing_tracks or []):
+            prev = existing_tracks[idx]
+        if isinstance(prev, dict):
+            for field in PRESERVED_TRACK_FIELDS:
+                if field == "is_starred":
+                    if "is_starred" in prev and "is_starred" not in item:
+                        item["is_starred"] = bool(prev["is_starred"])
+                elif field in prev and prev[field] is not None and field not in item:
+                    item[field] = prev[field]
+        merged.append(item)
+    return merged
+
+
+def migrate_legacy_release_stars(conn):
+    """Idempotently migrate legacy Release-level is_starred=1 rows to Track-level is_starred=True (ADR-0005)."""
+    cur = conn.cursor()
+    rows = cur.execute(
+        "SELECT id, title, stream_url, entity_id, tracks_json FROM releases WHERE is_starred = 1;"
+    ).fetchall()
+    migrated_count = 0
+    for r in rows:
+        try:
+            tracks = json.loads(r["tracks_json"] or "[]")
+        except Exception:
+            tracks = []
+        if not isinstance(tracks, list):
+            tracks = []
+
+        if not tracks:
+            if r["stream_url"]:
+                tracks = [{
+                    "track_num": 1,
+                    "title": r["title"] or "",
+                    "duration": 0,
+                    "stream_url": r["stream_url"],
+                    "entity_id": r["entity_id"] or "",
+                    "is_starred": True,
+                }]
+                conn.execute(
+                    "UPDATE releases SET tracks_json = ? WHERE id = ?;",
+                    (json.dumps(tracks, ensure_ascii=False), r["id"]),
+                )
+                migrated_count += 1
+            else:
+                conn.execute("UPDATE releases SET is_starred = 0 WHERE id = ?;", (r["id"],))
+                migrated_count += 1
+            continue
+
+        already_track_level = any(isinstance(t, dict) and "is_starred" in t for t in tracks)
+        if not already_track_level:
+            updated = [
+                {**t, "is_starred": True} if isinstance(t, dict) else t
+                for t in tracks
+            ]
+            conn.execute(
+                "UPDATE releases SET tracks_json = ? WHERE id = ?;",
+                (json.dumps(updated, ensure_ascii=False), r["id"]),
+            )
+            migrated_count += 1
+    if migrated_count:
+        conn.commit()
+        logger.info(f"已完成 {migrated_count} 筆舊版收藏發行至單曲層級收藏之平滑遷移。")
 
 def get_db_connection():
     conn = sqlite3.connect(DB_PATH, timeout=30.0)
@@ -66,6 +178,7 @@ def init_db():
                 conn.execute(f"ALTER TABLE releases ADD COLUMN {col} {col_def};")
                 logger.info(f"自動補齊資料庫欄位: {col}")
         conn.commit()
+        migrate_legacy_release_stars(conn)
     logger.info("資料庫結構初始化與平滑檢查完成。")
 
 def backup_and_reset_database() -> str:
