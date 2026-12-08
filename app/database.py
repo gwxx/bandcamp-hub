@@ -25,6 +25,22 @@ def compute_starred_track_count(tracks: list[dict] | None) -> int:
     return sum(1 for t in (tracks or []) if isinstance(t, dict) and bool(t.get("is_starred")))
 
 
+def build_synthetic_single_track(
+    title: str | None,
+    stream_url: str,
+    entity_id: str | None = "",
+    is_starred: bool = False,
+) -> dict:
+    return {
+        "track_num": 1,
+        "title": title or "",
+        "duration": 0,
+        "stream_url": stream_url,
+        "entity_id": entity_id or "",
+        "is_starred": bool(is_starred),
+    }
+
+
 def merge_tracks_preserving_metadata(existing_tracks: list[dict], fresh_tracks: list[dict]) -> list[dict]:
     by_entity = {}
     by_num = {}
@@ -100,14 +116,7 @@ def migrate_legacy_release_stars(conn):
 
         if not tracks:
             if r["stream_url"]:
-                tracks = [{
-                    "track_num": 1,
-                    "title": r["title"] or "",
-                    "duration": 0,
-                    "stream_url": r["stream_url"],
-                    "entity_id": r["entity_id"] or "",
-                    "is_starred": True,
-                }]
+                tracks = [build_synthetic_single_track(r["title"], r["stream_url"], r["entity_id"], is_starred=True)]
                 conn.execute(
                     "UPDATE releases SET tracks_json = ? WHERE id = ?;",
                     (json.dumps(tracks, ensure_ascii=False), r["id"]),

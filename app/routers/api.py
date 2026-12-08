@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH
 from app.database import (
     backup_and_reset_database,
+    build_synthetic_single_track,
     get_db_connection,
     merge_tracks_json_preserving_metadata,
     compute_starred_track_count,
@@ -62,14 +63,12 @@ def parse_release_tracks(row) -> list[dict]:
     except Exception:
         tracks = []
     if not tracks and row_dict.get("stream_url"):
-        tracks = [{
-            "track_num": 1,
-            "title": row_dict.get("title", ""),
-            "duration": 0,
-            "stream_url": row_dict["stream_url"],
-            "entity_id": row_dict.get("entity_id") or "",
-            "is_starred": bool(row_dict.get("is_starred")),
-        }]
+        tracks = [build_synthetic_single_track(
+            row_dict.get("title"),
+            row_dict["stream_url"],
+            row_dict.get("entity_id"),
+            is_starred=bool(row_dict.get("is_starred")),
+        )]
     return tracks
 
 
@@ -315,7 +314,7 @@ def toggle_listened(release_id: int):
             raise HTTPException(status_code=404, detail="Release not found")
         new_listened = 1 - row["is_listened"]
         now_iso = get_now_iso()
-        # ADR 0004: Marking as unlistened retains is_starred
+        # ADR 0005: Marking as unlistened retains starred tracks and derived is_starred
         conn.execute("UPDATE releases SET is_listened = ?, updated_at = ? WHERE id = ?;", (new_listened, now_iso, release_id))
         conn.commit()
     return {"status": "ok", "is_listened": new_listened, "is_starred": row["is_starred"]}
@@ -324,8 +323,26 @@ class TrackStarRequest(BaseModel):
     is_starred: bool | None = None
 
 
-def _apply_track_star_update(conn, row, track_index: int, explicit_starred: bool | None = None) -> dict:
-    tracks = parse_release_tracks(row)
+def _fetch_release_for_star(conn, release_id: int):
+    cur = conn.cursor()
+    cur.execute(
+        "SELECT id, title, stream_url, entity_id, tracks_json, is_starred, is_listened FROM releases WHERE id = ?;",
+        (release_id,),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Release not found")
+    return row
+
+
+def _apply_track_star_update(
+    conn,
+    row,
+    track_index: int,
+    explicit_starred: bool | None = None,
+    tracks: list[dict] | None = None,
+) -> dict:
+    tracks = parse_release_tracks(row) if tracks is None else tracks
     if len(tracks) == 0:
         raise HTTPException(status_code=400, detail="此發行無曲目資料，無法單曲收藏")
     if track_index < 0 or track_index >= len(tracks):
@@ -371,14 +388,7 @@ def _apply_track_star_update(conn, row, track_index: int, explicit_starred: bool
 @router.patch("/releases/{release_id}/tracks/{track_index}/star")
 def toggle_track_star(release_id: int, track_index: int, payload: TrackStarRequest | None = None):
     with get_db_connection() as conn:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT id, title, stream_url, entity_id, tracks_json, is_starred, is_listened FROM releases WHERE id = ?;",
-            (release_id,),
-        )
-        row = cur.fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Release not found")
+        row = _fetch_release_for_star(conn, release_id)
         explicit = payload.is_starred if payload is not None else None
         return _apply_track_star_update(conn, row, track_index, explicit_starred=explicit)
 
@@ -386,17 +396,10 @@ def toggle_track_star(release_id: int, track_index: int, payload: TrackStarReque
 @router.patch("/releases/{release_id}/star")
 def toggle_star(release_id: int):
     with get_db_connection() as conn:
-        cur = conn.cursor()
-        cur.execute(
-            "SELECT id, title, stream_url, entity_id, tracks_json, is_starred, is_listened FROM releases WHERE id = ?;",
-            (release_id,),
-        )
-        row = cur.fetchone()
-        if not row:
-            raise HTTPException(status_code=404, detail="Release not found")
+        row = _fetch_release_for_star(conn, release_id)
         tracks = parse_release_tracks(row)
         if len(tracks) == 1:
-            return _apply_track_star_update(conn, row, 0)
+            return _apply_track_star_update(conn, row, 0, tracks=tracks)
         raise HTTPException(
             status_code=400,
             detail="收藏已改為單曲層級，請改用單曲收藏端點 /api/releases/{id}/tracks/{track_index}/star",

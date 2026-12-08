@@ -894,7 +894,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
     function inspectState() {
         const cards = doc.querySelectorAll('.release-card').map(card => {
             const listenBtn = card.querySelector('button[title*="聽"]');
-            const releaseStarBtn = card.querySelector('button[title="切換收藏 (S)"]');
+            const legacyWholeStarBtn = card.querySelector('button[title="切換收藏 (S)"]');
             const coverBadge = card.querySelector('.card-star-badge');
             const trackRows = card.querySelectorAll('.track-item').map((row, rIdx) => {
                 const inlineMeta = row.querySelector('.track-inline-meta');
@@ -921,7 +921,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 isStarred: Boolean(coverBadge && !coverBadge.classList.contains('hidden')),
                 starBadgeVisible: Boolean(coverBadge && !coverBadge.classList.contains('hidden')),
                 starBadgeText: coverBadge ? coverBadge.innerText.trim() : '',
-                hasReleaseStarButton: Boolean(releaseStarBtn),
+                hasWholeReleaseStarControl: Boolean(legacyWholeStarBtn),
                 completenessState: completenessBadge ? (completenessBadge.dataset.completenessState || null) : null,
                 completenessText: completenessBadge ? completenessBadge.innerText.trim() : '',
                 completenessTitle: completenessBadge ? (completenessBadge.title || '') : '',
@@ -1003,7 +1003,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const degradedBadge = rowEl.querySelector('.list-degraded-badge');
             const compBadge = rowEl.querySelector('.release-completeness-badge');
             const listStarBadge = rowEl.querySelector('.card-star-badge');
-            const releaseStarBtn = header ? header.querySelector('button[title="切換收藏 (S)"]') : null;
+            const legacyWholeStarBtn = header ? header.querySelector('button[title="切換收藏 (S)"]') : null;
             const trackRows = rowEl.querySelectorAll('.list-track-row').map(row => {
                 const bpmEl = row.querySelector('.list-track-bpm');
                 const k1El = row.querySelector('.list-track-k1');
@@ -1045,7 +1045,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 hasDegradedBadge: Boolean(degradedBadge),
                 starBadgeVisible: Boolean(listStarBadge && !listStarBadge.classList.contains('hidden')),
                 starBadgeText: listStarBadge ? listStarBadge.innerText.trim() : '',
-                hasReleaseStarButton: Boolean(releaseStarBtn),
+                hasWholeReleaseStarControl: Boolean(legacyWholeStarBtn),
                 completenessState: compBadge ? (compBadge.dataset.completenessState || null) : null,
                 completenessText: compBadge ? compBadge.innerText.trim() : '',
                 completenessTitle: compBadge ? (compBadge.title || '') : '',

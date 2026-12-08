@@ -1135,8 +1135,10 @@
                     coverPlayIcon.innerText = (isActiveRel && audio && !audio.paused) ? '⏸' : '▶';
                 }
                 const trackItems = card.querySelectorAll('.track-item');
-                trackItems.forEach((item, tIdx) => {
+                trackItems.forEach((item, domIdx) => {
                     if (item.classList.contains('cursor-not-allowed')) return;
+                    const parsedIdx = parseInt(item.dataset.origTrackIdx, 10);
+                    const tIdx = isNaN(parsedIdx) ? domIdx : parsedIdx;
                     const isCur = isActiveTrack(rId, tIdx);
                     const isPlayed = isTrackPlayed(rId, tIdx);
                     const iconSpan = item.querySelector('.track-play-icon');
@@ -3866,11 +3868,11 @@
                 return;
             }
             const targetWeek = rel.iso_week || '未知週次';
-            let weekObj = weeks.find(w => w.iso_week === targetWeek);
+            let weekObj = weeks.find(w => w.week === targetWeek);
             if (!weekObj) {
-                weekObj = { iso_week: targetWeek, releases: [] };
+                weekObj = { week: targetWeek, releases: [] };
                 weeks.push(weekObj);
-                weeks.sort((a, b) => String(b.iso_week || '').localeCompare(String(a.iso_week || '')));
+                weeks.sort((a, b) => String(b.week || '').localeCompare(String(a.week || '')));
             }
             weekObj.releases.push(rel);
             weekObj.releases.sort((a, b) => (b.id || 0) - (a.id || 0));
@@ -4205,6 +4207,9 @@
             return '';
         }
 
+        const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px]';
+        const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_40px_24px]';
+
         function buildTrackStarButtonHtml(relId, trackIdx, isStarred, extraClass) {
             const starred = Boolean(isStarred);
             const toneCls = starred ? 'text-amber-400' : 'text-zinc-500 hover:text-amber-400';
@@ -4239,7 +4244,7 @@
 
                 expandedTracksHtml = `
                     <div class="release-list-tracks border-t border-studio-border/80 bg-studio-950/45 px-4 py-2 space-y-1" onclick="event.stopPropagation()">
-                        <div class="grid grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px] gap-3 items-center px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/50 select-none">
+                        <div class="grid ${LIST_TRACK_GRID_CLS} gap-3 items-center px-2 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/50 select-none">
                             <span>曲目</span>
                             <span class="text-right">BPM</span>
                             <span>波形</span>
@@ -4263,7 +4268,7 @@
                                 return `
                                     <div data-release-id="${rel.id}" data-orig-track-idx="${origIdx}" data-track-num="${trackNum}" data-is-current="false"
                                          onclick="event.stopPropagation(); triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"
-                                         class="list-track-row grid grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px] gap-3 items-center px-2 py-1.5 rounded-xl text-xs cursor-not-allowed text-zinc-600 select-none">
+                                         class="list-track-row grid ${LIST_TRACK_GRID_CLS} gap-3 items-center px-2 py-1.5 rounded-xl text-xs cursor-not-allowed text-zinc-600 select-none">
                                         <div class="flex items-center gap-2 min-w-0">
                                             <span class="w-4 text-right font-mono text-[11px] text-zinc-600 flex-shrink-0">${trackNum}.</span>
                                             <span class="truncate" title="${t.title}">${t.title}</span>
@@ -4286,7 +4291,7 @@
                             return `
                                 <div data-release-id="${rel.id}" data-orig-track-idx="${origIdx}" data-track-num="${trackNum}" data-is-current="${isCur ? 'true' : 'false'}"
                                      onclick="event.stopPropagation(); playTrackDirect(${rel.id}, ${origIdx})"
-                                     class="list-track-row grid grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px] gap-3 items-center px-2 py-1.5 rounded-xl text-xs transition cursor-pointer ${stateCls}">
+                                     class="list-track-row grid ${LIST_TRACK_GRID_CLS} gap-3 items-center px-2 py-1.5 rounded-xl text-xs transition cursor-pointer ${stateCls}">
                                     <div class="flex items-center gap-2 min-w-0">
                                         <span class="track-play-icon w-3 text-center text-[10px] flex-shrink-0 ${isCur ? 'text-bc-400' : 'text-zinc-500'}">${isCur && !audio.paused ? '⏸' : '▶'}</span>
                                         <span class="w-5 text-right font-mono text-[11px] text-zinc-500 flex-shrink-0">${trackNum}.</span>
@@ -4839,7 +4844,7 @@
                     return `
                         <div data-orig-track-idx="${idx}" data-track-completeness="unanalyzed" data-track-queued="false"
                              onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"
-                             class="grid grid-cols-[24px_1fr_52px_38px_40px_24px] gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-not-allowed text-zinc-600 select-none">
+                             class="grid ${DECK_TRACK_GRID_CLS} gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-not-allowed text-zinc-600 select-none">
                             <span>${t.track_num || idx + 1}</span>
                             <span class="truncate">${t.title}</span>
                             <span class="deck-track-key text-center">---</span>
@@ -4871,7 +4876,7 @@
                 return `
                     <div data-orig-track-idx="${idx}" data-track-completeness="${compState}" data-track-queued="${isQueued ? 'true' : 'false'}"
                          onclick="playTrackDirect(${rel.id}, ${idx})"
-                         class="grid grid-cols-[24px_1fr_52px_38px_40px_24px] gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${rowClass}">
+                         class="grid ${DECK_TRACK_GRID_CLS} gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${rowClass}">
                         <span class="flex items-center gap-1">${getCompletenessDotHtml(compState, compTooltip)}<span>${t.track_num || idx + 1}</span></span>
                         <span class="truncate" title="${t.title}">${t.title}</span>
                         <span class="deck-track-key text-center text-[10px]" title="${k1Tooltip}">${k1Text}</span>
@@ -4916,7 +4921,7 @@
         function syncReleaseCurationUI(id, isListened, isStarred, listenTitleOverride = null) {
             const checked = Boolean(isListened);
             const listenTitle = listenTitleOverride || (checked ? '已聽 (點擊標記未聽)' : '標記已聽 (L)');
-            const relObj = findReleaseById(id) || (activeRelease && activeRelease.id === id ? activeRelease : null);
+            const relObj = resolveReleaseById(id);
             const starredCount = relObj ? getReleaseStarredCount(relObj) : (isStarred ? 1 : 0);
             const starBadgeText = formatReleaseStarBadgeText(starredCount);
 
@@ -5027,7 +5032,7 @@
         }
 
         async function toggleTrackStar(relId, trackIdx) {
-            const relObj = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            const relObj = resolveReleaseById(relId);
             const prevListened = relObj ? Number(relObj.is_listened || 0) : 0;
             const res = await fetch(`/api/releases/${relId}/tracks/${trackIdx}/star`, { method: 'PATCH' });
             if (!res.ok) {

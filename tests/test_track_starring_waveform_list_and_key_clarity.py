@@ -373,7 +373,7 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
         try:
             # 1. Release Card View (labeled 專輯版面) has no Release-level star toggle buttons; track rows have per-track star buttons
             c1 = next(c for c in s.state["cards"] if c["id"] == 1)
-            self.assertFalse(c1["hasReleaseStarButton"])
+            self.assertFalse(c1["hasWholeReleaseStarControl"])
             self.assertFalse(c1["starBadgeVisible"])
             self.assertTrue(all(t["hasStarBtn"] for t in c1["tracks"]))
 
@@ -410,7 +410,7 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             s.act("click_view_list")
             st_exp = s.act("click_list_header", releaseId=1)
             r1_list = next(r for r in st_exp["listReleases"] if r["id"] == 1)
-            self.assertFalse(r1_list["hasReleaseStarButton"])
+            self.assertFalse(r1_list["hasWholeReleaseStarControl"])
             self.assertEqual(r1_list["starBadgeText"], "⭐")
             self.assertTrue(r1_list["tracks"][2]["hasStarBtn"], "Unplayable track row must include star button")
 
@@ -448,13 +448,24 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
 
         s = DeckHarnessSession(self.client)
         try:
-            # 1. Switch to ⭐ view -> Card View renders ONLY Track 1 inside Release 1
+            # 1. Switch to ⭐ view -> Card View renders ONLY Track 1 inside Release 1;
+            #    clicking card starts Track 1 and highlights the filtered .track-item using data-orig-track-idx (NOT DOM index 0!)
+            s.act("click_card", releaseId=1)  # audits Track 0 first so Track 0 is in Audition History
+            s.act("click_deck_close")
             st_star = s.act("click_filter", filter="starred")
             self.assertEqual([c["id"] for c in st_star["cards"]], [1])
             c1 = st_star["cards"][0]
             self.assertEqual(len(c1["tracks"]), 1)
             self.assertEqual(c1["tracks"][0]["origIdx"], 1)
             self.assertIn("Locked Groove", c1["tracks"][0]["text"])
+            self.assertFalse(c1["tracks"][0]["isDimmed"], "Filtered Track 1 must not inherit Track 0's auditioned dimming")
+
+            st_card_play = s.act("click_card", releaseId=1)
+            self.assertEqual(st_card_play["audioSrc"], "https://test.stream/r1-t2.mp3")
+            c1_playing = st_card_play["cards"][0]
+            self.assertTrue(c1_playing["tracks"][0]["isCurrent"], "Filtered ⭐ Card track must highlight by origIdx=1")
+            self.assertIn("⏸", c1_playing["tracks"][0]["text"])
+            s.act("click_deck_close")
 
             # 2. Switch to List View in ⭐ filter & expand Release 1 -> renders ONLY Track 1
             s.act("click_view_list")
@@ -604,9 +615,11 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             # Unstar both tracks of active Release 1 -> stays anchored; then unstar inactive Release 4 -> triggers fetchReleases()
             s.act("click_deck_track_star", trackIndex=1)
             s.act("click_deck_track_star", trackIndex=0)
-            # Release 4 is already expanded from step 3; unstar its sole track -> Release 4 removed, Active Release 1 MUST STAY ANCHORED!
+            # Release 4 is already expanded from step 3; unstar its sole track -> Release 4 removed, Active Release 1 MUST STAY ANCHORED in valid ISO Week 2026-W39 (never week-undefined)!
             st_after_r4_unstar = s.act("click_list_track_star", releaseId=4, trackIndex=0)
             self.assertEqual([r["id"] for r in st_after_r4_unstar["listReleases"]], [1])
+            self.assertEqual([h["week"] for h in st_after_r4_unstar["weekHeaders"]], ["2026-W39"])
+            self.assertEqual([w["week"] for w in st_after_r4_unstar["sidebarWeekItems"]], ["2026-W39"])
 
             # Closing Deck flushes deferred refresh and removes Release 1 too
             st_final = s.act("click_deck_close")
