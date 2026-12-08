@@ -49,5 +49,16 @@ class TestDatabase(unittest.TestCase):
                 count = conn.execute("SELECT COUNT(*) FROM releases;").fetchone()[0]
                 self.assertEqual(count, 0)
 
+    def test_get_db_connection_closes_handle_on_context_exit(self):
+        with patch("app.database.DB_PATH", self.db_path):
+            from app.database import get_db_connection
+            with get_db_connection() as conn:
+                self.assertEqual(conn.execute("SELECT 1;").fetchone()[0], 1)
+            with self.assertRaises(sqlite3.ProgrammingError):
+                conn.execute("SELECT 1;")
+            # File handle must be released immediately on Windows without waiting for GC
+            self.db_path.unlink()
+            self.assertFalse(self.db_path.exists())
+
 if __name__ == "__main__":
     unittest.main()

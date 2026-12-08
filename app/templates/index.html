@@ -695,7 +695,7 @@
                         </div>
                     </div>
                     <div id="deck-key-alt-suggestion" class="hidden flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-studio-950/70 border border-studio-border text-[11px]">
-                        <span class="deck-muted truncate flex items-center gap-1"><span>演算法次選建議：</span><strong id="deck-key-alt-val" class="text-zinc-200 font-bold">---</strong></span>
+                        <span class="deck-muted truncate">演算法次選建議：<strong id="deck-key-alt-val" class="text-zinc-200 font-bold">---</strong></span>
                         <button id="btn-adopt-alt-key" type="button" onclick="promoteOrEditKey2()" class="px-2 py-0.5 rounded bg-bc-500/20 hover:bg-bc-500/30 text-bc-300 border border-bc-500/40 font-bold flex-shrink-0 transition">採用次選</button>
                     </div>
                     <div class="flex items-center gap-1.5">
@@ -804,6 +804,11 @@
     </div>
 
     <!-- JavaScript 核心控制邏輯
+         HTML Markup Map (above):
+         - Top Nav, Filters & View Switcher (#view-mode-switcher): ~L208–320
+         - Sidebar, Banners & Floating Deck (#player-dock, #bpm-panel, #deck-key-editor): ~L325–725
+         - Settings & Help Modals (#settings-modal, #help-modal): ~L728–804
+
          Section Map (search "// === [SECTION" for instant jump):
          [SECTION 1] Global State, Audition History & Completeness Helpers
          [SECTION 2] Floating Deck Shell (Drag, Mini Pill, 3-Stage Collapse, Glass Theme, Tempo Adjust)

@@ -142,8 +142,18 @@ def migrate_legacy_release_stars(conn):
         conn.commit()
         logger.info(f"已完成 {migrated_count} 筆舊版收藏發行至單曲層級收藏之平滑遷移。")
 
+class _ClosingConnection(sqlite3.Connection):
+    """sqlite3 Connection that deterministically closes its file handle when leaving a `with` block."""
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            return super().__exit__(exc_type, exc_val, exc_tb)
+        finally:
+            self.close()
+
+
 def get_db_connection():
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn = sqlite3.connect(DB_PATH, timeout=30.0, factory=_ClosingConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA busy_timeout=5000;")
@@ -214,7 +224,7 @@ def backup_and_reset_database() -> str:
     
     if DB_PATH.exists():
         with get_db_connection() as src_conn:
-            with sqlite3.connect(backup_file) as dst_conn:
+            with sqlite3.connect(backup_file, factory=_ClosingConnection) as dst_conn:
                 src_conn.backup(dst_conn)
         logger.info(f"已建立資料庫自動備份快照：{backup_file.name}")
     

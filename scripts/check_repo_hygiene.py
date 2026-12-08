@@ -7,6 +7,9 @@ Checks mechanical rules that should never rely on human or agent memory:
 3. `tests/js_player_harness.js` `CLICK_BY_ID_ACTIONS` target real `id="..."`
    elements in `app/templates/index.html`, and every supported action is
    indexed in the harness header comment.
+4. Live code and active docs never reference deleted or missing `ADR NNNN`
+   records outside `docs/adr/` and `.scratch/`.
+5. Inline `<script>` blocks in `app/templates/index.html` pass `node --check`.
 
 Usage:
     python scripts/check_repo_hygiene.py            # Check all tracked/present files
@@ -15,13 +18,17 @@ Usage:
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRATCH_ROOT = REPO_ROOT / ".scratch"
+ADR_ROOT = REPO_ROOT / "docs" / "adr"
 INDEX_HTML_PATH = REPO_ROOT / "app" / "templates" / "index.html"
 HARNESS_JS_PATH = REPO_ROOT / "tests" / "js_player_harness.js"
 HARNESS_TRIGGER_PATHS = {
@@ -29,6 +36,14 @@ HARNESS_TRIGGER_PATHS = {
     HARNESS_JS_PATH.resolve(),
     Path(__file__).resolve(),
 }
+INLINE_SCRIPT_TRIGGER_PATHS = {
+    INDEX_HTML_PATH.resolve(),
+    Path(__file__).resolve(),
+}
+ADR_FILE_RE = re.compile(r"^(\d{4})-[a-zA-Z0-9_-]+\.md$")
+ADR_REF_NUM_RE = re.compile(r"\bADR[- ]?(\d{4})\b")
+ADR_REF_PATH_RE = re.compile(r"docs/adr/(\d{4}-[a-zA-Z0-9_-]+\.md)")
+INLINE_SCRIPT_RE = re.compile(r"<script(?P<attrs>[^>]*)>(?P<body>[\s\S]*?)</script>", re.IGNORECASE)
 
 VALID_STATUSES = {
     "needs-triage",
@@ -142,6 +157,88 @@ def check_harness_hygiene() -> list[str]:
     return errors
 
 
+def check_adr_references() -> list[str]:
+    if not ADR_ROOT.exists():
+        return []
+
+    valid_nums: set[str] = set()
+    valid_names: set[str] = set()
+    for p in ADR_ROOT.iterdir():
+        if p.is_file():
+            m = ADR_FILE_RE.match(p.name)
+            if m:
+                valid_nums.add(m.group(1))
+                valid_names.add(p.name)
+
+    scan_paths: list[Path] = []
+    for root_doc in ("AGENTS.md", "CODING_STANDARDS.md", "CONTEXT.md"):
+        candidate = REPO_ROOT / root_doc
+        if candidate.exists():
+            scan_paths.append(candidate)
+    agents_docs = REPO_ROOT / "docs" / "agents"
+    if agents_docs.exists():
+        scan_paths.extend(p for p in agents_docs.rglob("*.md") if p.is_file())
+    app_dir = REPO_ROOT / "app"
+    if app_dir.exists():
+        for ext in ("*.py", "*.html", "*.js"):
+            scan_paths.extend(p for p in app_dir.rglob(ext) if p.is_file())
+
+    errors: list[str] = []
+    for path in scan_paths:
+        rel = path.relative_to(REPO_ROOT)
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for fname in ADR_REF_PATH_RE.findall(line):
+                if fname not in valid_names:
+                    errors.append(f"{rel}:{lineno}: references missing ADR file 'docs/adr/{fname}'")
+            for num in ADR_REF_NUM_RE.findall(line):
+                if num not in valid_nums:
+                    errors.append(
+                        f"{rel}:{lineno}: references missing/superseded ADR-{num} "
+                        f"(active ADRs: {', '.join(sorted(valid_nums))})"
+                    )
+    return errors
+
+
+def check_inline_script_syntax() -> list[str]:
+    if not INDEX_HTML_PATH.exists():
+        return []
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return []
+
+    html_text = INDEX_HTML_PATH.read_text(encoding="utf-8", errors="replace")
+    errors: list[str] = []
+    block_idx = 0
+    for m in INLINE_SCRIPT_RE.finditer(html_text):
+        attrs = m.group("attrs") or ""
+        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
+            continue
+        body = m.group("body") or ""
+        if not body.strip():
+            continue
+        block_idx += 1
+        tmp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".js", encoding="utf-8", delete=False) as tf:
+                tf.write(body)
+                tmp_path = tf.name
+            res = subprocess.run([node_bin, "--check", tmp_path], capture_output=True, text=True)
+            if res.returncode != 0:
+                detail = (res.stderr or res.stdout or "syntax error").strip().splitlines()[:4]
+                errors.append(
+                    f"app/templates/index.html: inline <script> block #{block_idx} failed `node --check`: "
+                    + " | ".join(detail)
+                )
+        finally:
+            if tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+    return errors
+
+
 def main() -> int:
     staged_only = "--staged" in sys.argv[1:]
     files = collect_target_files(staged_only=staged_only)
@@ -149,12 +246,16 @@ def main() -> int:
     should_check_harness = (not staged_only) or any(p.resolve() in HARNESS_TRIGGER_PATHS for p in files)
     if should_check_harness:
         errors.extend(check_harness_hygiene())
+    should_check_inline_js = (not staged_only) or any(p.resolve() in INLINE_SCRIPT_TRIGGER_PATHS for p in files)
+    if should_check_inline_js:
+        errors.extend(check_inline_script_syntax())
+    errors.extend(check_adr_references())
     if errors:
         print("Repo hygiene check failed:")
         for err in errors:
             print(f"  - {err}")
         return 1
-    scope = "staged files" if staged_only else ".scratch/ + harness"
+    scope = "staged files" if staged_only else ".scratch/ + harness + ADR + inline JS"
     print(f"Repo hygiene check passed ({scope}).")
     return 0
 

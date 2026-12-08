@@ -28,6 +28,7 @@
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
 //   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree and bubbles unstopped 'keydown' to window.
+//   - parseHTMLInto preserves mixed leading/interleaved text alongside child elements in innerText order.
 //   - ElementNode.scrollIntoView() records scroll entries without mutating window.scrollY (preserving async real-browser smooth-scroll fidelity).
 //   - Multiple isolated VM sessions may share one Node worker process via sessionId (init / action / close).
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
@@ -444,6 +445,12 @@ function parseHTMLInto(html, rootEl, doc) {
                 const val = am[2] ?? am[3] ?? am[4] ?? '';
                 el.setAttribute(name, val);
             }
+        }
+        if (current.children.length === 0 && current._text) {
+            const leadingText = new ElementNode('#text', doc);
+            leadingText._text = current._text;
+            current._text = '';
+            current.appendChild(leadingText);
         }
         current.appendChild(el);
 
