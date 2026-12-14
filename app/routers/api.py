@@ -2,13 +2,12 @@ import io
 import re
 import csv
 import json
-import sqlite3
 import httpx
 from datetime import datetime, timezone
 from fastapi import APIRouter, UploadFile, File, HTTPException, Query
 from fastapi.responses import StreamingResponse, Response
-from pydantic import BaseModel, Field
-from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH
+from pydantic import BaseModel
+from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH  # noqa: F401 (patched by test fixtures)
 from app.database import (
     backup_and_reset_database,
     build_synthetic_single_track,

@@ -1,6 +1,5 @@
 import json
 import sqlite3
-import shutil
 from datetime import datetime
 from app.config import DB_PATH, DATA_DIR, logger
 from app.services.bandcamp_url_utils import (

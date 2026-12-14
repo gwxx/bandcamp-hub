@@ -5,6 +5,7 @@ Review-stage judgement rules for Bandcamp Hub. Mechanical checks (`.scratch/` la
 ## Domain Glossary (Ubiquitous Language)
 
 - Use the canonical domain terms defined in `CONTEXT.md` across all new code, UI labels, API fields, and test identifiers (e.g., `Release`, `Track`, `Listened`, `Starred`, `Audition History`).
+- Use「發行」across UI copy and comments in `app/templates/index.html`, reserving「專輯」strictly for `#btn-view-card` (`專輯版面`) per `CONTEXT.md`.
 - Legacy persistence keys pinned for backward compatibility (such as `localStorage` key `bc_hub_played_tracks`) remain unchanged; new runtime helpers and test APIs use `auditionHistory` / `audition_history`.
 
 ## Architectural Overrides (Smell Baseline Exceptions)
@@ -23,6 +24,8 @@ These intentional architecture choices override the default Fowler smell baselin
 - **Keyboard & popover focus isolation**: Guard global `keydown` shortcuts against `input`, `textarea`, `select`, open top modals (`isAnyTopModalOpen()`), and collapsed `Mini Pill` state; local form-control `keydown` handlers that blur synchronously call `stopPropagation()` to prevent double-firing on `window`; `Esc` inside an inline Deck popover's form control blurs and closes that popover; and deck collapse/close transitions (`minimizeDeckToMini`, `closePlayer`) close all inline Deck popovers.
 - **Filtered/sorted DOM index & payload shape**: When a browse view or table filters or reorders tracks (e.g., `starred` view or sorted tracklists), derive the underlying `rel.tracks` index from `dataset.origTrackIdx` rather than DOM child position; read and construct `releasesData` week groups with `{ week, releases }` (while individual Release records carry `rel.iso_week`).
 - **Behavioral verification**: Client playback/curation logic changes must include executable behavioral tests through `tests/js_player_harness.js` rather than relying solely on HTML substring assertions.
+- **Non-destructive fallback merge & monotonic provenance**: When merging an `is_fallback` or empty-track scrape result into an existing `Release`, preserve existing `tracks_json`, per-track `is_starred`, and locked analysis metadata; cross-source upserts update in place preserving `releases.id`, `iso_week`, and `first_synced_at` while enforcing monotonic `Release Source` priority (`Bandcamp Feed` > `Mail`).
+- **Fail-closed Bandcamp error payloads & partial-commit accounting**: Treat HTTP `200` `{"error": true}` responses and login/CAPTCHA/2FA redirects on authenticated Bandcamp endpoints as explicit auth/sync errors rather than empty success results, and preserve already-committed `added`/`updated` counts in the final SSE `complete` summary when aborting mid-run.
 
 ## Documentation & Copy Fidelity
 

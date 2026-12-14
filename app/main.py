@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from app.config import BASE_DIR, STATIC_DIR, TEMPLATES_DIR
+from app.config import STATIC_DIR, TEMPLATES_DIR
 from app.database import init_db
 from app.routers.api import router as api_router
 

@@ -18,6 +18,7 @@ Usage:
 
 from __future__ import annotations
 
+import ast
 import os
 import re
 import shutil
@@ -266,6 +267,61 @@ def check_inline_script_syntax() -> list[str]:
     return errors
 
 
+def check_unused_app_imports(target_files: list[Path] | None = None) -> list[str]:
+    """Flag unused top-level imports in app/**/*.py (skipping __init__.py and explicit '# noqa' re-exports)."""
+    app_dir = REPO_ROOT / "app"
+    if not app_dir.exists():
+        return []
+    if target_files is not None:
+        py_files = [
+            p for p in target_files
+            if p.suffix == ".py" and app_dir in p.resolve().parents and p.name != "__init__.py"
+        ]
+    else:
+        py_files = [p for p in app_dir.rglob("*.py") if p.is_file() and p.name != "__init__.py"]
+
+    errors: list[str] = []
+    for path in sorted(py_files):
+        source = path.read_text(encoding="utf-8", errors="replace")
+        lines = source.splitlines()
+        try:
+            tree = ast.parse(source, filename=str(path))
+        except SyntaxError:
+            continue
+
+        used_names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                used_names.add(node.id)
+            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                used_names.add(node.value.id)
+            elif isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id == "__all__" and isinstance(node.value, (ast.List, ast.Tuple)):
+                        for elt in node.value.elts:
+                            if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
+                                used_names.add(elt.value)
+
+        rel = path.relative_to(REPO_ROOT)
+        for stmt in tree.body:
+            if not isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                continue
+            if isinstance(stmt, ast.ImportFrom) and stmt.module == "__future__":
+                continue
+            stmt_line = lines[stmt.lineno - 1] if 0 < stmt.lineno <= len(lines) else ""
+            if "# noqa" in stmt_line:
+                continue
+            for alias in stmt.names:
+                if alias.name == "*":
+                    continue
+                bound = alias.asname or alias.name.split(".", 1)[0]
+                if bound.startswith("_"):
+                    continue
+                if bound not in used_names:
+                    errors.append(f"{rel}:{stmt.lineno}: unused import '{bound}'")
+    return errors
+
+
 def main() -> int:
     staged_only = "--staged" in sys.argv[1:]
     files = collect_target_files(staged_only=staged_only)
@@ -276,6 +332,7 @@ def main() -> int:
     should_check_inline_js = (not staged_only) or any(p.resolve() in INLINE_SCRIPT_TRIGGER_PATHS for p in files)
     if should_check_inline_js:
         errors.extend(check_inline_script_syntax())
+    errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())
     errors.extend(check_markdown_image_links())
     if errors:
@@ -283,7 +340,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    scope = "staged files" if staged_only else ".scratch/ + harness + ADR + doc images + inline JS"
+    scope = "staged files" if staged_only else ".scratch/ + harness + imports + ADR + doc images + inline JS"
     print(f"Repo hygiene check passed ({scope}).")
     return 0
 

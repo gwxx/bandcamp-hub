@@ -3,7 +3,6 @@ import json
 import html
 import random
 import asyncio
-import urllib.parse
 import httpx
 from bs4 import BeautifulSoup
 from app.config import logger

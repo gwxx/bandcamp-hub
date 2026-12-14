@@ -1,10 +1,9 @@
-import re
 import json
 import base64
 import asyncio
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
-from app.config import DB_PATH, logger
+from app.config import DB_PATH, logger  # noqa: F401 (DB_PATH patched by test fixtures)
 from app.database import get_db_connection, upsert_release_preserving_state
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services import bandcamp_auth_service
