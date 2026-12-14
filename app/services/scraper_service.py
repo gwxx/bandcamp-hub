@@ -7,8 +7,13 @@ import urllib.parse
 import httpx
 from bs4 import BeautifulSoup
 from app.config import logger
+from app.database import canonicalize_bandcamp_url
 
 SEMAPHORE = asyncio.Semaphore(3)
+
+
+class BandcampRateLimitError(Exception):
+    """Raised when Bandcamp responds with HTTP 429 rate limiting."""
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
@@ -51,28 +56,9 @@ def parse_title_artist_fallback(raw_title: str, site_name: str = "") -> tuple[st
     return (title or "Unknown Title", artist or "Unknown Artist")
 
 def unwrap_bandcamp_url(raw_url: str) -> str:
-    if not raw_url:
-        return ""
-    curr = raw_url
-    for _ in range(2):
-        if "%" in curr:
-            curr = urllib.parse.unquote(curr)
-            
-    m = re.search(r'(?:url|q|dest|target|redirect)=((?:https?%3A%2F%2F|https?://)[^&]+)', raw_url, re.IGNORECASE)
-    if m:
-        target = m.group(1)
-        for _ in range(2):
-            if "%" in target:
-                target = urllib.parse.unquote(target)
-        curr = target
-        
-    if "email_redirect" in curr and not ("/album/" in curr or "/track/" in curr):
-        return curr
-        
-    clean = curr.split("?")[0].strip().rstrip("/")
-    return clean
+    return canonicalize_bandcamp_url(raw_url)
 
-async def scrape_bandcamp_metadata(url: str) -> dict:
+async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) -> dict:
     clean_url = unwrap_bandcamp_url(url)
     fallback_data = {
         "url": clean_url,
@@ -91,12 +77,14 @@ async def scrape_bandcamp_metadata(url: str) -> dict:
             try:
                 async with httpx.AsyncClient(timeout=12.0, follow_redirects=True, headers=HEADERS) as client:
                     resp = await client.get(clean_url)
+                    if resp.status_code == 429 and raise_on_rate_limit:
+                        raise BandcampRateLimitError("Bandcamp 回傳 HTTP 429 請求過多，已立即暫停擷取。")
                     if resp.status_code != 200:
                         continue
                     
                     html_text = resp.text
                     soup = BeautifulSoup(html_text, "html.parser")
-                    final_url = str(resp.url).split("?")[0].rstrip("/")
+                    final_url = canonicalize_bandcamp_url(str(resp.url))
                     
                     # 1. 廠牌獨立網域驗證
                     meta_bc = soup.find("meta", {"name": "bc-page-properties"})
@@ -233,6 +221,8 @@ async def scrape_bandcamp_metadata(url: str) -> dict:
                         "stream_url": stream_url,
                         "tracks_json": json.dumps(tracks_list, ensure_ascii=False)
                     }
+            except BandcampRateLimitError:
+                raise
             except Exception as ex:
                 logger.warning(f"爬取 {clean_url} 異常 (嘗試 {attempt + 1}/2): {ex}")
                 await asyncio.sleep(1.0)

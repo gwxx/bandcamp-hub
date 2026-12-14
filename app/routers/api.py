@@ -15,8 +15,11 @@ from app.database import (
     get_db_connection,
     merge_tracks_json_preserving_metadata,
     compute_starred_track_count,
+    normalize_release_source,
 )
 from app.services.gmail_service import get_oauth_flow, get_credentials, disconnect_account
+from app.services import bandcamp_auth_service
+from app.services import bandcamp_feed_service
 from app.services.sync_pipeline import run_sync_pipeline
 from app.services.scraper_service import scrape_bandcamp_metadata
 
@@ -46,6 +49,10 @@ def get_now_iso() -> str:
 
 class ResetRequest(BaseModel):
     confirmation: str
+
+
+class BandcampConnectRequest(BaseModel):
+    raw_input: str
 
 class BulkListenedRequest(BaseModel):
     release_ids: list[int] | None = None
@@ -212,8 +219,45 @@ def pick_representative_track_meta(tracks: list[dict], preferred_idx: int | None
 def auth_status():
     return {
         "has_credentials": CREDENTIALS_PATH.exists(),
-        "is_connected": get_credentials() is not None
+        "is_connected": get_credentials() is not None,
+        **bandcamp_auth_service.get_bandcamp_auth_status(),
     }
+
+
+@router.post("/auth/bandcamp/connect")
+async def connect_bandcamp(payload: BandcampConnectRequest):
+    try:
+        identity_token = bandcamp_auth_service.extract_bandcamp_identity_token(payload.raw_input)
+    except bandcamp_auth_service.BandcampSmartPasteError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if not bandcamp_auth_service.is_secure_keyring_available():
+        raise HTTPException(
+            status_code=503,
+            detail="目前系統無法存取作業系統安全憑證管理員（Keychain / Credential Manager），已依安全規範拒絕儲存。",
+        )
+
+    try:
+        verified = await bandcamp_auth_service.verify_bandcamp_identity(identity_token)
+    except bandcamp_auth_service.BandcampAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+
+    try:
+        bandcamp_auth_service.save_bandcamp_session(identity_token, verified["fan_id"], verified["username"])
+    except bandcamp_auth_service.KeyringUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+
+    return {
+        "status": "ok",
+        "username": verified["username"],
+        "fan_id": verified["fan_id"],
+    }
+
+
+@router.post("/auth/bandcamp/disconnect")
+def disconnect_bandcamp():
+    bandcamp_auth_service.disconnect_bandcamp_session()
+    return {"status": "ok"}
 
 @router.post("/auth/upload-credentials")
 async def upload_credentials(file: UploadFile = File(...)):
@@ -251,13 +295,45 @@ def disconnect():
     return {"status": "ok"}
 
 @router.get("/sync/stream")
-async def sync_stream(force_rescan: bool = False, limit: int = 50):
+async def sync_stream(
+    force_rescan: bool = False,
+    limit: int = 50,
+    source: str = "all",
+    start_date: str | None = None,
+    end_date: str | None = None,
+):
     effective_limit = 200 if force_rescan else min(200, max(1, limit))
-    return StreamingResponse(run_sync_pipeline(force_rescan=force_rescan, limit=effective_limit), media_type="text/event-stream")
+    source_norm = (source or "all").strip().lower()
+    if source_norm not in ("all", "mail", "feed"):
+        raise HTTPException(status_code=400, detail="無效的同步來源參數，僅允許 all、mail 或 feed。")
+    if start_date is not None or end_date is not None:
+        try:
+            bandcamp_feed_service.resolve_feed_date_window(start_date=start_date, end_date=end_date)
+        except bandcamp_feed_service.FeedWindowValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    if source_norm == "all" and start_date is None and end_date is None:
+        stream = run_sync_pipeline(force_rescan=force_rescan, limit=effective_limit)
+    else:
+        stream = run_sync_pipeline(
+            force_rescan=force_rescan,
+            limit=effective_limit,
+            source=source_norm,
+            start_date=start_date,
+            end_date=end_date,
+        )
+    return StreamingResponse(stream, media_type="text/event-stream")
 
 @router.get("/releases")
-def get_releases(response: Response, filter: str = "all", q: str = "", limit_weeks: int = 12):
+def get_releases(
+    response: Response,
+    filter: str = "all",
+    source: str = "all",
+    q: str = "",
+    limit_weeks: int = 12,
+):
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    source_norm = (source or "all").strip().lower()
     with get_db_connection() as conn:
         cur = conn.cursor()
         
@@ -268,6 +344,13 @@ def get_releases(response: Response, filter: str = "all", q: str = "", limit_wee
             sql += " AND is_listened = 0"
         elif filter == "starred":
             sql += " AND is_starred = 1"
+
+        if source_norm in ("feed", "bandcamp feed", "bandcamp_feed"):
+            sql += " AND source = ?"
+            params.append("Bandcamp Feed")
+        elif source_norm == "mail":
+            sql += " AND source = ?"
+            params.append("Mail")
             
         if q.strip():
             sql += " AND (title LIKE ? OR artist LIKE ?)"
@@ -283,7 +366,8 @@ def get_releases(response: Response, filter: str = "all", q: str = "", limit_wee
         w = r["iso_week"]
         if w not in weeks_map:
             weeks_map[w] = []
-            
+
+        r["source"] = normalize_release_source(r.get("source"))
         r["tracks"] = parse_release_tracks(r)
         r["starred_track_count"] = compute_starred_track_count(r["tracks"])
         r["analysis_completeness"] = compute_release_completeness(
@@ -467,6 +551,7 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
         "Listened",
         "Bandcamp URL",
         "First Synced At",
+        "Source",
     ])
 
     with get_db_connection() as conn:
@@ -479,6 +564,7 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
             tracks = parse_release_tracks(r)
             has_playable = any(isinstance(t, dict) and bool(t.get("stream_url")) for t in tracks)
             listened_text = "Yes" if r["is_listened"] else "No"
+            release_source = normalize_release_source(r["source"] if "source" in r.keys() else "Mail")
 
             if filter == "starred":
                 indexed_tracks = [
@@ -502,6 +588,7 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
                         listened_text,
                         r["url"],
                         r["first_synced_at"],
+                        release_source,
                     ])
                     continue
                 indexed_tracks = [
@@ -533,6 +620,7 @@ def export_csv(filter: str = "starred", key_notation: str = Query(default="camel
                     listened_text,
                     r["url"],
                     r["first_synced_at"],
+                    release_source,
                 ])
 
     output.seek(0)

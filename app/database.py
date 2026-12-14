@@ -1,8 +1,59 @@
 import json
+import re
 import sqlite3
 import shutil
+import urllib.parse
 from datetime import datetime
 from app.config import DB_PATH, DATA_DIR, logger
+
+ALLOWED_RELEASE_SOURCES = ("Mail", "Bandcamp Feed")
+
+
+def normalize_release_source(source: str | None) -> str:
+    return "Bandcamp Feed" if source == "Bandcamp Feed" else "Mail"
+
+
+def is_bandcamp_release_candidate_url(clean_url: str, allow_email_redirect: bool = False) -> bool:
+    if not clean_url:
+        return False
+    if allow_email_redirect and "email_redirect" in clean_url:
+        return True
+    parsed = urllib.parse.urlsplit(clean_url)
+    path_lower = (parsed.path or "").lower()
+    if "/album/" not in path_lower and "/track/" not in path_lower:
+        return False
+    first_seg = "/" + path_lower.lstrip("/").split("/", 1)[0]
+    if first_seg in ("/merch", "/community", "/feed", "/subscribe"):
+        return False
+    return True
+
+
+def canonicalize_bandcamp_url(raw_url: str) -> str:
+    if not raw_url:
+        return ""
+    curr = raw_url.strip()
+    for _ in range(2):
+        if "%" in curr:
+            curr = urllib.parse.unquote(curr)
+
+    m = re.search(r"(?:url|q|dest|target|redirect)=((?:https?%3A%2F%2F|https?://)[^&\s]+)", raw_url, re.IGNORECASE)
+    if m:
+        target = m.group(1)
+        for _ in range(2):
+            if "%" in target:
+                target = urllib.parse.unquote(target)
+        curr = target.strip()
+
+    if "email_redirect" in curr and not ("/album/" in curr or "/track/" in curr):
+        return curr
+
+    base = curr.split("#", 1)[0].split("?", 1)[0].strip()
+    parsed = urllib.parse.urlsplit(base)
+    if parsed.netloc:
+        host = parsed.netloc.lower()
+        clean_path = parsed.path.rstrip("/")
+        return f"https://{host}{clean_path}"
+    return base.rstrip("/")
 
 PRESERVED_TRACK_FIELDS = (
     "bpm",
@@ -185,6 +236,7 @@ def init_db():
             iso_week TEXT NOT NULL,
             is_listened INTEGER DEFAULT 0,
             is_starred INTEGER DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'Mail',
             first_synced_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -208,7 +260,8 @@ def init_db():
             "tracks_json": "TEXT",
             "bpm": "REAL",
             "key": "TEXT",
-            "is_starred": "INTEGER DEFAULT 0"
+            "is_starred": "INTEGER DEFAULT 0",
+            "source": "TEXT NOT NULL DEFAULT 'Mail'",
         }
         for col, col_def in required_cols.items():
             if col not in columns:
@@ -217,6 +270,130 @@ def init_db():
         conn.commit()
         migrate_legacy_release_stars(conn)
     logger.info("資料庫結構初始化與平滑檢查完成。")
+
+
+def upsert_release_preserving_state(
+    conn,
+    meta: dict,
+    incoming_source: str,
+    iso_week: str,
+    now_iso: str,
+) -> dict:
+    norm_source = normalize_release_source(incoming_source)
+    clean_url = canonicalize_bandcamp_url(meta.get("url") or "")
+    entity_type = (meta.get("entity_type") or ("album" if "/album/" in clean_url else "track")).strip()
+    entity_id = str(meta.get("entity_id") or "").strip()
+    fresh_tracks_json = meta.get("tracks_json") or "[]"
+
+    existing = conn.execute(
+        "SELECT * FROM releases WHERE url = ?;",
+        (clean_url,),
+    ).fetchone()
+    if existing is None and entity_type and entity_id:
+        existing = conn.execute(
+            "SELECT * FROM releases WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC LIMIT 1;",
+            (entity_type, entity_id),
+        ).fetchone()
+
+    if existing is not None:
+        prev_source = normalize_release_source(existing["source"] if "source" in existing.keys() else "Mail")
+        merged_source = (
+            "Bandcamp Feed"
+            if (prev_source == "Bandcamp Feed" or norm_source == "Bandcamp Feed")
+            else "Mail"
+        )
+        _, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+            existing["tracks_json"],
+            fresh_tracks_json,
+        )
+
+        next_url = existing["url"]
+        if clean_url and clean_url != existing["url"]:
+            url_conflict = conn.execute(
+                "SELECT id FROM releases WHERE url = ? AND id != ?;",
+                (clean_url, existing["id"]),
+            ).fetchone()
+            if not url_conflict:
+                next_url = clean_url
+
+        is_fallback = (
+            meta.get("title") == "Bandcamp Release"
+            and meta.get("artist") == "Various Artists"
+            and not meta.get("stream_url")
+        )
+        next_title = existing["title"] if (is_fallback and existing["title"]) else (meta.get("title") or existing["title"])
+        next_artist = existing["artist"] if (is_fallback and existing["artist"]) else (meta.get("artist") or existing["artist"])
+        next_cover = meta.get("cover_image_url") or existing["cover_image_url"] or ""
+        next_stream = meta.get("stream_url") or existing["stream_url"] or ""
+        next_entity_id = entity_id or (existing["entity_id"] or "")
+
+        conn.execute(
+            """
+            UPDATE releases
+               SET url = ?,
+                   title = ?,
+                   artist = ?,
+                   cover_image_url = ?,
+                   entity_type = ?,
+                   entity_id = ?,
+                   stream_url = ?,
+                   tracks_json = ?,
+                   is_starred = ?,
+                   source = ?,
+                   updated_at = ?
+             WHERE id = ?;
+            """,
+            (
+                next_url,
+                next_title,
+                next_artist,
+                next_cover,
+                entity_type,
+                next_entity_id,
+                next_stream,
+                merged_tracks_json,
+                derived_starred,
+                merged_source,
+                now_iso,
+                existing["id"],
+            ),
+        )
+        return {"id": existing["id"], "created": False, "source": merged_source}
+
+    try:
+        parsed_tracks = json.loads(fresh_tracks_json)
+        if not isinstance(parsed_tracks, list):
+            parsed_tracks = []
+    except Exception:
+        parsed_tracks = []
+    normalized_tracks_json = json.dumps(parsed_tracks, ensure_ascii=False)
+    derived_starred = 1 if compute_starred_track_count(parsed_tracks) > 0 else 0
+
+    cur = conn.execute(
+        """
+        INSERT INTO releases (
+            url, title, artist, cover_image_url, entity_type, entity_id,
+            stream_url, tracks_json, is_starred, source, iso_week, first_synced_at, updated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """,
+        (
+            clean_url,
+            meta.get("title") or "Unknown Title",
+            meta.get("artist") or "Unknown Artist",
+            meta.get("cover_image_url") or "",
+            entity_type,
+            entity_id,
+            meta.get("stream_url") or "",
+            normalized_tracks_json,
+            derived_starred,
+            norm_source,
+            iso_week,
+            now_iso,
+            now_iso,
+        ),
+    )
+    return {"id": cur.lastrowid, "created": True, "source": norm_source}
 
 def backup_and_reset_database() -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")

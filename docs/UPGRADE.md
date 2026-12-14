@@ -12,8 +12,9 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 | 資料夾 | 內容說明 | 升級時是否需要複製 |
 | :--- | :--- | :---: |
-| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、基準 BPM、雙調性、三頻段波形快取與 Sync Watermark） | ✅ **必須複製** |
+| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、基準 BPM、雙調性、三頻段波形快取與 Sync Watermark） | ✅ **必須複製** |
 | **`.auth/`** | Gmail OAuth 桌面憑證（`credentials.json`）與登入授權檔（`token.json`） | ✅ **必須複製** |
+| **系統憑證管理員** | **Bandcamp Feed** 個人動態 `identity` Session Cookie（依 **ADR 0006** 加密保存於 Windows Credential Manager／macOS Keychain，不落地於專案資料夾） | ❌ **同機升級自動保留**（換新電腦才需重貼一次） |
 | **`.venv/`** | Python 虛擬環境（綁定舊資料夾路徑） | ❌ **不需複製**（新版啟動會自動重建） |
 
 > [!TIP]
@@ -148,6 +149,10 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
   1. 先關閉新版伺服器。
   2. 因為步驟 3 使用的是「複製」，您的**舊版資料夾（含舊版 `data/bandcamp.db` 與 `.auth/`）完全沒被動過**。
   3. 直接回到舊版資料夾雙擊 `start_hub.bat` / `start_hub.command` 即可立即回復原狀。
+
+### Q5：升級或更換電腦時，Bandcamp Feed 個人動態連結需要重新設定嗎？
+- **同一台電腦升級（並存遷移法或 `git pull`）**：**完全不需重新設定**。依 **ADR 0006**，您的 Bandcamp `identity` Session Cookie 安全儲存在作業系統層級憑證管理員（Windows Credential Manager／macOS Keychain）中，新版啟動後會自動讀取並維持已連結狀態。
+- **跨電腦搬遷（換新電腦）**：基於防外流安全設計，系統憑證管理員內的金鑰不會隨資料夾複製匯出；搬移 `data/` 與 `.auth/` 到新電腦後，只需開啟 **`⚙️ 設定`** 重新貼上一次最新 Bandcamp Cookie 即可恢復個人動態同步。
 
 ---
 

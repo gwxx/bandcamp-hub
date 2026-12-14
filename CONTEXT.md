@@ -1,6 +1,6 @@
 # Bandcamp Hub
 
-A local-first music curation and discovery hub that aggregates Bandcamp new release notifications from Gmail, extracts streaming audio and metadata, and organizes music into a weekly workflow for DJs and music enthusiasts.
+A local-first music curation and discovery hub that aggregates Bandcamp new releases from Gmail notifications and the user's personal Bandcamp Feed, extracts streaming audio and metadata, and organizes music into a weekly workflow for DJs and music enthusiasts.
 
 ## Core Concepts
 
@@ -13,12 +13,16 @@ A playable individual audio piece contained within a Release, with its own title
 _Avoid_: Song, Audio, MP3, File
 
 **ISO Week**:
-A calendar week identifier (`YYYY-Www`) representing the timeframe when a release notification was received in Gmail, serving as the primary timeline partition.
+A calendar week identifier (`YYYY-Www`) assigned once upon initial ingestion from the **Release**'s Gmail notification timestamp or Bandcamp Feed story timestamp, serving as the stable primary timeline partition across subsequent cross-source merges.
 _Avoid_: Release Week, Batch, Cohort, Date Group
 
 **Sync Watermark**:
 The high-water Unix timestamp of the most recent successfully processed Gmail notification, used as a query boundary to fetch only incremental new notifications.
 _Avoid_: Checkpoint, Sync Offset, Last Synced Date
+
+**Release Source**:
+The discovery channel label (`Mail` or `Bandcamp Feed`) attributed to a **Release**, governed by a strict priority where `Bandcamp Feed` supersedes `Mail` whenever a **Release** appears in both channels.
+_Avoid_: Channel, Origin, Provider, Tag
 
 ## User States & Actions
 
@@ -87,7 +91,7 @@ The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** 
 _Avoid_: Table View, Compact Mode, Track Sheet
 
 **Starred Export**:
-A UTF-8 CSV (`.csv`) export of all **Starred** **Tracks** (one row per **Starred** **Track**), including parent **Release** metadata, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
+A UTF-8 CSV (`.csv`) export of all **Starred** **Tracks** (one row per **Starred** **Track**), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
 _Avoid_: Favorite Download, Excel Dump, Playlist Export
 
 

@@ -259,6 +259,14 @@
                     <span>☰</span> 清單
                 </button>
             </div>
+
+            <!-- Release Source 篩選器 -->
+            <select id="source-filter-select" onchange="setSourceFilter(this.value)" aria-label="來源篩選" title="依 Release Source 篩選"
+                    class="bg-studio-850 hover:bg-studio-800 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-bc-500 transition cursor-pointer">
+                <option value="all" selected>全部來源</option>
+                <option value="feed">Bandcamp Feed</option>
+                <option value="mail">Mail</option>
+            </select>
         </div>
 
         <!-- 右側操作：同步按鈕、設定、說明 -->
@@ -752,6 +760,58 @@
                 </div>
             </div>
 
+            <div class="space-y-2.5 border-t border-studio-border pt-4">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-mono font-semibold text-zinc-400">BANDCAMP FEED 個人動態連結 (OS 憑證管理員)</label>
+                    <span id="bc-auth-status-badge" class="px-2 py-0.5 rounded-full text-[11px] font-mono bg-studio-800 text-zinc-400 border border-studio-border">未連結</span>
+                </div>
+                <details id="bc-cookie-guide" class="bg-studio-900/80 border border-studio-border rounded-xl px-3 py-2 text-[11px] text-zinc-400 space-y-1.5">
+                    <summary class="cursor-pointer font-mono text-bc-400 hover:text-bc-300 select-none">📖 3 步驟快速取得 Bandcamp Session Cookie（免輸入密碼）</summary>
+                    <ol class="list-decimal list-inside space-y-1 pt-1 text-zinc-300 leading-relaxed">
+                        <li>於瀏覽器登入 <span class="font-mono text-bc-300">bandcamp.com</span>，按 <span class="font-mono text-zinc-100">F12</span> 開啟開發者工具。</li>
+                        <li>切至 <span class="font-mono text-zinc-100">Network</span> 分頁重新整理，對任一請求按右鍵選 <span class="font-mono text-bc-300">Copy › Copy as cURL</span>（或於 <span class="font-mono text-zinc-100">Application › Cookies</span> 複製 <span class="font-mono text-bc-300">identity</span> 值）。</li>
+                        <li>貼入下方遮罩欄位並點擊「驗證並連結」，系統僅萃取 <span class="font-mono text-bc-300">identity</span> 存入系統安全憑證庫。</li>
+                    </ol>
+                </details>
+                <div id="bc-connect-form" class="flex gap-2">
+                    <input id="bc-cookie-input" type="password" autocomplete="off" placeholder="貼上 Copy as cURL、Cookie Header 或 identity 值..."
+                           class="flex-1 bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 font-mono focus:outline-none focus:border-bc-500">
+                    <button id="bc-connect-btn" type="button" onclick="connectBandcampCookie()" class="px-4 py-2 bg-bc-500 hover:bg-bc-600 font-semibold rounded-xl text-xs font-mono text-white whitespace-nowrap transition">
+                        驗證並連結
+                    </button>
+                </div>
+                <div id="bc-disconnect-row" class="hidden flex items-center justify-between gap-2 bg-studio-900/70 border border-bc-500/30 rounded-xl px-3 py-2">
+                    <span id="bc-connected-account-label" class="text-xs font-mono text-bc-300 truncate">已連結 Bandcamp 個人動態</span>
+                    <button id="bc-disconnect-btn" type="button" onclick="disconnectBandcampCookie()" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 font-semibold rounded-xl text-xs font-mono text-white whitespace-nowrap transition">
+                        中斷連結
+                    </button>
+                </div>
+                <div id="bc-auth-feedback" class="hidden text-[11px] font-mono text-zinc-400"></div>
+                <div id="bc-feed-range-section" class="pt-2 space-y-2 border-t border-studio-border/60">
+                    <div class="flex items-center justify-between gap-2">
+                        <label class="text-[11px] font-mono font-semibold text-zinc-400">指定區間補掃 BANDCAMP FEED (最寬 30 天 · 最早 90 天)</label>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div class="space-y-1">
+                            <span class="block text-[10px] font-mono text-zinc-500">起始日期 (start_date)</span>
+                            <input id="bc-feed-start-date" type="date" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()"
+                                   class="w-full bg-studio-950 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                        </div>
+                        <div class="space-y-1">
+                            <span class="block text-[10px] font-mono text-zinc-500">結束日期 (end_date)</span>
+                            <input id="bc-feed-end-date" type="date" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()"
+                                   class="w-full bg-studio-950 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="bc-feed-range-feedback" class="text-[11px] font-mono text-zinc-500 truncate flex-1">預設掃描最近 7 天動態</span>
+                        <button id="bc-feed-scan-btn" type="button" onclick="startCustomBandcampFeedSync()" class="px-3.5 py-1.5 bg-studio-800 hover:bg-studio-750 border border-bc-500/40 text-bc-300 font-semibold rounded-xl text-xs font-mono whitespace-nowrap transition">
+                            🔎 掃描指定區間 Feed
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <div class="space-y-2 border-t border-studio-border pt-4">
                 <label class="text-xs font-mono font-semibold text-zinc-400">資料維護與匯出</label>
                 <div class="grid grid-cols-2 gap-2">
@@ -833,6 +893,7 @@
     <script>
         // === [SECTION 1] Global State, Audition History & Completeness Helpers ===
         let currentFilter = 'unlistened';
+        let currentSourceFilter = 'all';
         let browseViewMode = 'card';
         const expandedReleaseIds = new Set();
         let currentQuery = '';
@@ -3895,6 +3956,14 @@
         }
 
         // 資料抓取與渲染
+        function matchesCurrentSourceFilter(rel) {
+            if (!rel || currentSourceFilter === 'all') return true;
+            const relSource = rel.source === 'Bandcamp Feed' ? 'Bandcamp Feed' : 'Mail';
+            if (currentSourceFilter === 'feed') return relSource === 'Bandcamp Feed';
+            if (currentSourceFilter === 'mail') return relSource === 'Mail';
+            return true;
+        }
+
         async function fetchReleases({ preserveAnchor = true } = {}) {
             const isAnchorableFilter = currentFilter === 'unlistened' || currentFilter === 'starred';
             const anchoredActive = (
@@ -3902,11 +3971,12 @@
                 isAnchorableFilter &&
                 !currentQuery.trim() &&
                 activeRelease &&
+                matchesCurrentSourceFilter(activeRelease) &&
                 findReleaseById(activeRelease.id)
             ) ? activeRelease : null;
             pendingTimelineRefresh = false;
             try {
-                const res = await fetch(`/api/releases?filter=${currentFilter}&q=${encodeURIComponent(currentQuery)}&limit_weeks=${limitWeeks}&_t=${Date.now()}`, {
+                const res = await fetch(`/api/releases?filter=${currentFilter}&source=${encodeURIComponent(currentSourceFilter)}&q=${encodeURIComponent(currentQuery)}&limit_weeks=${limitWeeks}&_t=${Date.now()}`, {
                     cache: 'no-store'
                 });
                 const data = await res.json();
@@ -3917,6 +3987,7 @@
                     activeRelease &&
                     activeRelease.id === anchoredActive.id &&
                     (currentFilter === 'unlistened' || currentFilter === 'starred') &&
+                    matchesCurrentSourceFilter(anchoredActive) &&
                     !currentQuery.trim() &&
                     !findReleaseById(anchoredActive.id)
                 ) {
@@ -4223,6 +4294,14 @@
             return '';
         }
 
+        function renderReleaseSourceBadgeHtml(rel) {
+            const source = (rel && rel.source === 'Bandcamp Feed') ? 'Bandcamp Feed' : 'Mail';
+            if (source === 'Bandcamp Feed') {
+                return `<span class="release-source-badge inline-flex items-center px-1.5 py-0.5 rounded-md bg-bc-500/15 text-bc-300 border border-bc-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Bandcamp Feed" title="Release Source: Bandcamp Feed">Bandcamp Feed</span>`;
+            }
+            return `<span class="release-source-badge inline-flex items-center px-1.5 py-0.5 rounded-md bg-studio-800/90 text-zinc-400 border border-studio-border text-[10px] font-mono flex-shrink-0" data-release-source="Mail" title="Release Source: Mail">Mail</span>`;
+        }
+
         const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px]';
         const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_40px_24px]';
 
@@ -4351,6 +4430,7 @@
                         <div class="text-xs text-zinc-400 truncate" title="藝人: ${rel.artist}">${rel.artist}</div>
                     </div>
                     <div class="flex items-center gap-2 flex-shrink-0">
+                        ${renderReleaseSourceBadgeHtml(rel)}
                         ${playable
                             ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-studio-800 text-bc-400 border border-studio-border font-mono">${playableCount} 首</span>`
                             : `<span class="list-degraded-badge text-[11px] px-2 py-0.5 rounded-md bg-zinc-800/90 text-zinc-400 border border-studio-border font-mono">無試聽軌</span>`
@@ -4574,9 +4654,12 @@
                         
                         <!-- 底部功能列 -->
                         <div class="mt-auto flex justify-between items-center pt-3 border-t border-studio-border/80 text-xs font-mono">
-                            <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽 (L)'}">
-                                ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
-                            </button>
+                            <div class="flex items-center gap-2">
+                                <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽 (L)'}">
+                                    ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
+                                </button>
+                                ${renderReleaseSourceBadgeHtml(rel)}
+                            </div>
                             <div class="flex items-center gap-2">
                                 <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
                                     ${BC_LOGO_SVG}
@@ -5121,6 +5204,15 @@
             }
         }
 
+        function setSourceFilter(src) {
+            const norm = ['all', 'feed', 'mail'].includes(src) ? src : 'all';
+            currentSourceFilter = norm;
+            limitWeeks = 12;
+            const sel = document.getElementById('source-filter-select');
+            if (sel && sel.value !== norm) sel.value = norm;
+            fetchReleases({ preserveAnchor: false });
+        }
+
         function setFilter(flt) {
             currentFilter = flt;
             limitWeeks = 12;
@@ -5415,80 +5507,219 @@
             localStorage.setItem(SYNC_LIMIT_STORAGE_KEY, val);
         }
 
-        // 同步流程
-        function startSync(forceRescan = false) {
+        function formatLocalDateIso(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function parseIsoDateToUtcDayMs(isoStr) {
+            const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(isoStr || '').trim());
+            if (!match) return NaN;
+            return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+        }
+
+        function setBandcampFeedRangeFeedback(msg, isError = false) {
+            const el = document.getElementById('bc-feed-range-feedback');
+            if (!el) return;
+            el.innerText = msg || '';
+            el.className = isError
+                ? 'text-[11px] font-mono text-rose-400 truncate flex-1'
+                : 'text-[11px] font-mono text-zinc-400 truncate flex-1';
+        }
+
+        function initBandcampFeedDateInputs(forceReset = false) {
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            if (!startEl || !endEl) return;
+            const now = new Date();
+            const todayIso = formatLocalDateIso(now);
+            const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+            const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90);
+            const minIso = formatLocalDateIso(ninetyDaysAgo);
+
+            startEl.min = minIso;
+            startEl.max = todayIso;
+            endEl.min = minIso;
+            endEl.max = todayIso;
+            if (forceReset || !startEl.value) startEl.value = formatLocalDateIso(sevenDaysAgo);
+            if (forceReset || !endEl.value) endEl.value = todayIso;
+        }
+
+        function validateBandcampFeedDateRange(startStr, endStr) {
+            const startMs = parseIsoDateToUtcDayMs(startStr);
+            const endMs = parseIsoDateToUtcDayMs(endStr);
+            if (isNaN(startMs) || isNaN(endMs)) {
+                return { ok: false, error: '請選擇有效的起始與結束日期 (YYYY-MM-DD)。' };
+            }
+            const todayIso = formatLocalDateIso(new Date());
+            const todayMs = parseIsoDateToUtcDayMs(todayIso);
+            const dayMs = 86400000;
+            if (startMs > endMs) {
+                return { ok: false, error: '起始日期不可晚於結束日期。' };
+            }
+            if (endMs > todayMs) {
+                return { ok: false, error: '結束日期不可晚於今天。' };
+            }
+            const spanDays = Math.round((endMs - startMs) / dayMs);
+            if (spanDays > 30) {
+                return { ok: false, error: '單次掃描日期區間不可超過 30 天。' };
+            }
+            const lookbackDays = Math.round((todayMs - startMs) / dayMs);
+            if (lookbackDays > 90) {
+                return { ok: false, error: '起始日期最早僅支援回溯至過去 90 天內。' };
+            }
+            return { ok: true, spanDays };
+        }
+
+        function onBandcampFeedDateChange() {
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            if (!startEl || !endEl) return;
+            const check = validateBandcampFeedDateRange(startEl.value, endEl.value);
+            if (!check.ok) {
+                setBandcampFeedRangeFeedback(check.error, true);
+            } else {
+                setBandcampFeedRangeFeedback(`已選取 ${check.spanDays + 1} 天範圍 (${startEl.value} ~ ${endEl.value})`, false);
+            }
+        }
+
+        function runSyncEventStream(url, { feedbackTarget = null, triggerBtn = null, defaultTriggerLabel = null } = {}) {
             const btn = document.getElementById('sync-btn');
             const icon = document.getElementById('sync-icon');
             const text = document.getElementById('sync-text');
             const select = document.getElementById('sync-limit-select');
-            const selectedLimit = select ? (parseInt(select.value, 10) || 50) : 50;
 
-            btn.disabled = true;
+            if (btn) btn.disabled = true;
             if (select) select.disabled = true;
-            icon.classList.add('animate-spin');
-            text.innerText = "同步中...";
+            if (triggerBtn) triggerBtn.disabled = true;
+            if (icon) icon.classList.add('animate-spin');
+            if (text) text.innerText = "同步中...";
+
+            const restoreControls = () => {
+                if (btn) btn.disabled = false;
+                if (select) select.disabled = false;
+                if (triggerBtn) {
+                    triggerBtn.disabled = false;
+                    if (defaultTriggerLabel) triggerBtn.innerText = defaultTriggerLabel;
+                }
+                if (icon) icon.classList.remove('animate-spin');
+                if (text) text.innerText = "立即同步";
+            };
 
             let isFinished = false;
-            const url = forceRescan 
-                ? `/api/sync/stream?force_rescan=true`
-                : `/api/sync/stream?force_rescan=false&limit=${selectedLimit}`;
             const evtSource = new EventSource(url);
-            
+
             evtSource.onmessage = async (e) => {
                 try {
                     const data = JSON.parse(e.data);
                     if (data.status === 'progress') {
-                        text.innerText = `(${data.current}/${data.total})`;
+                        const prefix = data.source === 'Bandcamp Feed' ? 'Feed ' : '';
+                        if (text) text.innerText = `${prefix}(${data.current}/${data.total})`;
+                        if (feedbackTarget && data.message) setBandcampFeedRangeFeedback(data.message, false);
                     } else if (data.status === 'auth_expired') {
                         isFinished = true;
                         evtSource.close();
-                        btn.disabled = false;
-                        if (select) select.disabled = false;
-                        icon.classList.remove('animate-spin');
-                        text.innerText = "立即同步";
-                        alert(data.message);
+                        restoreControls();
+                        const msg = data.message || '帳號尚未連結或憑證已失效，請前往設定更新。';
+                        showSyncToast(msg);
+                        if (feedbackTarget) setBandcampFeedRangeFeedback(msg, true);
                         checkAuthStatus();
                         openSettings();
                     } else if (data.status === 'complete') {
                         isFinished = true;
                         evtSource.close();
                         await fetchReleases();
+                        await checkAuthStatus();
                         hubChannel.postMessage({ action: 'UPDATE_STATE' });
-                        icon.classList.remove('animate-spin');
-                        text.innerText = data.added > 0 ? `已收錄 ${data.added} 首` : '已是最新';
-                        if (data.message && data.message.includes('已達單次上限')) {
-                            showSyncToast(data.message);
+                        if (icon) icon.classList.remove('animate-spin');
+                        if (text) text.innerText = data.added > 0 ? `已收錄 ${data.added} 部` : '已是最新';
+                        const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
+                        if (warnings.length > 0) {
+                            showSyncToast(warnings.join(' ｜ '));
+                            if (feedbackTarget) setBandcampFeedRangeFeedback(warnings.join(' ｜ '), true);
+                        } else {
+                            if (data.message && data.message.includes('已達單次上限')) {
+                                showSyncToast(data.message);
+                            }
+                            if (feedbackTarget) setBandcampFeedRangeFeedback(data.message || '掃描完成！', false);
+                        }
+                        if (triggerBtn) {
+                            triggerBtn.disabled = false;
+                            if (defaultTriggerLabel) triggerBtn.innerText = defaultTriggerLabel;
                         }
                         setTimeout(() => {
-                            btn.disabled = false;
+                            if (btn) btn.disabled = false;
                             if (select) select.disabled = false;
-                            text.innerText = "立即同步";
+                            if (text) text.innerText = "立即同步";
                         }, 2500);
                     } else if (data.status === 'error' || data.status === 'conflict') {
                         isFinished = true;
                         evtSource.close();
-                        btn.disabled = false;
-                        if (select) select.disabled = false;
-                        icon.classList.remove('animate-spin');
-                        text.innerText = "立即同步";
-                        alert(data.message);
+                        restoreControls();
+                        const errMsg = data.message || '同步發生錯誤，請稍後再試。';
+                        showSyncToast(errMsg);
+                        if (feedbackTarget) setBandcampFeedRangeFeedback(errMsg, true);
                         await fetchReleases();
                     }
                 } catch (err) {
                     console.error("Sync parse error:", err);
                 }
             };
-            
+
             evtSource.onerror = async () => {
                 evtSource.close();
                 if (!isFinished) {
                     await fetchReleases();
-                    btn.disabled = false;
-                    if (select) select.disabled = false;
-                    icon.classList.remove('animate-spin');
-                    text.innerText = "立即同步";
+                    restoreControls();
+                    if (feedbackTarget) setBandcampFeedRangeFeedback('同步連線中斷，請確認日期區間與網路狀態。', true);
                 }
             };
+        }
+
+        // 同步流程
+        function startSync(forceRescan = false) {
+            const select = document.getElementById('sync-limit-select');
+            const selectedLimit = select ? (parseInt(select.value, 10) || 50) : 50;
+            const url = forceRescan
+                ? `/api/sync/stream?force_rescan=true`
+                : `/api/sync/stream?force_rescan=false&limit=${selectedLimit}`;
+            runSyncEventStream(url);
+        }
+
+        function startCustomBandcampFeedSync() {
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            const scanBtn = document.getElementById('bc-feed-scan-btn');
+            const startStr = startEl ? startEl.value.trim() : '';
+            const endStr = endEl ? endEl.value.trim() : '';
+            const check = validateBandcampFeedDateRange(startStr, endStr);
+            if (!check.ok) {
+                setBandcampFeedRangeFeedback(check.error, true);
+                return;
+            }
+            setBandcampFeedRangeFeedback(`正在掃描 Bandcamp Feed (${startStr} ~ ${endStr})...`, false);
+            const url = `/api/sync/stream?source=feed&start_date=${encodeURIComponent(startStr)}&end_date=${encodeURIComponent(endStr)}`;
+            runSyncEventStream(url, {
+                feedbackTarget: 'bc-feed-range-feedback',
+                triggerBtn: scanBtn,
+                defaultTriggerLabel: '🔎 掃描指定區間 Feed'
+            });
+        }
+
+        function setBandcampAuthFeedback(msg, isError = false) {
+            const el = document.getElementById('bc-auth-feedback');
+            if (!el) return;
+            if (!msg) {
+                el.innerText = '';
+                el.classList.add('hidden');
+                return;
+            }
+            el.innerText = msg;
+            el.className = isError
+                ? 'text-[11px] font-mono text-rose-400'
+                : 'text-[11px] font-mono text-bc-400';
         }
 
         async function checkAuthStatus() {
@@ -5496,16 +5727,82 @@
                 const res = await fetch('/api/auth/status');
                 const data = await res.json();
                 const authBtn = document.getElementById('auth-connect-btn');
-                if (data.is_connected) {
-                    authBtn.innerText = "中斷連結";
-                    authBtn.className = "px-4 py-2 bg-rose-600 hover:bg-rose-700 font-semibold rounded-xl text-xs font-mono text-white";
-                } else {
-                    authBtn.innerText = "連結帳號";
-                    authBtn.className = "px-4 py-2 bg-bc-500 hover:bg-bc-600 font-semibold rounded-xl text-xs font-mono text-white";
+                if (authBtn) {
+                    if (data.is_connected) {
+                        authBtn.innerText = "中斷連結";
+                        authBtn.className = "px-4 py-2 bg-rose-600 hover:bg-rose-700 font-semibold rounded-xl text-xs font-mono text-white";
+                    } else {
+                        authBtn.innerText = "連結帳號";
+                        authBtn.className = "px-4 py-2 bg-bc-500 hover:bg-bc-600 font-semibold rounded-xl text-xs font-mono text-white";
+                    }
                 }
+
+                const bcBadge = document.getElementById('bc-auth-status-badge');
+                const bcConnectForm = document.getElementById('bc-connect-form');
+                const bcDisconnectRow = document.getElementById('bc-disconnect-row');
+                const bcAccountLabel = document.getElementById('bc-connected-account-label');
+                const bcConnected = Boolean(data.bandcamp_connected);
+                const bcUser = data.bandcamp_username ? `@${data.bandcamp_username}` : '';
+
+                if (bcBadge) {
+                    if (bcConnected) {
+                        bcBadge.innerText = bcUser ? `已連結 ${bcUser}` : '已連結';
+                        bcBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono bg-bc-500/20 text-bc-300 border border-bc-500/40 font-semibold';
+                    } else {
+                        bcBadge.innerText = '未連結';
+                        bcBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-mono bg-studio-800 text-zinc-400 border border-studio-border';
+                    }
+                }
+                if (bcAccountLabel) {
+                    bcAccountLabel.innerText = bcUser ? `已連結 Bandcamp (${bcUser})` : '已連結 Bandcamp 個人動態';
+                }
+                if (bcConnectForm) bcConnectForm.classList.toggle('hidden', bcConnected);
+                if (bcDisconnectRow) bcDisconnectRow.classList.toggle('hidden', !bcConnected);
+                if (data.bandcamp_keyring_available === false) {
+                    setBandcampAuthFeedback('目前環境無法使用系統安全憑證管理員，已停用 Cookie 儲存。', true);
+                }
+                return data;
             } catch (err) {
                 console.error("checkAuthStatus error:", err);
+                return null;
             }
+        }
+
+        async function connectBandcampCookie() {
+            const input = document.getElementById('bc-cookie-input');
+            const btn = document.getElementById('bc-connect-btn');
+            const rawVal = input ? input.value.trim() : '';
+            if (!rawVal) {
+                setBandcampAuthFeedback('請先貼上 Bandcamp Cookie 或 Copy as cURL 內容。', true);
+                return;
+            }
+            if (btn) btn.disabled = true;
+            setBandcampAuthFeedback('正在向 Bandcamp 驗證身分...', false);
+            try {
+                const res = await fetch('/api/auth/bandcamp/connect', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ raw_input: rawVal })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    setBandcampAuthFeedback(body.detail || 'Bandcamp 驗證失敗，請重新複製最新 Cookie。', true);
+                    return;
+                }
+                if (input) input.value = '';
+                setBandcampAuthFeedback(`驗證成功！已安全存入系統憑證管理員 (@${body.username || 'fan'})`, false);
+                await checkAuthStatus();
+            } catch (err) {
+                setBandcampAuthFeedback('連線驗證發生錯誤，請稍後再試。', true);
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+
+        async function disconnectBandcampCookie() {
+            await fetch('/api/auth/bandcamp/disconnect', { method: 'POST' });
+            setBandcampAuthFeedback('已自系統憑證管理員移除 Bandcamp 連結。', false);
+            await checkAuthStatus();
         }
 
         async function handleAuthAction() {
@@ -5552,7 +5849,10 @@
             }
         }
 
-        function openSettings() { document.getElementById('settings-modal').classList.remove('hidden'); }
+        function openSettings() {
+            initBandcampFeedDateInputs(false);
+            document.getElementById('settings-modal').classList.remove('hidden');
+        }
         function closeSettings() { document.getElementById('settings-modal').classList.add('hidden'); }
         function openHelp() { document.getElementById('help-modal').classList.remove('hidden'); }
         function closeHelp() { document.getElementById('help-modal').classList.add('hidden'); }

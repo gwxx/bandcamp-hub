@@ -20,7 +20,8 @@ Single-context repo:
 │   ├── 0001-local-first-web-app.md
 │   ├── 0002-tralbumdata-reverse-scraping.md
 │   ├── 0003-gmail-watermark-incremental-sync.md
-│   └── 0005-track-level-starring-and-selective-listened-promotion.md
+│   ├── 0005-track-level-starring-and-selective-listened-promotion.md
+│   └── 0006-bandcamp-cookie-os-keyring-auth.md
 └── app/
 ```
 

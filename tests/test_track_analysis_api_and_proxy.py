@@ -139,6 +139,7 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
                 "Listened",
                 "Bandcamp URL",
                 "First Synced At",
+                "Source",
             ],
         )
         # Strictly 1 starred track row (Submersion); unstarred Track 2, Degraded Release 2, and Release 3 excluded

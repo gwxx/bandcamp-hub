@@ -1,7 +1,7 @@
 // Lightweight deterministic browser/DOM/audio host for testing index.html behavior in Node vm
 // Supported actions (action -> params):
 //   Card & List Views:
-//     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' }
+//     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' } | set_source_filter { source: 'all'|'feed'|'mail' }
 //     click_card { releaseId } | click_track { releaseId, trackIndex }
 //     click_card_track_star { releaseId, trackIndex } | click_list_track_star { releaseId, trackIndex } | click_deck_track_star { trackIndex }
 //     click_card_star { releaseId } | click_card_listen { releaseId }
@@ -15,7 +15,8 @@
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
 //     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_unlock_bpm | click_dock_title | click_load_more | open_settings
-//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload
+//     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_bc_feed_scan
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
@@ -32,6 +33,7 @@
 //   - ElementNode.scrollIntoView() records scroll entries without mutating window.scrollY (preserving async real-browser smooth-scroll fidelity).
 //   - Multiple isolated VM sessions may share one Node worker process via sessionId (init / action / close).
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
+//   - EventSource bridges GET SSE streams over callPythonFetch, delivering 'data:' frames sequentially to onmessage.
 //   - mockWorkerConfig.deferAudioMetadata = true leaves audio.duration as NaN on src change until dispatch_loadedmetadata fires.
 const fs = require('fs');
 const path = require('path');
@@ -792,8 +794,41 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             close() {}
         },
         EventSource: class {
-            constructor() {}
-            close() {}
+            constructor(url) {
+                this.url = url;
+                this.onmessage = null;
+                this.onerror = null;
+                this._closed = false;
+                Promise.resolve().then(async () => {
+                    try {
+                        const res = await callPythonFetch(url, { method: 'GET' }, fetchLog);
+                        if (this._closed) return;
+                        if (!res.ok) {
+                            if (this.onerror) await this.onerror(new Error(`HTTP ${res.status}`));
+                            return;
+                        }
+                        const rawText = await res.text();
+                        const frames = String(rawText || '').split(/\r?\n\r?\n/);
+                        for (const frame of frames) {
+                            if (this._closed) break;
+                            const dataLines = frame
+                                .split(/\r?\n/)
+                                .filter(line => line.startsWith('data:'))
+                                .map(line => line.slice(5).trimStart());
+                            if (dataLines.length > 0 && this.onmessage) {
+                                await this.onmessage({ data: dataLines.join('\n') });
+                            }
+                        }
+                    } catch (err) {
+                        if (!this._closed && this.onerror) {
+                            await this.onerror(err);
+                        }
+                    }
+                });
+            }
+            close() {
+                this._closed = true;
+            }
         },
         setTimeout(fn, delay = 0) {
             const id = nextTimerId++;
@@ -919,8 +954,11 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 };
             });
             const completenessBadge = card.querySelector('[data-completeness-state]');
+            const sourceBadge = card.querySelector('.release-source-badge');
             return {
                 id: Number(card.dataset.id),
+                releaseSource: sourceBadge ? (sourceBadge.dataset.releaseSource || sourceBadge.innerText.trim()) : '',
+                sourceBadgeText: sourceBadge ? sourceBadge.innerText.trim() : '',
                 isActiveHighlight: card.classList.contains('active-release-card'),
                 isSelectedHighlight: card.classList.contains('selected-card'),
                 isDimmed: card.classList.contains('opacity-55'),
@@ -1010,6 +1048,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const degradedBadge = rowEl.querySelector('.list-degraded-badge');
             const compBadge = rowEl.querySelector('.release-completeness-badge');
             const listStarBadge = rowEl.querySelector('.card-star-badge');
+            const listSourceBadge = rowEl.querySelector('.release-source-badge');
             const legacyWholeStarBtn = header ? header.querySelector('button[title="切換收藏 (S)"]') : null;
             const trackRows = rowEl.querySelectorAll('.list-track-row').map(row => {
                 const bpmEl = row.querySelector('.list-track-bpm');
@@ -1043,6 +1082,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             });
             return {
                 id: Number(rowEl.dataset.id),
+                releaseSource: listSourceBadge ? (listSourceBadge.dataset.releaseSource || listSourceBadge.innerText.trim()) : '',
+                sourceBadgeText: listSourceBadge ? listSourceBadge.innerText.trim() : '',
                 isActiveHighlight: rowEl.classList.contains('active-release-card'),
                 isSelectedHighlight: rowEl.classList.contains('selected-card'),
                 isExpandable: Boolean(header && header.dataset.expandable === 'true'),
@@ -1154,9 +1195,37 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         }
         const hudTextEl = doc.getElementById('hud-text');
         const btnViewCard = doc.getElementById('btn-view-card');
+        const sourceFilterSelect = doc.getElementById('source-filter-select');
+        const settingsModal = doc.getElementById('settings-modal');
+        const bcAuthBadge = doc.getElementById('bc-auth-status-badge');
+        const bcAuthFeedback = doc.getElementById('bc-auth-feedback');
+        const bcCookieInput = doc.getElementById('bc-cookie-input');
+        const bcConnectForm = doc.getElementById('bc-connect-form');
+        const bcDisconnectRow = doc.getElementById('bc-disconnect-row');
+        const syncToastBanner = doc.getElementById('sync-toast-banner');
+        const syncToastMsg = doc.getElementById('sync-toast-message');
+        const syncBtnText = doc.getElementById('sync-text');
+        const bcFeedStartInput = doc.getElementById('bc-feed-start-date');
+        const bcFeedEndInput = doc.getElementById('bc-feed-end-date');
+        const bcFeedRangeFeedback = doc.getElementById('bc-feed-range-feedback');
 
         return {
             hudText: hudTextEl ? hudTextEl.innerText.trim() : '',
+            sourceFilterValue: sourceFilterSelect ? String(sourceFilterSelect.value || 'all') : '',
+            settingsModalOpen: Boolean(settingsModal && !settingsModal.classList.contains('hidden')),
+            bcAuthBadgeText: bcAuthBadge ? bcAuthBadge.innerText.trim() : '',
+            bcAuthFeedbackText: bcAuthFeedback ? bcAuthFeedback.innerText.trim() : '',
+            bcCookieInputValue: bcCookieInput ? String(bcCookieInput.value || '') : '',
+            bcCookieInputType: bcCookieInput ? String(bcCookieInput.attributes.type || '') : '',
+            bcConnectFormVisible: Boolean(bcConnectForm && !bcConnectForm.classList.contains('hidden')),
+            bcDisconnectVisible: Boolean(bcDisconnectRow && !bcDisconnectRow.classList.contains('hidden')),
+            bcFeedStartDate: bcFeedStartInput ? String(bcFeedStartInput.value || '') : '',
+            bcFeedEndDate: bcFeedEndInput ? String(bcFeedEndInput.value || '') : '',
+            bcFeedRangeFeedbackText: bcFeedRangeFeedback ? bcFeedRangeFeedback.innerText.trim() : '',
+            syncToastVisible: isNodeVisiblyShown(syncToastBanner),
+            syncToastText: syncToastMsg ? syncToastMsg.innerText.trim() : '',
+            syncBtnText: syncBtnText ? syncBtnText.innerText.trim() : '',
+            alerts: windowObj._alerts.slice(),
             viewCardBtnText: btnViewCard ? btnViewCard.innerText.trim() : '',
             viewCardBtnTitle: btnViewCard ? (btnViewCard.title || '') : '',
             audioSrc: audioEl ? audioEl.src : '',
@@ -1355,7 +1424,8 @@ rl.on('line', async (line) => {
                 click_starred_export_csv: 'btn-starred-export-csv',
                 click_settings_export_csv: 'btn-settings-export-csv',
                 click_view_card: 'btn-view-card',
-                click_view_list: 'btn-view-list'
+                click_view_list: 'btn-view-list',
+                click_sync: 'sync-btn'
             };
 
             if (CLICK_BY_ID_ACTIONS[act]) {
@@ -1409,6 +1479,11 @@ rl.on('line', async (line) => {
                 doc.body.querySelector('button[title*="上一首"]').click();
             } else if (act === 'click_filter') {
                 doc.getElementById(`btn-flt-${msg.filter}`).click();
+            } else if (act === 'set_source_filter') {
+                const sel = doc.getElementById('source-filter-select');
+                if (!sel) throw new Error('source-filter-select not found');
+                sel.value = String(msg.source || 'all');
+                sel.dispatchEvent('change');
             } else if (act === 'click_cue') {
                 doc.body.querySelector(`button[title*="${msg.cueLabel}"]`).click();
             } else if (act === 'seek_to_pct') {
@@ -1486,6 +1561,37 @@ rl.on('line', async (line) => {
                 btn.click();
             } else if (act === 'open_settings') {
                 doc.body.querySelector('button[title*="設定與資料管理"]').click();
+            } else if (act === 'set_bc_cookie_input') {
+                const input = doc.getElementById('bc-cookie-input');
+                if (!input) throw new Error('bc-cookie-input not found');
+                input.value = String(msg.value ?? '');
+                input.dispatchEvent('input');
+            } else if (act === 'click_bc_connect') {
+                const btn = doc.getElementById('bc-connect-btn');
+                if (!btn) throw new Error('bc-connect-btn not found');
+                btn.click();
+            } else if (act === 'click_bc_disconnect') {
+                const btn = doc.getElementById('bc-disconnect-btn');
+                if (!btn) throw new Error('bc-disconnect-btn not found');
+                btn.click();
+            } else if (act === 'set_bc_feed_dates') {
+                const startEl = doc.getElementById('bc-feed-start-date');
+                const endEl = doc.getElementById('bc-feed-end-date');
+                if (!startEl || !endEl) throw new Error('bc-feed-start-date or bc-feed-end-date not found');
+                if (msg.startDate !== undefined) {
+                    startEl.value = String(msg.startDate);
+                    startEl.dispatchEvent('input');
+                    startEl.dispatchEvent('change');
+                }
+                if (msg.endDate !== undefined) {
+                    endEl.value = String(msg.endDate);
+                    endEl.dispatchEvent('input');
+                    endEl.dispatchEvent('change');
+                }
+            } else if (act === 'click_bc_feed_scan') {
+                const btn = doc.getElementById('bc-feed-scan-btn');
+                if (!btn) throw new Error('bc-feed-scan-btn not found');
+                btn.click();
             } else if (act === 'set_custom_bpm_input') {
                 const input = doc.getElementById('custom-bpm-input');
                 if (!input) throw new Error('custom-bpm-input not found');
