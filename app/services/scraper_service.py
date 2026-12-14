@@ -7,7 +7,11 @@ import urllib.parse
 import httpx
 from bs4 import BeautifulSoup
 from app.config import logger
-from app.database import canonicalize_bandcamp_url
+from app.services.bandcamp_url_utils import (
+    FALLBACK_PLACEHOLDER_ARTIST,
+    FALLBACK_PLACEHOLDER_TITLE,
+    canonicalize_bandcamp_url,
+)
 
 SEMAPHORE = asyncio.Semaphore(3)
 
@@ -55,20 +59,18 @@ def parse_title_artist_fallback(raw_title: str, site_name: str = "") -> tuple[st
 
     return (title or "Unknown Title", artist or "Unknown Artist")
 
-def unwrap_bandcamp_url(raw_url: str) -> str:
-    return canonicalize_bandcamp_url(raw_url)
-
 async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) -> dict:
-    clean_url = unwrap_bandcamp_url(url)
+    clean_url = canonicalize_bandcamp_url(url)
     fallback_data = {
         "url": clean_url,
-        "title": "Bandcamp Release",
-        "artist": "Various Artists",
+        "title": FALLBACK_PLACEHOLDER_TITLE,
+        "artist": FALLBACK_PLACEHOLDER_ARTIST,
         "cover_image_url": "",
         "entity_type": "album" if "/album/" in clean_url else "track",
         "entity_id": "",
         "stream_url": "",
-        "tracks_json": "[]"
+        "tracks_json": "[]",
+        "is_fallback": True,
     }
 
     async with SEMAPHORE:

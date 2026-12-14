@@ -15,6 +15,31 @@ from fastapi.testclient import TestClient
 from tests.test_floating_deck_behavior import DeckHarnessSession
 
 
+def _make_mock_async_http_client(get_handler=None, post_handler=None):
+    """Shared async httpx.AsyncClient context-manager stub factory for Bandcamp network boundary tests."""
+    def _factory(*args, **kwargs):
+        mock_http = MagicMock()
+        if get_handler is not None:
+            async def _get(url, **req_kw):
+                return await get_handler(url, kwargs, req_kw)
+            mock_http.get.side_effect = _get
+        if post_handler is not None:
+            async def _post(url, **req_kw):
+                return await post_handler(url, kwargs, req_kw)
+            mock_http.post.side_effect = _post
+
+        class _Ctx:
+            async def __aenter__(self_inner):
+                return mock_http
+
+            async def __aexit__(self_inner, *exc):
+                return False
+
+        return _Ctx()
+
+    return _factory
+
+
 class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -22,14 +47,17 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
         self.patcher_db = patch("app.database.DB_PATH", self.db_path)
         self.patcher_api_db = patch("app.routers.api.DB_PATH", self.db_path)
         self.patcher_sync_db = patch("app.services.sync_pipeline.DB_PATH", self.db_path)
+        self.patcher_bc_session = patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None)
         self.patcher_db.start()
         self.patcher_api_db.start()
         self.patcher_sync_db.start()
+        self.patcher_bc_session.start()
         self.sessions = []
 
     def tearDown(self):
         for s in self.sessions:
             s.close()
+        self.patcher_bc_session.stop()
         self.patcher_sync_db.stop()
         self.patcher_api_db.stop()
         self.patcher_db.stop()
@@ -104,7 +132,7 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
     def test_url_canonicalization_cross_domain_entity_merge_priority_and_state_preservation(self):
         from app.database import get_db_connection, init_db, upsert_release_preserving_state
         from app.main import app
-        from app.services.scraper_service import unwrap_bandcamp_url
+        from app.services.bandcamp_url_utils import canonicalize_bandcamp_url
         from app.services.sync_pipeline import run_sync_pipeline
 
         init_db()
@@ -112,7 +140,7 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
 
         # 1. URL canonicalization strips tracking params, fragments, trailing slashes, and normalizes scheme/host
         self.assertEqual(
-            unwrap_bandcamp_url("http://Label.Bandcamp.COM/album/deep-signal/?from=email&utm_source=notify#t2"),
+            canonicalize_bandcamp_url("http://Label.Bandcamp.COM/album/deep-signal/?from=email&utm_source=notify#t2"),
             "https://label.bandcamp.com/album/deep-signal",
         )
 
@@ -456,41 +484,22 @@ class TestTicket02BandcampCookieKeyringAuth(unittest.TestCase):
             self.assertTrue(st0["bandcamp_keyring_available"])
 
             # Mock external Bandcamp HTTP boundary (collection_summary endpoint)
-            def make_fake_bc_http_client(username="dj_selector"):
-                def _factory(*args, **kwargs):
-                    cookies = kwargs.get("cookies") or {}
-                    tok = cookies.get("identity", "")
-                    mock_client = MagicMock()
+            async def _verify_get(url, client_kw, req_kw):
+                tok = (client_kw.get("cookies") or {}).get("identity", "")
+                resp = MagicMock()
+                resp.headers = {}
+                if tok.startswith("7%09VALID_SECRET_") or tok.startswith("7%09UI_TOKEN_"):
+                    resp.status_code = 200
+                    resp.json.return_value = {
+                        "fan_id": 82985,
+                        "collection_summary": {"fan_id": 82985, "username": "dj_selector"},
+                    }
+                else:
+                    resp.status_code = 401
+                    resp.json.return_value = {"error": True}
+                return resp
 
-                    async def _fake_get(url, **req_kw):
-                        resp = MagicMock()
-                        if tok.startswith("7%09VALID_SECRET_") or tok.startswith("7%09UI_TOKEN_"):
-                            resp.status_code = 200
-                            resp.headers = {}
-                            resp.json.return_value = {
-                                "fan_id": 82985,
-                                "collection_summary": {"fan_id": 82985, "username": username},
-                            }
-                        else:
-                            resp.status_code = 401
-                            resp.headers = {}
-                            resp.json.return_value = {"error": True}
-                        return resp
-
-                    mock_client.get.side_effect = _fake_get
-
-                    class _Ctx:
-                        async def __aenter__(self_inner):
-                            return mock_client
-
-                        async def __aexit__(self_inner, *exc):
-                            return False
-
-                    return _Ctx()
-
-                return _factory
-
-            with patch("app.services.bandcamp_auth_service.httpx.AsyncClient", side_effect=make_fake_bc_http_client("dj_selector")):
+            with patch("app.services.bandcamp_auth_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(get_handler=_verify_get)):
                 # Format 1: Multi-line Copy as cURL with extraneous cookies & headers
                 curl_snippet = (
                     "curl 'https://bandcamp.com/api/fan/2/collection_summary' \\\n"
@@ -584,31 +593,17 @@ class TestTicket02BandcampCookieKeyringAuth(unittest.TestCase):
 
         client = TestClient(app)
 
-        def _fake_client_factory(*args, **kwargs):
-            mock_client = MagicMock()
+        async def _ui_verify_get(url, client_kw, req_kw):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = {
+                "fan_id": 82985,
+                "collection_summary": {"fan_id": 82985, "username": "techno_curator"},
+            }
+            return resp
 
-            async def _fake_get(url, **req_kw):
-                resp = MagicMock()
-                resp.status_code = 200
-                resp.headers = {}
-                resp.json.return_value = {
-                    "fan_id": 82985,
-                    "collection_summary": {"fan_id": 82985, "username": "techno_curator"},
-                }
-                return resp
-
-            mock_client.get.side_effect = _fake_get
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_client
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
-
-        with patch("app.services.bandcamp_auth_service.httpx.AsyncClient", side_effect=_fake_client_factory):
+        with patch("app.services.bandcamp_auth_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(get_handler=_ui_verify_get)):
             s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
             self.sessions.append(s)
 
@@ -720,12 +715,25 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
                         "story_date": two_days_ago_ts - 60,
                         "body": "T-shirt merch drop only https://semantica.bandcamp.com/merch/shirt",
                     },
+                    {
+                        "story_type": "comment",
+                        "story_date": two_days_ago_ts - 90,
+                        "body": "Love this album https://semantica.bandcamp.com/album/fan-comment-noise",
+                    },
+                    {
+                        "story_type": "post",
+                        "story_date": two_days_ago_ts - 100,
+                        "fan_id": 82985,
+                        "item_url": "https://ownpurchase.bandcamp.com/album/own-fan-activity",
+                        "tralbum_type": "a",
+                        "tralbum_id": 99991,
+                    },
                 ],
-                "oldest_story_date": two_days_ago_ts - 60,
+                "oldest_story_date": two_days_ago_ts - 100,
                 "more_available": True,
             }
         }
-        # Page 2 has a valid new track ('np'), an artist announcement with a valid track URL, and an entry older than 7 days (ten_days_ago_ts) which MUST stop pagination before Page 3!
+        # Page 2 has a valid new track ('np'), an artist announcement with a valid release URL in body, and an entry older than 7 days (ten_days_ago_ts) which MUST stop pagination before Page 3!
         page_2_payload = {
             "stories": {
                 "entries": [
@@ -737,6 +745,11 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
                         "tralbum_id": 6002,
                         "item_title": "Acid Tool 7",
                         "band_name": "Oscar Mulero",
+                    },
+                    {
+                        "story_type": "post",
+                        "story_date": three_days_ago_ts - 120,
+                        "body": "Out now! Listen to our new EP at https://delsin.bandcamp.com/album/announcement-ep?from=post",
                     },
                     {
                         "story_type": "nr",
@@ -755,28 +768,15 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
         sleep_delays = []
         scraped_urls = []
 
-        def fake_feed_http_factory(*args, **kwargs):
-            mock_http = MagicMock()
+        async def _feed_post(url, client_kw, req_kw):
+            feed_page_calls.append((url, req_kw))
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = page_1_payload if len(feed_page_calls) == 1 else page_2_payload
+            return resp
 
-            async def _fake_post(url, **req_kw):
-                feed_page_calls.append((url, req_kw))
-                resp = MagicMock()
-                resp.status_code = 200
-                resp.headers = {}
-                payload = page_1_payload if len(feed_page_calls) == 1 else page_2_payload
-                resp.json.return_value = payload
-                return resp
-
-            mock_http.post.side_effect = _fake_post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_feed_http_factory = _make_mock_async_http_client(post_handler=_feed_post)
 
         async def fake_sleep(delay):
             sleep_delays.append(delay)
@@ -795,6 +795,19 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
                     "tracks_json": json.dumps([
                         {"track_num": 1, "title": "Intro", "duration": 210, "stream_url": "https://stream.mock/5001_1.mp3"},
                         {"track_num": 2, "title": "Vortex", "duration": 340, "stream_url": "https://stream.mock/5001_2.mp3"},
+                    ]),
+                }
+            if "announcement-ep" in url:
+                return {
+                    "url": "https://delsin.bandcamp.com/album/announcement-ep",
+                    "title": "Announcement EP",
+                    "artist": "Delsin",
+                    "cover_image_url": "https://img/7009.jpg",
+                    "entity_type": "album",
+                    "entity_id": "7009",
+                    "stream_url": "https://stream.mock/7009_1.mp3",
+                    "tracks_json": json.dumps([
+                        {"track_num": 1, "title": "Signal", "duration": 270, "stream_url": "https://stream.mock/7009_1.mp3"},
                     ]),
                 }
             return {
@@ -823,20 +836,20 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
             ]
 
         complete_evt = next(e for e in events if e["status"] == "complete")
-        self.assertEqual(complete_evt["added"], 2)
+        self.assertEqual(complete_evt["added"], 3)
         # Stopped at Page 2 upon seeing ten_days_ago_ts < start_date (never fetched Page 3!)
         self.assertEqual(len(feed_page_calls), 2)
         # Randomized jitter between Page 1 and Page 2 is strictly within [1.5, 3.5] seconds
         self.assertEqual(len(sleep_delays), 1)
         self.assertGreaterEqual(sleep_delays[0], 1.5)
         self.assertLessEqual(sleep_delays[0], 3.5)
-        # Only the 2 genuine releases were scraped (fan purchase, fan pick, merch post, and >7d old item skipped!)
-        self.assertEqual(len(scraped_urls), 2)
+        # Strictly the 3 valid releases (nr, np, release-URL announcement) were scraped; fan purchase, fan pick, own fan_id activity, merch post, fan comment, and >7d old item skipped!
+        self.assertEqual(len(scraped_urls), 3)
 
         # Verify persisted Releases have Source = 'Bandcamp Feed'
         rels_resp = client.get("/api/releases?filter=all")
         all_rels = [r for w in rels_resp.json()["weeks"] for r in w["releases"]]
-        self.assertEqual(len(all_rels), 2)
+        self.assertEqual(len(all_rels), 3)
         self.assertTrue(all(r["source"] == "Bandcamp Feed" for r in all_rels))
 
         # Run overlapping routine sync a second time: playable 'Bandcamp Feed' items MUST skip redundant album HTML scraping!
@@ -901,27 +914,15 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
 
         feed_call_count = 0
 
-        def fake_429_feed_http_factory(*args, **kwargs):
-            mock_http = MagicMock()
+        async def _post_429(url, client_kw, req_kw):
+            nonlocal feed_call_count
+            feed_call_count += 1
+            resp = MagicMock()
+            resp.status_code = 429
+            resp.headers = {"Retry-After": "30"}
+            return resp
 
-            async def _fake_post(url, **req_kw):
-                nonlocal feed_call_count
-                feed_call_count += 1
-                resp = MagicMock()
-                resp.status_code = 429
-                resp.headers = {"Retry-After": "30"}
-                return resp
-
-            mock_http.post.side_effect = _fake_post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_429_feed_http_factory = _make_mock_async_http_client(post_handler=_post_429)
 
         s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
         self.sessions.append(s)
@@ -968,50 +969,38 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
         now_ts = int(datetime.now(timezone.utc).timestamp())
         page_counter = 0
 
-        def fake_25_page_feed_factory(*args, **kwargs):
-            mock_http = MagicMock()
-
-            async def _fake_post(url, **req_kw):
-                nonlocal page_counter
-                page_counter += 1
-                resp = MagicMock()
-                resp.status_code = 200
-                resp.headers = {}
-                entries = []
-                if page_counter == 1:
-                    entries.append({
-                        "story_type": "nr",
-                        "story_date": now_ts - 600,
-                        "item_url": "https://feed-survives.bandcamp.com/album/resilient-ep",
-                        "tralbum_type": "a",
-                        "tralbum_id": 8801,
-                    })
-                else:
-                    # Still inside the 7-day window so only the 25-page ceiling stops the loop
-                    entries.append({
-                        "story_type": "p",
-                        "story_date": now_ts - page_counter * 1800,
-                        "item_url": "https://noise.bandcamp.com/album/fan-purchase",
-                    })
-                resp.json.return_value = {
-                    "stories": {
-                        "entries": entries,
-                        "oldest_story_date": now_ts - page_counter * 1800,
-                        "more_available": True,
-                    }
+        async def _post_25_pages(url, client_kw, req_kw):
+            nonlocal page_counter
+            page_counter += 1
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            entries = []
+            if page_counter == 1:
+                entries.append({
+                    "story_type": "nr",
+                    "story_date": now_ts - 600,
+                    "item_url": "https://feed-survives.bandcamp.com/album/resilient-ep",
+                    "tralbum_type": "a",
+                    "tralbum_id": 8801,
+                })
+            else:
+                # Still inside the 7-day window so only the 25-page ceiling stops the loop
+                entries.append({
+                    "story_type": "p",
+                    "story_date": now_ts - page_counter * 1800,
+                    "item_url": "https://noise.bandcamp.com/album/fan-purchase",
+                })
+            resp.json.return_value = {
+                "stories": {
+                    "entries": entries,
+                    "oldest_story_date": now_ts - page_counter * 1800,
+                    "more_available": True,
                 }
-                return resp
+            }
+            return resp
 
-            mock_http.post.side_effect = _fake_post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_25_page_feed_factory = _make_mock_async_http_client(post_handler=_post_25_pages)
 
         broken_gmail = MagicMock()
         async def _boom_fetch(*a, **kw):
@@ -1128,68 +1117,57 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
 
         scraped_urls = []
 
-        def fake_backfill_feed_http(*args, **kwargs):
-            mock_http = MagicMock()
-            calls = []
+        calls = []
 
-            async def _post(url, **req_kw):
-                calls.append(1)
-                resp = MagicMock()
-                resp.status_code = 200
-                resp.headers = {}
-                if len(calls) == 1:
-                    # Page 1 contains items newer than end_date -> MUST fast-forward without scraping album HTML!
-                    resp.json.return_value = {
-                        "stories": {
-                            "entries": [
-                                {
-                                    "story_type": "nr",
-                                    "story_date": newer_than_window_ts,
-                                    "item_url": "https://too-new.bandcamp.com/album/skip-me",
-                                    "tralbum_type": "a",
-                                    "tralbum_id": 1111,
-                                }
-                            ],
-                            "oldest_story_date": newer_than_window_ts,
-                            "more_available": True,
-                        }
+        async def _post_backfill(url, client_kw, req_kw):
+            calls.append(1)
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            if len(calls) == 1:
+                # Page 1 contains items newer than end_date -> MUST fast-forward without scraping album HTML!
+                resp.json.return_value = {
+                    "stories": {
+                        "entries": [
+                            {
+                                "story_type": "nr",
+                                "story_date": newer_than_window_ts,
+                                "item_url": "https://too-new.bandcamp.com/album/skip-me",
+                                "tralbum_type": "a",
+                                "tralbum_id": 1111,
+                            }
+                        ],
+                        "oldest_story_date": newer_than_window_ts,
+                        "more_available": True,
                     }
-                else:
-                    # Page 2 contains 1 item inside [90d..60d] window and 1 item older than 90d (terminates loop)
-                    resp.json.return_value = {
-                        "stories": {
-                            "entries": [
-                                {
-                                    "story_type": "nr",
-                                    "story_date": inside_window_ts,
-                                    "item_url": "https://historical.bandcamp.com/album/deep-archive",
-                                    "tralbum_type": "a",
-                                    "tralbum_id": 2222,
-                                },
-                                {
-                                    "story_type": "nr",
-                                    "story_date": older_than_window_ts,
-                                    "item_url": "https://older-than-90d.bandcamp.com/album/stop",
-                                    "tralbum_type": "a",
-                                    "tralbum_id": 3333,
-                                },
-                            ],
-                            "oldest_story_date": older_than_window_ts,
-                            "more_available": True,
-                        }
+                }
+            else:
+                # Page 2 contains 1 item inside [90d..60d] window and 1 item older than 90d (terminates loop)
+                resp.json.return_value = {
+                    "stories": {
+                        "entries": [
+                            {
+                                "story_type": "nr",
+                                "story_date": inside_window_ts,
+                                "item_url": "https://historical.bandcamp.com/album/deep-archive",
+                                "tralbum_type": "a",
+                                "tralbum_id": 2222,
+                            },
+                            {
+                                "story_type": "nr",
+                                "story_date": older_than_window_ts,
+                                "item_url": "https://older-than-90d.bandcamp.com/album/stop",
+                                "tralbum_type": "a",
+                                "tralbum_id": 3333,
+                            },
+                        ],
+                        "oldest_story_date": older_than_window_ts,
+                        "more_available": True,
                     }
-                return resp
+                }
+            return resp
 
-            mock_http.post.side_effect = _post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_backfill_feed_http = _make_mock_async_http_client(post_handler=_post_backfill)
 
         async def _fake_scrape(url, **kw):
             scraped_urls.append(url)
@@ -1266,40 +1244,28 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
         valid_end = (today - timedelta(days=6)).isoformat()
         story_ts = datetime.combine(today - timedelta(days=12), datetime.min.time(), tzinfo=local_tz).timestamp() + 3600
 
-        def fake_ui_feed_http(*args, **kwargs):
-            mock_http = MagicMock()
-
-            async def _post(url, **req_kw):
-                resp = MagicMock()
-                resp.status_code = 200
-                resp.headers = {}
-                resp.json.return_value = {
-                    "stories": {
-                        "entries": [
-                            {
-                                "story_type": "nr",
-                                "story_date": story_ts,
-                                "item_url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
-                                "tralbum_type": "a",
-                                "tralbum_id": 7744,
-                            }
-                        ],
-                        "oldest_story_date": story_ts,
-                        "more_available": False,
-                    }
+        async def _post_ui_feed(url, client_kw, req_kw):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = {
+                "stories": {
+                    "entries": [
+                        {
+                            "story_type": "nr",
+                            "story_date": story_ts,
+                            "item_url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
+                            "tralbum_type": "a",
+                            "tralbum_id": 7744,
+                        }
+                    ],
+                    "oldest_story_date": story_ts,
+                    "more_available": False,
                 }
-                return resp
+            }
+            return resp
 
-            mock_http.post.side_effect = _post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_ui_feed_http = _make_mock_async_http_client(post_handler=_post_ui_feed)
 
         scraped_custom = {
             "url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
@@ -1372,53 +1338,41 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
         now_ts = int(datetime.now(timezone.utc).timestamp())
         page_idx = 0
 
-        def fake_partial_abort_feed(*args, **kwargs):
-            mock_http = MagicMock()
-
-            async def _post(url, **req_kw):
-                nonlocal page_idx
-                page_idx += 1
-                resp = MagicMock()
-                if page_idx == 1:
-                    resp.status_code = 200
-                    resp.headers = {}
-                    resp.json.return_value = {
-                        "stories": {
-                            "entries": [
-                                {
-                                    "story_type": "nr",
-                                    "story_date": now_ts - 1200,
-                                    "item_url": "https://curated.bandcamp.com/album/gold-ep",
-                                    "tralbum_type": "a",
-                                    "tralbum_id": 5551,
-                                },
-                                {
-                                    "story_type": "nr",
-                                    "story_date": now_ts - 2400,
-                                    "item_url": "https://fresh.bandcamp.com/album/page-one-new",
-                                    "tralbum_type": "a",
-                                    "tralbum_id": 5552,
-                                },
-                            ],
-                            "oldest_story_date": now_ts - 2400,
-                            "more_available": True,
-                        }
+        async def _post_partial_abort(url, client_kw, req_kw):
+            nonlocal page_idx
+            page_idx += 1
+            resp = MagicMock()
+            if page_idx == 1:
+                resp.status_code = 200
+                resp.headers = {}
+                resp.json.return_value = {
+                    "stories": {
+                        "entries": [
+                            {
+                                "story_type": "nr",
+                                "story_date": now_ts - 1200,
+                                "item_url": "https://curated.bandcamp.com/album/gold-ep",
+                                "tralbum_type": "a",
+                                "tralbum_id": 5551,
+                            },
+                            {
+                                "story_type": "nr",
+                                "story_date": now_ts - 2400,
+                                "item_url": "https://fresh.bandcamp.com/album/page-one-new",
+                                "tralbum_type": "a",
+                                "tralbum_id": 5552,
+                            },
+                        ],
+                        "oldest_story_date": now_ts - 2400,
+                        "more_available": True,
                     }
-                else:
-                    resp.status_code = 401
-                    resp.headers = {}
-                return resp
+                }
+            else:
+                resp.status_code = 401
+                resp.headers = {}
+            return resp
 
-            mock_http.post.side_effect = _post
-
-            class _Ctx:
-                async def __aenter__(self_inner):
-                    return mock_http
-
-                async def __aexit__(self_inner, *exc):
-                    return False
-
-            return _Ctx()
+        fake_partial_abort_feed = _make_mock_async_http_client(post_handler=_post_partial_abort)
 
         async def _fake_scrape(url, **kw):
             if "gold-ep" in url:
@@ -1475,7 +1429,44 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
         self.assertEqual(gold["tracks"][0]["key1"], "7A")
         self.assertEqual(gold["tracks"][0]["waveform"]["low"], [12, 99])
 
-        # 3. Neither Gmail nor Bandcamp connected emits status='auth_required'
+        # 3. HTTP 200 unauthenticated payloads ({error: true} without message or not_signed_in) MUST emit bandcamp_auth_expired
+        #    and UI toast Settings shortcut button opens Settings modal directly!
+        for err_payload in ({"error": True}, {"error": True, "error_message": "not_signed_in"}):
+            async def _post_unauth_200(url, client_kw, req_kw, _p=err_payload):
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.headers = {}
+                resp.json.return_value = _p
+                return resp
+
+            with patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
+                 patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(post_handler=_post_unauth_200)):
+                r_unauth = client.get("/api/sync/stream")
+                evts_unauth = [json.loads(l[5:].strip()) for l in r_unauth.text.splitlines() if l.startswith("data:")]
+            comp_unauth = next(e for e in evts_unauth if e["status"] == "complete")
+            self.assertIn("bandcamp_auth_expired", comp_unauth.get("warning_codes") or [])
+
+        # Verify clicking #sync-toast-action-btn after bandcamp_auth_expired warning opens Settings and dismisses toast
+        async def _post_200_expired(url, client_kw, req_kw):
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.headers = {}
+            resp.json.return_value = {"error": True, "error_message": "not_signed_in"}
+            return resp
+
+        s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
+        self.sessions.append(s)
+        with patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
+             patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(post_handler=_post_200_expired)):
+            st_warn = s.act("click_sync")
+        self.assertTrue(st_warn["syncToastVisible"])
+        self.assertIn("更新憑證", st_warn["syncToastActionText"])
+        self.assertFalse(st_warn["settingsModalOpen"])
+        st_opened = s.act("click_sync_toast_action")
+        self.assertTrue(st_opened["settingsModalOpen"])
+        self.assertFalse(st_opened["syncToastVisible"])
+
+        # 4. Neither Gmail nor Bandcamp connected emits status='auth_required'
         disconnect_bandcamp_session()
         with patch("app.services.sync_pipeline.build_gmail_service", return_value=None):
             none_resp = client.get("/api/sync/stream")

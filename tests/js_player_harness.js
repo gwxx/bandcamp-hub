@@ -16,7 +16,7 @@
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
 //     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_unlock_bpm | click_dock_title | click_load_more | open_settings
 //     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_bc_feed_scan
-//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync | click_sync_toast_action
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
@@ -1204,6 +1204,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const bcDisconnectRow = doc.getElementById('bc-disconnect-row');
         const syncToastBanner = doc.getElementById('sync-toast-banner');
         const syncToastMsg = doc.getElementById('sync-toast-message');
+        const syncToastActionBtn = doc.getElementById('sync-toast-action-btn');
         const syncBtnText = doc.getElementById('sync-text');
         const bcFeedStartInput = doc.getElementById('bc-feed-start-date');
         const bcFeedEndInput = doc.getElementById('bc-feed-end-date');
@@ -1224,6 +1225,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             bcFeedRangeFeedbackText: bcFeedRangeFeedback ? bcFeedRangeFeedback.innerText.trim() : '',
             syncToastVisible: isNodeVisiblyShown(syncToastBanner),
             syncToastText: syncToastMsg ? syncToastMsg.innerText.trim() : '',
+            syncToastActionText: syncToastActionBtn ? syncToastActionBtn.innerText.trim() : '',
             syncBtnText: syncBtnText ? syncBtnText.innerText.trim() : '',
             alerts: windowObj._alerts.slice(),
             viewCardBtnText: btnViewCard ? btnViewCard.innerText.trim() : '',
@@ -1425,7 +1427,8 @@ rl.on('line', async (line) => {
                 click_settings_export_csv: 'btn-settings-export-csv',
                 click_view_card: 'btn-view-card',
                 click_view_list: 'btn-view-list',
-                click_sync: 'sync-btn'
+                click_sync: 'sync-btn',
+                click_sync_toast_action: 'sync-toast-action-btn'
             };
 
             if (CLICK_BY_ID_ACTIONS[act]) {

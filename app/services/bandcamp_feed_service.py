@@ -7,17 +7,24 @@ from datetime import date, datetime, time, timedelta, timezone
 import httpx
 from app.config import logger
 from app.database import (
-    canonicalize_bandcamp_url,
-    compute_iso_week_utc,
     find_existing_release,
     get_db_connection,
-    is_bandcamp_release_candidate_url,
     upsert_release_preserving_state,
 )
 from app.services.bandcamp_auth_service import (
     BANDCAMP_API_HEADERS,
     BandcampAuthError,
     is_bandcamp_auth_challenge_response,
+)
+from app.services.bandcamp_url_utils import (
+    FALLBACK_PLACEHOLDER_ARTIST,
+    FALLBACK_PLACEHOLDER_TITLE,
+    UNKNOWN_ARTIST,
+    UNKNOWN_TITLE,
+    canonicalize_bandcamp_url,
+    compute_iso_week_utc,
+    is_bandcamp_release_candidate_url,
+    is_fallback_scrape_meta,
 )
 from app.services.scraper_service import BandcampRateLimitError, scrape_bandcamp_metadata
 
@@ -122,10 +129,15 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
     if story_type not in RELEASE_STORY_TYPES and story_type not in ANNOUNCEMENT_STORY_TYPES:
         return None
 
-    # Exclude stories explicitly authored as the fan's own purchase/collection action
-    author_fan = str(entry.get("purchaser_fan_id") or "").strip()
-    if author_fan and author_fan == str(authenticated_fan_id):
+    # Exclude stories explicitly authored as the authenticated fan's own purchase/activity
+    auth_fan_str = str(authenticated_fan_id)
+    purchaser_fan = str(entry.get("purchaser_fan_id") or "").strip()
+    if purchaser_fan and purchaser_fan == auth_fan_str:
         return None
+    if story_type not in RELEASE_STORY_TYPES:
+        actor_fan = str(entry.get("fan_id") or "").strip()
+        if actor_fan and actor_fan == auth_fan_str:
+            return None
 
     candidate_url = ""
     for key in ("item_url", "tralbum_url", "url", "album_url"):
@@ -200,10 +212,12 @@ def _unpack_feed_response_payload(payload: dict) -> tuple[list[dict], float | No
     if not isinstance(payload, dict):
         return ([], None, False)
     if payload.get("error"):
-        err_msg = str(payload.get("error_message") or "").lower()
-        if any(k in err_msg for k in ("auth", "login", "logged", "session", "permission")):
-            raise BandcampAuthError("Bandcamp Session 已過期，請至設定更新 Cookie。")
-        return ([], None, False)
+        err_msg = str(payload.get("error_message") or "").strip()
+        err_lower = err_msg.lower()
+        auth_tokens = ("auth", "login", "logged", "session", "permission", "sign", "unauth", "expired", "forbidden")
+        if not err_lower or any(tok in err_lower for tok in auth_tokens):
+            raise BandcampAuthError("Bandcamp Session 已過期或未登入，請至設定更新 Cookie。")
+        raise RuntimeError(f"Bandcamp Feed 回傳錯誤: {err_msg}")
 
     stories = payload.get("stories")
     if isinstance(stories, dict):
@@ -356,9 +370,9 @@ async def scan_bandcamp_feed_stream(
                         continue
                     if not meta.get("entity_id") and cand["entity_id"]:
                         meta["entity_id"] = cand["entity_id"]
-                    if meta.get("title") in ("Unknown Title", "Bandcamp Release") and cand["title"]:
+                    if (is_fallback_scrape_meta(meta) or meta.get("title") in (UNKNOWN_TITLE, FALLBACK_PLACEHOLDER_TITLE)) and cand["title"]:
                         meta["title"] = cand["title"]
-                    if meta.get("artist") in ("Unknown Artist", "Various Artists") and cand["artist"]:
+                    if (is_fallback_scrape_meta(meta) or meta.get("artist") in (UNKNOWN_ARTIST, FALLBACK_PLACEHOLDER_ARTIST)) and cand["artist"]:
                         meta["artist"] = cand["artist"]
 
                     iso_week = compute_iso_week_utc(story_ts)

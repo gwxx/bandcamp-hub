@@ -301,7 +301,7 @@
                     <span id="sync-toast-message" class="truncate font-medium">同步通知</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
-                    <button onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
+                    <button id="sync-toast-action-btn" onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
                         ⚙️ 前往設定重掃
                     </button>
                     <button onclick="closeSyncToast()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition" title="關閉通知">
@@ -5474,11 +5474,13 @@
 
         // 頂部 Toast 橫條通知控制
         let syncToastTimer = null;
-        function showSyncToast(message) {
+        function showSyncToast(message, actionLabel = '⚙️ 前往設定重掃') {
             const banner = document.getElementById('sync-toast-banner');
             const msgEl = document.getElementById('sync-toast-message');
+            const actionBtn = document.getElementById('sync-toast-action-btn');
             if (!banner || !msgEl) return;
             msgEl.innerText = message;
+            if (actionBtn) actionBtn.innerText = actionLabel;
             banner.classList.remove('hidden');
             if (syncToastTimer) clearTimeout(syncToastTimer);
             syncToastTimer = setTimeout(() => {
@@ -5623,7 +5625,7 @@
                         evtSource.close();
                         restoreControls();
                         const msg = data.message || '帳號尚未連結或憑證已失效，請前往設定更新。';
-                        showSyncToast(msg);
+                        showSyncToast(msg, '⚙️ 前往設定更新憑證');
                         if (feedbackTarget) setBandcampFeedRangeFeedback(msg, true);
                         checkAuthStatus();
                         openSettings();
@@ -5637,12 +5639,17 @@
                         const totalTouched = Number(data.added || 0) + Number(data.updated || 0);
                         if (text) text.innerText = totalTouched > 0 ? `已收錄 ${totalTouched} 部` : '已是最新';
                         const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
+                        const warningCodes = Array.isArray(data.warning_codes) ? data.warning_codes : [];
+                        const needsReauth = warningCodes.some(c => c === 'bandcamp_auth_expired' || c === 'gmail_auth_expired');
                         if (warnings.length > 0) {
-                            showSyncToast(warnings.join(' ｜ '));
+                            showSyncToast(
+                                warnings.join(' ｜ '),
+                                needsReauth ? '⚙️ 前往設定更新憑證' : '⚙️ 前往設定重掃'
+                            );
                             if (feedbackTarget) setBandcampFeedRangeFeedback(warnings.join(' ｜ '), true);
                         } else {
                             if (data.message && data.message.includes('已達單次上限')) {
-                                showSyncToast(data.message);
+                                showSyncToast(data.message, '⚙️ 前往設定重掃');
                             }
                             if (feedbackTarget) setBandcampFeedRangeFeedback(data.message || '掃描完成！', false);
                         }

@@ -5,16 +5,16 @@ import asyncio
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.config import DB_PATH, logger
-from app.database import (
-    compute_iso_week_utc,
-    get_db_connection,
-    is_bandcamp_release_candidate_url,
-    upsert_release_preserving_state,
-)
+from app.database import get_db_connection, upsert_release_preserving_state
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services import bandcamp_auth_service
 from app.services import bandcamp_feed_service
-from app.services.scraper_service import scrape_bandcamp_metadata, unwrap_bandcamp_url
+from app.services.bandcamp_url_utils import (
+    canonicalize_bandcamp_url,
+    compute_iso_week_utc,
+    is_bandcamp_release_candidate_url,
+)
+from app.services.scraper_service import scrape_bandcamp_metadata
 
 SYNC_LOCK = asyncio.Lock()
 
@@ -121,7 +121,7 @@ async def run_sync_pipeline(
                             candidate_urls = set()
                             for a in soup.find_all("a", href=True):
                                 href = a["href"]
-                                clean_url = unwrap_bandcamp_url(href)
+                                clean_url = canonicalize_bandcamp_url(href)
                                 if not clean_url:
                                     continue
                                 if is_bandcamp_release_candidate_url(clean_url, allow_email_redirect=True):

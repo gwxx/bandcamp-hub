@@ -249,6 +249,7 @@ class TestSyncPipeline(unittest.TestCase):
                         "payload": {},
                     }
                     with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
                          patch("app.services.sync_pipeline.fetch_messages_paginated", return_value=[{"id": "m1"}]), \
                          patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://artist.bandcamp.com/album/ep">link</a>'), \
                          patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=fresh_meta):
@@ -280,6 +281,7 @@ class TestSyncPipeline(unittest.TestCase):
     def _mock_sync_pipeline(self, messages=None):
         from unittest.mock import patch
         with patch("app.services.sync_pipeline.build_gmail_service") as mock_auth, \
+             patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
              patch("app.services.sync_pipeline.get_db_connection") as mock_db, \
              patch("app.services.sync_pipeline.fetch_messages_paginated") as mock_fetch:
             mock_auth.return_value = MagicMock()

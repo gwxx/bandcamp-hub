@@ -1,65 +1,26 @@
 import json
-import re
 import sqlite3
 import shutil
-import urllib.parse
-from datetime import datetime, timezone
+from datetime import datetime
 from app.config import DB_PATH, DATA_DIR, logger
+from app.services.bandcamp_url_utils import (
+    canonicalize_bandcamp_url,
+    is_fallback_scrape_meta,
+)
 
 ALLOWED_RELEASE_SOURCES = ("Mail", "Bandcamp Feed")
 
 
-def compute_iso_week_utc(epoch_timestamp: float) -> str:
-    dt_utc = datetime.fromtimestamp(epoch_timestamp, tz=timezone.utc)
-    iso_year, iso_week, _ = dt_utc.isocalendar()
-    return f"{iso_year}-W{iso_week:02d}"
-
-
 def normalize_release_source(source: str | None) -> str:
-    return "Bandcamp Feed" if source == "Bandcamp Feed" else "Mail"
+    return source if source in ALLOWED_RELEASE_SOURCES else "Mail"
 
 
-def is_bandcamp_release_candidate_url(clean_url: str, allow_email_redirect: bool = False) -> bool:
-    if not clean_url:
-        return False
-    if allow_email_redirect and "email_redirect" in clean_url:
-        return True
-    parsed = urllib.parse.urlsplit(clean_url)
-    path_lower = (parsed.path or "").lower()
-    if "/album/" not in path_lower and "/track/" not in path_lower:
-        return False
-    first_seg = "/" + path_lower.lstrip("/").split("/", 1)[0]
-    if first_seg in ("/merch", "/community", "/feed", "/subscribe"):
-        return False
-    return True
-
-
-def canonicalize_bandcamp_url(raw_url: str) -> str:
-    if not raw_url:
-        return ""
-    curr = raw_url.strip()
-    for _ in range(2):
-        if "%" in curr:
-            curr = urllib.parse.unquote(curr)
-
-    m = re.search(r"(?:url|q|dest|target|redirect)=((?:https?%3A%2F%2F|https?://)[^&\s]+)", raw_url, re.IGNORECASE)
-    if m:
-        target = m.group(1)
-        for _ in range(2):
-            if "%" in target:
-                target = urllib.parse.unquote(target)
-        curr = target.strip()
-
-    if "email_redirect" in curr and not ("/album/" in curr or "/track/" in curr):
-        return curr
-
-    base = curr.split("#", 1)[0].split("?", 1)[0].strip()
-    parsed = urllib.parse.urlsplit(base)
-    if parsed.netloc:
-        host = parsed.netloc.lower()
-        clean_path = parsed.path.rstrip("/")
-        return f"https://{host}{clean_path}"
-    return base.rstrip("/")
+def _parse_tracks_list(tracks_json: str | None) -> list[dict]:
+    try:
+        parsed = json.loads(tracks_json or "[]")
+    except Exception:
+        return []
+    return parsed if isinstance(parsed, list) else []
 
 PRESERVED_TRACK_FIELDS = (
     "bpm",
@@ -142,14 +103,8 @@ def merge_tracks_json_preserving_metadata(
     existing_tracks_json: str | None,
     fresh_tracks_json: str | None,
 ) -> tuple[list[dict], str, int]:
-    try:
-        prev_tracks = json.loads(existing_tracks_json or "[]")
-    except Exception:
-        prev_tracks = []
-    try:
-        fresh_tracks = json.loads(fresh_tracks_json or "[]")
-    except Exception:
-        fresh_tracks = []
+    prev_tracks = _parse_tracks_list(existing_tracks_json)
+    fresh_tracks = _parse_tracks_list(fresh_tracks_json)
     merged_tracks = merge_tracks_preserving_metadata(prev_tracks, fresh_tracks)
     merged_json = json.dumps(merged_tracks, ensure_ascii=False)
     derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
@@ -315,12 +270,7 @@ def upsert_release_preserving_state(
             if (prev_source == "Bandcamp Feed" or norm_source == "Bandcamp Feed")
             else "Mail"
         )
-        try:
-            fresh_parsed = json.loads(fresh_tracks_json or "[]")
-            if not isinstance(fresh_parsed, list):
-                fresh_parsed = []
-        except Exception:
-            fresh_parsed = []
+        fresh_parsed = _parse_tracks_list(fresh_tracks_json)
 
         if fresh_parsed:
             _, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
@@ -329,12 +279,7 @@ def upsert_release_preserving_state(
             )
         else:
             # Guard against transient fallback/degraded scrapes wiping existing tracks, stars, and locked analysis
-            try:
-                existing_parsed = json.loads(existing["tracks_json"] or "[]")
-                if not isinstance(existing_parsed, list):
-                    existing_parsed = []
-            except Exception:
-                existing_parsed = []
+            existing_parsed = _parse_tracks_list(existing["tracks_json"])
             merged_tracks_json = existing["tracks_json"] or "[]"
             derived_starred = 1 if compute_starred_track_count(existing_parsed) > 0 else int(existing["is_starred"] or 0)
 
@@ -347,11 +292,7 @@ def upsert_release_preserving_state(
             if not url_conflict:
                 next_url = clean_url
 
-        is_fallback = (
-            meta.get("title") == "Bandcamp Release"
-            and meta.get("artist") == "Various Artists"
-            and not meta.get("stream_url")
-        )
+        is_fallback = is_fallback_scrape_meta(meta)
         next_title = existing["title"] if (is_fallback and existing["title"]) else (meta.get("title") or existing["title"])
         next_artist = existing["artist"] if (is_fallback and existing["artist"]) else (meta.get("artist") or existing["artist"])
         next_cover = meta.get("cover_image_url") or existing["cover_image_url"] or ""
@@ -391,12 +332,7 @@ def upsert_release_preserving_state(
         )
         return {"id": existing["id"], "created": False, "source": merged_source}
 
-    try:
-        parsed_tracks = json.loads(fresh_tracks_json)
-        if not isinstance(parsed_tracks, list):
-            parsed_tracks = []
-    except Exception:
-        parsed_tracks = []
+    parsed_tracks = _parse_tracks_list(fresh_tracks_json)
     normalized_tracks_json = json.dumps(parsed_tracks, ensure_ascii=False)
     derived_starred = 1 if compute_starred_track_count(parsed_tracks) > 0 else 0
 
