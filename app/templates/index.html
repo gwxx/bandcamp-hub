@@ -878,7 +878,7 @@
          HTML Markup Map (above):
          - Top Nav, Filters & View Switcher (#view-mode-switcher): ~L208–320
          - Sidebar, Banners & Floating Deck (#player-dock, #bpm-panel, #deck-key-editor): ~L325–725
-         - Settings & Help Modals (#settings-modal, #help-modal): ~L728–815
+         - Settings & Help Modals (#settings-modal, #help-modal): ~L732–875
 
          Section Map (search "// === [SECTION" for instant jump):
          [SECTION 1] Global State, Audition History & Completeness Helpers
@@ -5618,7 +5618,7 @@
                         const prefix = data.source === 'Bandcamp Feed' ? 'Feed ' : '';
                         if (text) text.innerText = `${prefix}(${data.current}/${data.total})`;
                         if (feedbackTarget && data.message) setBandcampFeedRangeFeedback(data.message, false);
-                    } else if (data.status === 'auth_expired') {
+                    } else if (data.status === 'auth_expired' || data.status === 'auth_required') {
                         isFinished = true;
                         evtSource.close();
                         restoreControls();
@@ -5634,7 +5634,8 @@
                         await checkAuthStatus();
                         hubChannel.postMessage({ action: 'UPDATE_STATE' });
                         if (icon) icon.classList.remove('animate-spin');
-                        if (text) text.innerText = data.added > 0 ? `已收錄 ${data.added} 部` : '已是最新';
+                        const totalTouched = Number(data.added || 0) + Number(data.updated || 0);
+                        if (text) text.innerText = totalTouched > 0 ? `已收錄 ${totalTouched} 部` : '已是最新';
                         const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
                         if (warnings.length > 0) {
                             showSyncToast(warnings.join(' ｜ '));

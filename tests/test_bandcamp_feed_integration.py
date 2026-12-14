@@ -1322,6 +1322,166 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
         self.assertEqual(len(st_scanned["cards"]), 1)
         self.assertEqual(st_scanned["cards"][0]["releaseSource"], "Bandcamp Feed")
 
+    def test_code_review_regressions_fallback_merge_preserves_tracks_and_mid_run_abort_counts_earlier_commits(self):
+        """Regression guard for code review findings:
+        1. Transient fallback scrape (tracks_json='[]') on Mail -> Bandcamp Feed promotion preserves existing tracks, per-track stars, and locked analysis.
+        2. Mid-run 401/CAPTCHA abort on page 2 retains page-1 added/updated counts and emits bandcamp_auth_expired warning_code.
+        3. Neither source connected emits status='auth_required'.
+        """
+        from app.database import get_db_connection, upsert_release_preserving_state
+        from app.main import app
+        from app.services.bandcamp_auth_service import disconnect_bandcamp_session
+
+        client = TestClient(app)
+
+        # 1. Seed a curated Mail Release (starred track + locked BPM/Key + waveform)
+        with get_db_connection() as conn:
+            seeded = upsert_release_preserving_state(
+                conn,
+                meta={
+                    "url": "https://curated.bandcamp.com/album/gold-ep",
+                    "title": "Gold EP",
+                    "artist": "Curator",
+                    "cover_image_url": "https://img/gold.jpg",
+                    "entity_type": "album",
+                    "entity_id": "5551",
+                    "stream_url": "https://s/gold1.mp3",
+                    "tracks_json": json.dumps([
+                        {
+                            "track_num": 1,
+                            "title": "Golden Cut",
+                            "duration": 290,
+                            "stream_url": "https://s/gold1.mp3",
+                            "is_starred": True,
+                            "bpm": 130.0,
+                            "bpm_locked": True,
+                            "key1": "7A",
+                            "key_locked": True,
+                            "waveform": {"low": [12, 99], "mid": [8, 77], "high": [5, 55]},
+                        }
+                    ]),
+                },
+                incoming_source="Mail",
+                iso_week="2026-W50",
+                now_iso="2026-12-10T00:00:00+00:00",
+            )
+            conn.commit()
+
+        # Simulate Page 1 returning 1 brand-new Feed Release + 1 existing Mail Release (whose scrape hits transient fallback),
+        # followed by Page 2 returning HTTP 401 (Session expired / CAPTCHA)
+        now_ts = int(datetime.now(timezone.utc).timestamp())
+        page_idx = 0
+
+        def fake_partial_abort_feed(*args, **kwargs):
+            mock_http = MagicMock()
+
+            async def _post(url, **req_kw):
+                nonlocal page_idx
+                page_idx += 1
+                resp = MagicMock()
+                if page_idx == 1:
+                    resp.status_code = 200
+                    resp.headers = {}
+                    resp.json.return_value = {
+                        "stories": {
+                            "entries": [
+                                {
+                                    "story_type": "nr",
+                                    "story_date": now_ts - 1200,
+                                    "item_url": "https://curated.bandcamp.com/album/gold-ep",
+                                    "tralbum_type": "a",
+                                    "tralbum_id": 5551,
+                                },
+                                {
+                                    "story_type": "nr",
+                                    "story_date": now_ts - 2400,
+                                    "item_url": "https://fresh.bandcamp.com/album/page-one-new",
+                                    "tralbum_type": "a",
+                                    "tralbum_id": 5552,
+                                },
+                            ],
+                            "oldest_story_date": now_ts - 2400,
+                            "more_available": True,
+                        }
+                    }
+                else:
+                    resp.status_code = 401
+                    resp.headers = {}
+                return resp
+
+            mock_http.post.side_effect = _post
+
+            class _Ctx:
+                async def __aenter__(self_inner):
+                    return mock_http
+
+                async def __aexit__(self_inner, *exc):
+                    return False
+
+            return _Ctx()
+
+        async def _fake_scrape(url, **kw):
+            if "gold-ep" in url:
+                # Transient fallback placeholder with empty tracks_json
+                return {
+                    "url": "https://curated.bandcamp.com/album/gold-ep",
+                    "title": "Bandcamp Release",
+                    "artist": "Various Artists",
+                    "cover_image_url": "",
+                    "entity_type": "album",
+                    "entity_id": "",
+                    "stream_url": "",
+                    "tracks_json": "[]",
+                }
+            return {
+                "url": "https://fresh.bandcamp.com/album/page-one-new",
+                "title": "Page One New",
+                "artist": "Fresh Artist",
+                "cover_image_url": "",
+                "entity_type": "album",
+                "entity_id": "5552",
+                "stream_url": "https://s/5552.mp3",
+                "tracks_json": json.dumps([
+                    {"track_num": 1, "title": "Fresh Cut", "duration": 210, "stream_url": "https://s/5552.mp3"},
+                ]),
+            }
+
+        async def _noop_sleep(_d):
+            return None
+
+        with patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
+             patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=fake_partial_abort_feed), \
+             patch("app.services.bandcamp_feed_service.asyncio.sleep", side_effect=_noop_sleep), \
+             patch("app.services.bandcamp_feed_service.scrape_bandcamp_metadata", side_effect=_fake_scrape):
+            sse_resp = client.get("/api/sync/stream")
+            self.assertEqual(sse_resp.status_code, 200)
+            events = [json.loads(line[5:].strip()) for line in sse_resp.text.splitlines() if line.startswith("data:")]
+
+        complete_evt = next(e for e in events if e["status"] == "complete")
+        # Earlier-page commits accurately reported as added=1 (fresh) and updated=1 (gold-ep promoted Mail -> Bandcamp Feed)
+        self.assertEqual(complete_evt["added"], 1)
+        self.assertEqual(complete_evt["updated"], 1)
+        self.assertIn("bandcamp_auth_expired", complete_evt.get("warning_codes") or [])
+
+        # Curated Mail Release was promoted to Bandcamp Feed WITHOUT losing its tracklist, star, or locked BPM/Key/waveform!
+        rels = [r for w in client.get("/api/releases?filter=all").json()["weeks"] for r in w["releases"]]
+        gold = next(r for r in rels if r["id"] == seeded["id"])
+        self.assertEqual(gold["source"], "Bandcamp Feed")
+        self.assertEqual(gold["title"], "Gold EP")
+        self.assertEqual(gold["is_starred"], 1)
+        self.assertEqual(len(gold["tracks"]), 1)
+        self.assertTrue(gold["tracks"][0]["is_starred"])
+        self.assertEqual(gold["tracks"][0]["bpm"], 130.0)
+        self.assertEqual(gold["tracks"][0]["key1"], "7A")
+        self.assertEqual(gold["tracks"][0]["waveform"]["low"], [12, 99])
+
+        # 3. Neither Gmail nor Bandcamp connected emits status='auth_required'
+        disconnect_bandcamp_session()
+        with patch("app.services.sync_pipeline.build_gmail_service", return_value=None):
+            none_resp = client.get("/api/sync/stream")
+            none_events = [json.loads(line[5:].strip()) for line in none_resp.text.splitlines() if line.startswith("data:")]
+        self.assertEqual(none_events[0]["status"], "auth_required")
+
 
 if __name__ == "__main__":
     unittest.main()

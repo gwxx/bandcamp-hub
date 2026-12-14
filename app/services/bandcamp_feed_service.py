@@ -8,11 +8,17 @@ import httpx
 from app.config import logger
 from app.database import (
     canonicalize_bandcamp_url,
+    compute_iso_week_utc,
+    find_existing_release,
     get_db_connection,
     is_bandcamp_release_candidate_url,
     upsert_release_preserving_state,
 )
-from app.services.bandcamp_auth_service import BANDCAMP_API_HEADERS, BandcampAuthError
+from app.services.bandcamp_auth_service import (
+    BANDCAMP_API_HEADERS,
+    BandcampAuthError,
+    is_bandcamp_auth_challenge_response,
+)
 from app.services.scraper_service import BandcampRateLimitError, scrape_bandcamp_metadata
 
 MAX_FEED_RANGE_DAYS = 30
@@ -35,18 +41,11 @@ EXCLUDED_STORY_TYPES = {
 }
 RELEASE_STORY_TYPES = {"nr", "np", "new_release", "new_track"}
 ANNOUNCEMENT_STORY_TYPES = {"", "post", "community", "msg", "announcement", "ba", "b"}
-DISALLOWED_URL_SEGMENTS = ("/merch", "/community", "/feed", "/subscribe")
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>'\"]+", re.IGNORECASE)
 
 
 class FeedWindowValidationError(ValueError):
     """Raised when start_date / end_date violate the 30-day width or 90-day lookback guardrails."""
-
-
-def compute_iso_week_utc(epoch_timestamp: float) -> str:
-    dt_utc = datetime.fromtimestamp(epoch_timestamp, tz=timezone.utc)
-    iso_year, iso_week, _ = dt_utc.isocalendar()
-    return f"{iso_year}-W{iso_week:02d}"
 
 
 def resolve_feed_date_window(
@@ -114,10 +113,6 @@ def parse_bandcamp_story_timestamp(raw_val) -> float | None:
         return None
 
 
-def _is_valid_release_url(clean_url: str) -> bool:
-    return is_bandcamp_release_candidate_url(clean_url, allow_email_redirect=False)
-
-
 def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict | None:
     if not isinstance(entry, dict):
         return None
@@ -137,7 +132,7 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
         raw = entry.get(key)
         if isinstance(raw, str) and raw.strip():
             clean = canonicalize_bandcamp_url(raw)
-            if _is_valid_release_url(clean):
+            if is_bandcamp_release_candidate_url(clean, allow_email_redirect=False):
                 candidate_url = clean
                 break
 
@@ -147,7 +142,7 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
             if isinstance(raw_text, str) and "http" in raw_text:
                 for found in URL_IN_TEXT_RE.findall(raw_text):
                     clean = canonicalize_bandcamp_url(found.rstrip(".,;)"))
-                    if _is_valid_release_url(clean):
+                    if is_bandcamp_release_candidate_url(clean, allow_email_redirect=False):
                         candidate_url = clean
                         break
             if candidate_url:
@@ -184,7 +179,7 @@ def _row_has_playable_stream(row) -> bool:
     return any(isinstance(t, dict) and bool(t.get("stream_url")) for t in tracks)
 
 
-def should_skip_feed_album_scrape(
+def should_skip_feed_release_scrape(
     conn,
     clean_url: str,
     entity_type: str,
@@ -193,15 +188,7 @@ def should_skip_feed_album_scrape(
 ) -> bool:
     if force_rescan:
         return False
-    existing = conn.execute(
-        "SELECT id, source, stream_url, tracks_json FROM releases WHERE url = ?;",
-        (clean_url,),
-    ).fetchone()
-    if existing is None and entity_type and entity_id:
-        existing = conn.execute(
-            "SELECT id, source, stream_url, tracks_json FROM releases WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC LIMIT 1;",
-            (entity_type, entity_id),
-        ).fetchone()
+    existing = find_existing_release(conn, clean_url, entity_type=entity_type, entity_id=entity_id)
     if existing is None:
         return False
     if existing["source"] != "Bandcamp Feed":
@@ -256,152 +243,169 @@ async def scan_bandcamp_feed_stream(
 
     cursor_ts = int(datetime.now(timezone.utc).timestamp()) + 60
     seen_keys: set[str] = set()
-    ingested_count = 0
+    added_count = 0
+    updated_count = 0
     reached_start_boundary = False
     has_more = True
     page_num = 0
+    warnings: list[str] = []
+    warning_codes: list[str] = []
+    aborted = False
 
-    async with httpx.AsyncClient(
-        timeout=15.0,
-        follow_redirects=False,
-        headers=headers,
-        cookies=cookies,
-    ) as client:
-        while page_num < MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
-            if page_num > 0:
-                await asyncio.sleep(random.uniform(FEED_PAGE_JITTER_MIN_SEC, FEED_PAGE_JITTER_MAX_SEC))
+    try:
+        async with httpx.AsyncClient(
+            timeout=15.0,
+            follow_redirects=False,
+            headers=headers,
+            cookies=cookies,
+        ) as client:
+            while page_num < MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
+                if page_num > 0:
+                    await asyncio.sleep(random.uniform(FEED_PAGE_JITTER_MIN_SEC, FEED_PAGE_JITTER_MAX_SEC))
 
-            page_num += 1
-            yield {
-                "type": "progress",
-                "current": page_num,
-                "total": MAX_FEED_CURSOR_PAGES,
-                "message": f"正在擷取 Bandcamp Feed 動態 (第 {page_num} 頁)...",
-            }
+                page_num += 1
+                yield {
+                    "type": "progress",
+                    "current": page_num,
+                    "total": MAX_FEED_CURSOR_PAGES,
+                    "message": f"正在擷取 Bandcamp Feed 動態 (第 {page_num} 頁)...",
+                }
 
-            try:
-                resp = await client.post(
-                    "https://bandcamp.com/fan_dash_feed_updates",
-                    data={"fan_id": fan_id, "older_than": str(int(cursor_ts))},
-                )
-            except httpx.HTTPError as exc:
-                logger.error(f"Bandcamp Feed 網路連線異常: {exc}")
-                raise RuntimeError("Bandcamp Feed 網路連線失敗，請檢查網路狀態。")
+                try:
+                    resp = await client.post(
+                        "https://bandcamp.com/fan_dash_feed_updates",
+                        data={"fan_id": fan_id, "older_than": str(int(cursor_ts))},
+                    )
+                except httpx.HTTPError as exc:
+                    logger.error(f"Bandcamp Feed 網路連線異常: {exc}")
+                    raise RuntimeError("Bandcamp Feed 網路連線失敗，請檢查網路狀態。")
 
-            if resp.status_code == 429:
-                logger.warning("Bandcamp Feed 分頁請求觸發 HTTP 429 速率限制，立即中止翻頁。")
-                raise BandcampRateLimitError("Bandcamp Feed 觸發速率限制 (HTTP 429)，已立即暫停擷取。")
+                if resp.status_code == 429:
+                    logger.warning("Bandcamp Feed 分頁請求觸發 HTTP 429 速率限制，立即中止翻頁。")
+                    raise BandcampRateLimitError("Bandcamp Feed 觸發速率限制 (HTTP 429)，已立即暫停擷取。")
 
-            if resp.status_code in (401, 403) or (
-                resp.status_code in (301, 302, 303, 307, 308)
-                and any(
-                    token in (resp.headers.get("location") or "").lower()
-                    for token in ("login", "captcha", "challenge", "2fa")
-                )
-            ):
-                logger.warning("Bandcamp Feed Session 已過期或觸發驗證碼攔截，優雅中止擷取。")
-                raise BandcampAuthError("Bandcamp Session 已過期或觸發雙重驗證／CAPTCHA，請至設定更新 Cookie。")
+                if is_bandcamp_auth_challenge_response(resp):
+                    logger.warning("Bandcamp Feed Session 已過期或觸發驗證碼攔截，優雅中止擷取。")
+                    raise BandcampAuthError("Bandcamp Session 已過期或觸發雙重驗證／CAPTCHA，請至設定更新 Cookie。")
 
-            if resp.status_code != 200:
-                body_preview = (resp.text or "")[:300].lower()
-                if "captcha" in body_preview or "g-recaptcha" in body_preview:
-                    logger.warning("Bandcamp Feed 回應包含 CAPTCHA 挑戰，優雅中止擷取。")
-                    raise BandcampAuthError("Bandcamp 觸發圖形驗證碼 (CAPTCHA)，請於瀏覽器重新登入並更新 Cookie。")
-                raise RuntimeError(f"Bandcamp Feed 伺服器回應異常 (HTTP {resp.status_code})。")
+                if resp.status_code != 200:
+                    body_preview = (resp.text or "")[:300].lower()
+                    if "captcha" in body_preview or "g-recaptcha" in body_preview:
+                        logger.warning("Bandcamp Feed 回應包含 CAPTCHA 挑戰，優雅中止擷取。")
+                        raise BandcampAuthError("Bandcamp 觸發圖形驗證碼 (CAPTCHA)，請於瀏覽器重新登入並更新 Cookie。")
+                    raise RuntimeError(f"Bandcamp Feed 伺服器回應異常 (HTTP {resp.status_code})。")
 
-            try:
-                payload = resp.json()
-            except Exception:
-                body_lower = (resp.text or "")[:400].lower()
-                if any(k in body_lower for k in ("captcha", "login", "sign in")):
-                    logger.warning("Bandcamp Feed 回傳登入或驗證碼頁面，優雅中止擷取。")
-                    raise BandcampAuthError("Bandcamp Session 已失效或需完成驗證，請至設定更新 Cookie。")
-                raise RuntimeError("Bandcamp Feed 回傳格式無法解析。")
+                try:
+                    payload = resp.json()
+                except Exception:
+                    body_lower = (resp.text or "")[:400].lower()
+                    if any(k in body_lower for k in ("captcha", "login", "sign in")):
+                        logger.warning("Bandcamp Feed 回傳登入或驗證碼頁面，優雅中止擷取。")
+                        raise BandcampAuthError("Bandcamp Session 已失效或需完成驗證，請至設定更新 Cookie。")
+                    raise RuntimeError("Bandcamp Feed 回傳格式無法解析。")
 
-            entries, oldest_ts, more_flag = _unpack_feed_response_payload(payload)
-            if not entries:
-                has_more = False
-                break
-
-            min_entry_ts: float | None = None
-            now_iso = datetime.now(timezone.utc).isoformat()
-
-            for entry in entries:
-                story_ts = parse_bandcamp_story_timestamp(
-                    entry.get("story_date") if isinstance(entry, dict) else None
-                )
-                if story_ts is None:
-                    continue
-                if min_entry_ts is None or story_ts < min_entry_ts:
-                    min_entry_ts = story_ts
-
-                if story_ts > end_ts:
-                    continue
-                if story_ts < start_ts:
-                    reached_start_boundary = True
+                entries, oldest_ts, more_flag = _unpack_feed_response_payload(payload)
+                if not entries:
+                    has_more = False
                     break
 
-                cand = extract_valid_feed_candidate(entry, authenticated_fan_id=fan_id)
-                if not cand:
-                    continue
+                min_entry_ts: float | None = None
+                now_iso = datetime.now(timezone.utc).isoformat()
 
-                dedup_token = (
-                    f"{cand['entity_type']}:{cand['entity_id']}"
-                    if cand["entity_id"]
-                    else cand["url"]
-                )
-                if dedup_token in seen_keys or cand["url"] in seen_keys:
-                    continue
-                seen_keys.add(dedup_token)
-                seen_keys.add(cand["url"])
+                for entry in entries:
+                    story_ts = parse_bandcamp_story_timestamp(
+                        entry.get("story_date") if isinstance(entry, dict) else None
+                    )
+                    if story_ts is None:
+                        continue
+                    if min_entry_ts is None or story_ts < min_entry_ts:
+                        min_entry_ts = story_ts
 
-                with get_db_connection() as conn:
-                    if should_skip_feed_album_scrape(
-                        conn,
-                        clean_url=cand["url"],
-                        entity_type=cand["entity_type"],
-                        entity_id=cand["entity_id"],
-                        force_rescan=force_rescan,
-                    ):
+                    if story_ts > end_ts:
+                        continue
+                    if story_ts < start_ts:
+                        reached_start_boundary = True
+                        break
+
+                    cand = extract_valid_feed_candidate(entry, authenticated_fan_id=fan_id)
+                    if not cand:
                         continue
 
-                meta = await scrape_bandcamp_metadata(cand["url"], raise_on_rate_limit=True)
-                if not meta:
-                    continue
-                if not meta.get("entity_id") and cand["entity_id"]:
-                    meta["entity_id"] = cand["entity_id"]
-                if meta.get("title") in ("Unknown Title", "Bandcamp Release") and cand["title"]:
-                    meta["title"] = cand["title"]
-                if meta.get("artist") in ("Unknown Artist", "Various Artists") and cand["artist"]:
-                    meta["artist"] = cand["artist"]
-
-                iso_week = compute_iso_week_utc(story_ts)
-                with get_db_connection() as conn:
-                    upsert_release_preserving_state(
-                        conn,
-                        meta=meta,
-                        incoming_source="Bandcamp Feed",
-                        iso_week=iso_week,
-                        now_iso=now_iso,
+                    dedup_token = (
+                        f"{cand['entity_type']}:{cand['entity_id']}"
+                        if cand["entity_id"]
+                        else cand["url"]
                     )
-                    conn.commit()
-                    ingested_count += 1
+                    if dedup_token in seen_keys or cand["url"] in seen_keys:
+                        continue
+                    seen_keys.add(dedup_token)
+                    seen_keys.add(cand["url"])
 
-            next_cursor = oldest_ts if oldest_ts is not None else min_entry_ts
-            if not more_flag or next_cursor is None or next_cursor >= cursor_ts:
-                has_more = False
-            else:
-                cursor_ts = int(next_cursor)
+                    with get_db_connection() as conn:
+                        if should_skip_feed_release_scrape(
+                            conn,
+                            clean_url=cand["url"],
+                            entity_type=cand["entity_type"],
+                            entity_id=cand["entity_id"],
+                            force_rescan=force_rescan,
+                        ):
+                            continue
 
-    warnings: list[str] = []
-    if page_num >= MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
+                    meta = await scrape_bandcamp_metadata(cand["url"], raise_on_rate_limit=True)
+                    if not meta:
+                        continue
+                    if not meta.get("entity_id") and cand["entity_id"]:
+                        meta["entity_id"] = cand["entity_id"]
+                    if meta.get("title") in ("Unknown Title", "Bandcamp Release") and cand["title"]:
+                        meta["title"] = cand["title"]
+                    if meta.get("artist") in ("Unknown Artist", "Various Artists") and cand["artist"]:
+                        meta["artist"] = cand["artist"]
+
+                    iso_week = compute_iso_week_utc(story_ts)
+                    with get_db_connection() as conn:
+                        upsert_res = upsert_release_preserving_state(
+                            conn,
+                            meta=meta,
+                            incoming_source="Bandcamp Feed",
+                            iso_week=iso_week,
+                            now_iso=now_iso,
+                        )
+                        conn.commit()
+                        if upsert_res.get("created"):
+                            added_count += 1
+                        else:
+                            updated_count += 1
+
+                next_cursor = oldest_ts if oldest_ts is not None else min_entry_ts
+                if not more_flag or next_cursor is None or next_cursor >= cursor_ts:
+                    has_more = False
+                else:
+                    cursor_ts = int(next_cursor)
+    except BandcampAuthError as exc:
+        aborted = True
+        warning_codes.append("bandcamp_auth_expired")
+        warnings.append(str(exc))
+    except BandcampRateLimitError as exc:
+        aborted = True
+        warning_codes.append("bandcamp_rate_limited")
+        warnings.append(str(exc))
+    except Exception as exc:
+        aborted = True
+        logger.error(f"Bandcamp Feed 擷取異常: {exc}")
+        warning_codes.append("bandcamp_feed_error")
+        warnings.append(f"Bandcamp Feed 同步失敗: {exc}")
+
+    if not aborted and page_num >= MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
+        warning_codes.append("bandcamp_page_cap_reached")
         warnings.append(
             f"Bandcamp Feed 已達單次安全翻頁上限 ({MAX_FEED_CURSOR_PAGES} 頁)，已保存目前已擷取之作品。"
         )
 
     yield {
         "type": "done",
-        "added": ingested_count,
+        "added": added_count,
+        "updated": updated_count,
         "pages": page_num,
         "warnings": warnings,
+        "warning_codes": warning_codes,
     }

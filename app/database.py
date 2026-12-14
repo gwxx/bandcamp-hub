@@ -3,10 +3,16 @@ import re
 import sqlite3
 import shutil
 import urllib.parse
-from datetime import datetime
+from datetime import datetime, timezone
 from app.config import DB_PATH, DATA_DIR, logger
 
 ALLOWED_RELEASE_SOURCES = ("Mail", "Bandcamp Feed")
+
+
+def compute_iso_week_utc(epoch_timestamp: float) -> str:
+    dt_utc = datetime.fromtimestamp(epoch_timestamp, tz=timezone.utc)
+    iso_year, iso_week, _ = dt_utc.isocalendar()
+    return f"{iso_year}-W{iso_week:02d}"
 
 
 def normalize_release_source(source: str | None) -> str:
@@ -272,6 +278,21 @@ def init_db():
     logger.info("資料庫結構初始化與平滑檢查完成。")
 
 
+def find_existing_release(conn, clean_url: str, entity_type: str = "", entity_id: str = ""):
+    existing = None
+    if clean_url:
+        existing = conn.execute(
+            "SELECT * FROM releases WHERE url = ?;",
+            (clean_url,),
+        ).fetchone()
+    if existing is None and entity_type and entity_id:
+        existing = conn.execute(
+            "SELECT * FROM releases WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC LIMIT 1;",
+            (entity_type, entity_id),
+        ).fetchone()
+    return existing
+
+
 def upsert_release_preserving_state(
     conn,
     meta: dict,
@@ -285,15 +306,7 @@ def upsert_release_preserving_state(
     entity_id = str(meta.get("entity_id") or "").strip()
     fresh_tracks_json = meta.get("tracks_json") or "[]"
 
-    existing = conn.execute(
-        "SELECT * FROM releases WHERE url = ?;",
-        (clean_url,),
-    ).fetchone()
-    if existing is None and entity_type and entity_id:
-        existing = conn.execute(
-            "SELECT * FROM releases WHERE entity_type = ? AND entity_id = ? ORDER BY id ASC LIMIT 1;",
-            (entity_type, entity_id),
-        ).fetchone()
+    existing = find_existing_release(conn, clean_url, entity_type=entity_type, entity_id=entity_id)
 
     if existing is not None:
         prev_source = normalize_release_source(existing["source"] if "source" in existing.keys() else "Mail")
@@ -302,10 +315,28 @@ def upsert_release_preserving_state(
             if (prev_source == "Bandcamp Feed" or norm_source == "Bandcamp Feed")
             else "Mail"
         )
-        _, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
-            existing["tracks_json"],
-            fresh_tracks_json,
-        )
+        try:
+            fresh_parsed = json.loads(fresh_tracks_json or "[]")
+            if not isinstance(fresh_parsed, list):
+                fresh_parsed = []
+        except Exception:
+            fresh_parsed = []
+
+        if fresh_parsed:
+            _, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+                existing["tracks_json"],
+                fresh_tracks_json,
+            )
+        else:
+            # Guard against transient fallback/degraded scrapes wiping existing tracks, stars, and locked analysis
+            try:
+                existing_parsed = json.loads(existing["tracks_json"] or "[]")
+                if not isinstance(existing_parsed, list):
+                    existing_parsed = []
+            except Exception:
+                existing_parsed = []
+            merged_tracks_json = existing["tracks_json"] or "[]"
+            derived_starred = 1 if compute_starred_track_count(existing_parsed) > 0 else int(existing["is_starred"] or 0)
 
         next_url = existing["url"]
         if clean_url and clean_url != existing["url"]:

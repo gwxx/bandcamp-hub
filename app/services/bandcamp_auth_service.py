@@ -183,6 +183,18 @@ def _extract_fan_identity_from_pagedata_html(html_text: str) -> tuple[str | None
     return (str(fan_id) if fan_id else None, str(username) if username else None)
 
 
+AUTH_CHALLENGE_REDIRECT_TOKENS = ("login", "captcha", "challenge", "2fa")
+
+
+def is_bandcamp_auth_challenge_response(resp) -> bool:
+    if resp.status_code in (401, 403):
+        return True
+    if resp.status_code in (301, 302, 303, 307, 308):
+        location = (resp.headers.get("location") or "").lower()
+        return any(token in location for token in AUTH_CHALLENGE_REDIRECT_TOKENS)
+    return False
+
+
 async def verify_bandcamp_identity(identity_token: str) -> dict:
     cookies = {"identity": identity_token}
     try:
@@ -193,10 +205,7 @@ async def verify_bandcamp_identity(identity_token: str) -> dict:
             cookies=cookies,
         ) as client:
             resp = await client.get("https://bandcamp.com/api/fan/2/collection_summary")
-            if resp.status_code in (401, 403) or (
-                resp.status_code in (301, 302, 303, 307, 308)
-                and any(k in (resp.headers.get("location") or "").lower() for k in ("login", "captcha", "challenge"))
-            ):
+            if is_bandcamp_auth_challenge_response(resp):
                 raise BandcampAuthError("Bandcamp Session Cookie 已過期或遭拒絕，請重新登入並複製最新 Cookie。")
 
             fan_id = None

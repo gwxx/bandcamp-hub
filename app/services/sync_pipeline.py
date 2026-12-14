@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.config import DB_PATH, logger
 from app.database import (
+    compute_iso_week_utc,
     get_db_connection,
     is_bandcamp_release_candidate_url,
     upsert_release_preserving_state,
@@ -13,7 +14,7 @@ from app.database import (
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services import bandcamp_auth_service
 from app.services import bandcamp_feed_service
-from app.services.scraper_service import BandcampRateLimitError, scrape_bandcamp_metadata, unwrap_bandcamp_url
+from app.services.scraper_service import scrape_bandcamp_metadata, unwrap_bandcamp_url
 
 SYNC_LOCK = asyncio.Lock()
 
@@ -46,10 +47,6 @@ def extract_email_html(payload: dict) -> str:
         return base64.urlsafe_b64decode(payload["body"]["data"]).decode("utf-8", errors="ignore")
     return ""
 
-def compute_iso_week_utc(internal_timestamp: float) -> str:
-    msg_dt = datetime.fromtimestamp(internal_timestamp, tz=timezone.utc)
-    iso_year, iso_week, _ = msg_dt.isocalendar()
-    return f"{iso_year}-W{iso_week:02d}"
 
 async def run_sync_pipeline(
     force_rescan: bool = False,
@@ -79,11 +76,13 @@ async def run_sync_pipeline(
             yield f"data: {json.dumps({'status': 'auth_expired', 'message': 'Gmail 尚未授權或授權已過期'})}\n\n"
             return
         if not gmail_service and not bc_session:
-            yield f"data: {json.dumps({'status': 'auth_expired', 'message': '尚未連結 Gmail 或 Bandcamp Feed 帳號，請先至設定完成連結'})}\n\n"
+            yield f"data: {json.dumps({'status': 'auth_required', 'message': '尚未連結 Gmail 或 Bandcamp Feed 帳號，請先至設定完成連結'})}\n\n"
             return
 
         total_added = 0
+        total_updated = 0
         warnings: list[str] = []
+        warning_codes: list[str] = []
         gmail_hit_cap = False
 
         # Phase 1: Isolated Gmail Notification Sync
@@ -133,7 +132,7 @@ async def run_sync_pipeline(
                                 if not meta:
                                     continue
                                 with get_db_connection() as conn:
-                                    upsert_release_preserving_state(
+                                    upsert_res = upsert_release_preserving_state(
                                         conn,
                                         meta=meta,
                                         incoming_source="Mail",
@@ -141,7 +140,10 @@ async def run_sync_pipeline(
                                         now_iso=now_iso,
                                     )
                                     conn.commit()
-                                    total_added += 1
+                                    if upsert_res.get("created"):
+                                        total_added += 1
+                                    else:
+                                        total_updated += 1
                         except Exception as ex:
                             logger.error(f"信件 {msg_meta['id']} 處理異常: {ex}")
 
@@ -167,12 +169,15 @@ async def run_sync_pipeline(
                 if "invalid_grant" in str(e).lower() or "401" in str(e):
                     disconnect_account()
                     mail_warn = "Google 授權已失效，請至設定重新連結 Gmail"
+                    mail_warn_code = "gmail_auth_expired"
                 else:
                     mail_warn = f"Gmail 同步失敗: {e}"
+                    mail_warn_code = "gmail_sync_error"
                 if bc_session is None:
-                    status_key = "auth_expired" if ("invalid_grant" in str(e).lower() or "401" in str(e)) else "error"
-                    yield f"data: {json.dumps({'status': status_key, 'message': mail_warn})}\n\n"
+                    status_key = "auth_expired" if mail_warn_code == "gmail_auth_expired" else "error"
+                    yield f"data: {json.dumps({'status': status_key, 'warning_codes': [mail_warn_code], 'message': mail_warn})}\n\n"
                     return
+                warning_codes.append(mail_warn_code)
                 warnings.append(mail_warn)
 
         # Phase 2: Isolated Personal Bandcamp Feed Sync
@@ -196,26 +201,27 @@ async def run_sync_pipeline(
                         yield f"data: {json.dumps({'status': 'progress', 'source': 'Bandcamp Feed', 'current': evt['current'], 'total': evt['total'], 'message': evt['message']})}\n\n"
                     elif evt["type"] == "done":
                         total_added += int(evt.get("added") or 0)
+                        total_updated += int(evt.get("updated") or 0)
                         warnings.extend(evt.get("warnings") or [])
+                        warning_codes.extend(evt.get("warning_codes") or [])
             except bandcamp_feed_service.FeedWindowValidationError as exc:
-                warnings.append(str(exc))
-            except bandcamp_auth_service.BandcampAuthError as exc:
-                warnings.append(str(exc))
-            except BandcampRateLimitError as exc:
+                warning_codes.append("bandcamp_window_invalid")
                 warnings.append(str(exc))
             except Exception as exc:
                 logger.error(f"Bandcamp Feed 擷取異常: {exc}")
+                warning_codes.append("bandcamp_feed_error")
                 warnings.append(f"Bandcamp Feed 同步失敗: {exc}")
 
-        if total_added == 0 and not warnings and not gmail_hit_cap:
+        total_touched = total_added + total_updated
+        if total_touched == 0 and not warnings and not gmail_hit_cap:
             complete_msg = "已是最新狀態，無新發行"
         elif gmail_hit_cap:
-            complete_msg = f"同步完成！已收納/更新 {total_added} 部作品（已達單次上限 {effective_limit} 封；若需補齊更早歷史可至設定執行強制重掃）"
+            complete_msg = f"同步完成！已收納/更新 {total_touched} 部作品（已達單次上限 {effective_limit} 封；若需補齊更早歷史可至設定執行強制重掃）"
         else:
-            complete_msg = f"同步完成！已收納/更新 {total_added} 部作品"
+            complete_msg = f"同步完成！已收納/更新 {total_touched} 部作品"
 
         if warnings:
             complete_msg = f"{complete_msg}（注意：{'；'.join(warnings)}）"
 
-        yield f"data: {json.dumps({'status': 'complete', 'added': total_added, 'warnings': warnings, 'message': complete_msg})}\n\n"
+        yield f"data: {json.dumps({'status': 'complete', 'added': total_added, 'updated': total_updated, 'warnings': warnings, 'warning_codes': warning_codes, 'message': complete_msg})}\n\n"
 
