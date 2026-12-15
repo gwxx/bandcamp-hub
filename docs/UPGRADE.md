@@ -14,7 +14,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 | :--- | :--- | :---: |
 | **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、基準 BPM、雙調性、三頻段波形快取與 Sync Watermark） | ✅ **必須複製** |
 | **`.auth/`** | Gmail OAuth 桌面憑證（`credentials.json`）與登入授權檔（`token.json`） | ✅ **必須複製** |
-| **系統憑證管理員** | **Bandcamp Feed** 個人動態 `identity` Session Cookie（依 **ADR 0006** 加密保存於 Windows Credential Manager／macOS Keychain，不落地於專案資料夾） | ❌ **同機升級自動保留**（換新電腦才需重貼一次） |
+| **系統憑證管理員** | **Bandcamp Feed**（介面顯示為 **Feed**）個人動態 `identity` Session Cookie（依 **ADR 0006** 加密保存於 Windows Credential Manager／macOS Keychain，不落地於專案資料夾） | ❌ **同機升級自動保留**（換新電腦才需重貼一次） |
 | **`.venv/`** | Python 虛擬環境（綁定舊資料夾路徑） | ❌ **不需複製**（新版啟動會自動重建） |
 
 > [!TIP]
@@ -136,7 +136,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
   - 舊版僅含單一串流網址、無曲目清單的發行，系統會自動補建單曲資料並保留收藏與既有 BPM。
   - 完全無曲目與串流資料的 **Degraded Release（降級發行）** 會自動清除舊版發行星號，但發行紀錄與已聽狀態完整保留。
 
-### Q2：複製 `.auth/` 後，點擊「🔄 立即同步」卻提示「Gmail 尚未授權或授權已過期」？
+### Q2：複製 `.auth/` 後，點擊「🔄 同步 › 進行同步」卻提示「Gmail 尚未授權或授權已過期」？
 - **原因**：Google 針對「測試中 (Testing)」狀態的個人 OAuth 應用程式，Refresh Token 預設會在 **7 天後過期**，與升級本身無關。
 - **解法**：**不需要**重新申請 Google Cloud 憑證，也**不需要**重新上傳 `credentials.json`。直接點擊右上角 **`⚙️ 設定`** → 點擊紅色的 **`中斷連結`** → 再點 **`連結帳號`** 重新登入授權即可在 10 秒內恢復。
 

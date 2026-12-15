@@ -4,7 +4,7 @@ Checks mechanical rules that should never rely on human or agent memory:
 1. `.scratch/` contains only markdown files organized under feature directories.
 2. Issue tickets under `.scratch/*/issues/*.md` use documented Status values
    from `docs/agents/triage-labels.md` or wayfinder states (`claimed`, `resolved`).
-3. `tests/js_player_harness.js` `CLICK_BY_ID_ACTIONS` target real `id="..."`
+3. `tests/js_player_harness.js` `*_BY_ID_ACTIONS` maps target real `id="..."`
    elements in `app/templates/index.html`, and every supported action is
    indexed in the harness header comment.
 4. Live code and active docs never reference deleted or missing `ADR NNNN`
@@ -133,16 +133,16 @@ def check_harness_hygiene() -> list[str]:
             break
     header_block = "\n".join(header_lines)
 
-    # 2. Validate CLICK_BY_ID_ACTIONS targets exist in app/templates/index.html
+    # 2. Validate all *_BY_ID_ACTIONS map targets exist in app/templates/index.html
     declared_actions: set[str] = set()
-    click_block = re.search(r"const\s+CLICK_BY_ID_ACTIONS\s*=\s*\{([\s\S]*?)\};", harness_text)
-    if click_block:
-        html_ids = set(re.findall(r'\bid=["\']([^"\']+)["\']', html_text))
-        for action_name, target_id in re.findall(r"([a-zA-Z0-9_]+)\s*:\s*['\"]([^'\"]+)['\"]", click_block.group(1)):
+    html_ids = set(re.findall(r'\bid=["\']([^"\']+)["\']', html_text))
+    for map_match in re.finditer(r"const\s+([A-Z0-9_]+_BY_ID_ACTIONS)\s*=\s*\{([\s\S]*?)\};", harness_text):
+        map_name, map_body = map_match.group(1), map_match.group(2)
+        for action_name, target_id in re.findall(r"([a-zA-Z0-9_]+)\s*:\s*['\"]([^'\"]+)['\"]", map_body):
             declared_actions.add(action_name)
             if target_id not in html_ids:
                 errors.append(
-                    f"tests/js_player_harness.js: CLICK_BY_ID_ACTIONS['{action_name}'] references "
+                    f"tests/js_player_harness.js: {map_name}['{action_name}'] references "
                     f"missing DOM id '{target_id}' in app/templates/index.html"
                 )
 

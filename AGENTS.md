@@ -8,6 +8,7 @@ This file defines the project instructions and agent skill configuration for Ban
 - **Repo hygiene**: `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py` (enforced by `.git/hooks/pre-commit` and `.github/workflows/ci.yml`)
 - **Review standards**: `CODING_STANDARDS.md` (read during code review)
 - **Frontend navigation**: `app/templates/index.html` uses `// === [SECTION N]` anchors indexed in its top `HTML Markup Map` and `Section Map`; `tests/js_player_harness.js` lists all supported actions and browser-stub contracts in its header comment.
+- **User-facing docs**: When changing UI controls, labels, shortcuts, or CSV fields, sync `README.md`, `CHANGELOG.md`, `docs/UPGRADE.md`, and `#help-modal` in `app/templates/index.html`.
 
 ## Agent skills
 

@@ -82,6 +82,7 @@ class TestUpgradeGuideContract(unittest.TestCase):
             "專輯名稱",
             "多軌專輯",
             "歌曲",
+            "立即同步",
         ):
             self.assertNotIn(forbidden, text, f"Retired or barred term {forbidden!r} found in docs/UPGRADE.md")
 

@@ -21,7 +21,7 @@ The high-water Unix timestamp of the most recent successfully processed Gmail no
 _Avoid_: Checkpoint, Sync Offset, Last Synced Date
 
 **Release Source**:
-The discovery channel label (`Mail` or `Bandcamp Feed`) attributed to a **Release**, governed by a strict priority where `Bandcamp Feed` supersedes `Mail` whenever a **Release** appears in both channels.
+The discovery channel label (`Mail` or `Bandcamp Feed`, displayed concisely as `Feed` in the UI while retaining `Bandcamp Feed` as the canonical value) attributed to a **Release**, governed by a strict priority where `Bandcamp Feed` supersedes `Mail` whenever a **Release** appears in both channels.
 _Avoid_: Channel, Origin, Provider, Tag
 
 ## User States & Actions

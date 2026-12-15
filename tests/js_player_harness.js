@@ -15,8 +15,9 @@
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
 //     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_unlock_bpm | click_dock_title | click_load_more | open_settings
-//     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_bc_feed_scan
-//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync | click_sync_toast_action
+//     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days }
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync | click_sync_submit | click_sync_open_settings
+//     toggle_sync_mail | toggle_sync_feed | set_sync_limit { limit } | click_outside_sync_popover | click_sync_toast_action
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
@@ -28,7 +29,8 @@
 //     set_document_hidden { hidden } | clear_scroll_log | beforeunload
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
-//   - matchesSelector supports comma-separated selector lists; dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree and bubbles unstopped 'keydown' to window.
+//   - matchesSelector supports comma-separated selector lists; ElementNode supports closest() and contains(); dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree (reaching document) and bubbles unstopped 'keydown' to window.
+//   - Standard Web globals exposed in the VM sandbox include URLSearchParams, URL, and encodeURIComponent.
 //   - parseHTMLInto preserves mixed leading/interleaved text alongside child elements in innerText order.
 //   - ElementNode.scrollIntoView() records scroll entries without mutating window.scrollY (preserving async real-browser smooth-scroll fidelity).
 //   - Multiple isolated VM sessions may share one Node worker process via sessionId (init / action / close).
@@ -151,6 +153,15 @@ class ElementNode {
         return null;
     }
 
+    contains(node) {
+        let cur = node;
+        while (cur) {
+            if (cur === this) return true;
+            cur = cur.parentNode;
+        }
+        return false;
+    }
+
     get className() { return this._className; }
     set className(val) { this._className = String(val || ''); }
 
@@ -251,6 +262,8 @@ class ElementNode {
 
         if ((type === 'click' || type === 'mousedown') && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
             this.parentNode.dispatchEvent(type, Object.assign({}, extra, { _originalTarget: originalTarget }));
+        } else if ((type === 'click' || type === 'mousedown') && !stopped && !this.parentNode && this.ownerDocument && this.ownerDocument.dispatchEvent) {
+            this.ownerDocument.dispatchEvent(type, Object.assign({}, extra, { target: originalTarget, currentTarget: this.ownerDocument }));
         } else if (type === 'keydown' && !stopped && this.ownerDocument && this.ownerDocument._window) {
             const winNotPrevented = this.ownerDocument._window.dispatchEvent('keydown', Object.assign({}, extra, { target: originalTarget }));
             if (!winNotPrevented) defaultPrevented = true;
@@ -782,6 +795,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         parseFloat,
         isNaN,
         encodeURIComponent,
+        URLSearchParams,
+        URL,
         console: { log() {}, error() {}, warn() {} },
         alert: (msg) => { windowObj._alerts.push(msg); },
         confirm: () => true,
@@ -959,6 +974,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 id: Number(card.dataset.id),
                 releaseSource: sourceBadge ? (sourceBadge.dataset.releaseSource || sourceBadge.innerText.trim()) : '',
                 sourceBadgeText: sourceBadge ? sourceBadge.innerText.trim() : '',
+                sourceBadgeClasses: sourceBadge ? sourceBadge.className : '',
                 isActiveHighlight: card.classList.contains('active-release-card'),
                 isSelectedHighlight: card.classList.contains('selected-card'),
                 isDimmed: card.classList.contains('opacity-55'),
@@ -1084,6 +1100,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 id: Number(rowEl.dataset.id),
                 releaseSource: listSourceBadge ? (listSourceBadge.dataset.releaseSource || listSourceBadge.innerText.trim()) : '',
                 sourceBadgeText: listSourceBadge ? listSourceBadge.innerText.trim() : '',
+                sourceBadgeClasses: listSourceBadge ? listSourceBadge.className : '',
                 isActiveHighlight: rowEl.classList.contains('active-release-card'),
                 isSelectedHighlight: rowEl.classList.contains('selected-card'),
                 isExpandable: Boolean(header && header.dataset.expandable === 'true'),
@@ -1205,14 +1222,25 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const syncToastBanner = doc.getElementById('sync-toast-banner');
         const syncToastMsg = doc.getElementById('sync-toast-message');
         const syncToastActionBtn = doc.getElementById('sync-toast-action-btn');
+        const syncBtn = doc.getElementById('sync-btn');
         const syncBtnText = doc.getElementById('sync-text');
+        const syncPopover = doc.getElementById('sync-popover');
+        const syncMailChk = doc.getElementById('sync-source-mail');
+        const syncFeedChk = doc.getElementById('sync-source-feed');
+        const syncMailStatus = doc.getElementById('sync-mail-status');
+        const syncFeedStatus = doc.getElementById('sync-feed-status');
+        const syncLimitSelect = doc.getElementById('sync-limit-select');
+        const syncSubmitBtn = doc.getElementById('sync-submit-btn');
+        const syncUnconnectedNotice = doc.getElementById('sync-unconnected-notice');
         const bcFeedStartInput = doc.getElementById('bc-feed-start-date');
         const bcFeedEndInput = doc.getElementById('bc-feed-end-date');
         const bcFeedRangeFeedback = doc.getElementById('bc-feed-range-feedback');
+        const feedFilterOption = sourceFilterSelect ? sourceFilterSelect.querySelector('option[value="feed"]') : null;
 
         return {
             hudText: hudTextEl ? hudTextEl.innerText.trim() : '',
             sourceFilterValue: sourceFilterSelect ? String(sourceFilterSelect.value || 'all') : '',
+            sourceFilterFeedOptionText: feedFilterOption ? feedFilterOption.innerText.trim() : '',
             settingsModalOpen: Boolean(settingsModal && !settingsModal.classList.contains('hidden')),
             bcAuthBadgeText: bcAuthBadge ? bcAuthBadge.innerText.trim() : '',
             bcAuthFeedbackText: bcAuthFeedback ? bcAuthFeedback.innerText.trim() : '',
@@ -1220,8 +1248,22 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             bcCookieInputType: bcCookieInput ? String(bcCookieInput.attributes.type || '') : '',
             bcConnectFormVisible: Boolean(bcConnectForm && !bcConnectForm.classList.contains('hidden')),
             bcDisconnectVisible: Boolean(bcDisconnectRow && !bcDisconnectRow.classList.contains('hidden')),
+            syncPopoverOpen: Boolean(syncPopover && !syncPopover.classList.contains('hidden')),
+            syncBtnDisabled: Boolean(syncBtn && syncBtn.disabled),
+            syncMailChecked: Boolean(syncMailChk && syncMailChk.checked),
+            syncMailDisabled: Boolean(syncMailChk && syncMailChk.disabled),
+            syncMailStatusText: syncMailStatus ? syncMailStatus.innerText.trim() : '',
+            syncFeedChecked: Boolean(syncFeedChk && syncFeedChk.checked),
+            syncFeedDisabled: Boolean(syncFeedChk && syncFeedChk.disabled),
+            syncFeedStatusText: syncFeedStatus ? syncFeedStatus.innerText.trim() : '',
+            syncLimitValue: syncLimitSelect ? String(syncLimitSelect.value || '') : '',
+            syncLimitDisabled: Boolean(syncLimitSelect && syncLimitSelect.disabled),
+            syncSubmitDisabled: Boolean(syncSubmitBtn && syncSubmitBtn.disabled),
+            syncUnconnectedNoticeVisible: Boolean(syncUnconnectedNotice && !syncUnconnectedNotice.classList.contains('hidden')),
             bcFeedStartDate: bcFeedStartInput ? String(bcFeedStartInput.value || '') : '',
             bcFeedEndDate: bcFeedEndInput ? String(bcFeedEndInput.value || '') : '',
+            bcFeedStartDisabled: Boolean(bcFeedStartInput && bcFeedStartInput.disabled),
+            bcFeedEndDisabled: Boolean(bcFeedEndInput && bcFeedEndInput.disabled),
             bcFeedRangeFeedbackText: bcFeedRangeFeedback ? bcFeedRangeFeedback.innerText.trim() : '',
             syncToastVisible: isNodeVisiblyShown(syncToastBanner),
             syncToastText: syncToastMsg ? syncToastMsg.innerText.trim() : '',
@@ -1428,7 +1470,14 @@ rl.on('line', async (line) => {
                 click_view_card: 'btn-view-card',
                 click_view_list: 'btn-view-list',
                 click_sync: 'sync-btn',
+                click_sync_submit: 'sync-submit-btn',
+                click_sync_open_settings: 'sync-open-settings-btn',
                 click_sync_toast_action: 'sync-toast-action-btn'
+            };
+
+            const TOGGLE_CHECKBOX_BY_ID_ACTIONS = {
+                toggle_sync_mail: 'sync-source-mail',
+                toggle_sync_feed: 'sync-source-feed'
             };
 
             if (CLICK_BY_ID_ACTIONS[act]) {
@@ -1436,6 +1485,14 @@ rl.on('line', async (line) => {
                 const el = doc.getElementById(targetId);
                 if (!el) throw new Error(`${targetId} not found`);
                 el.click();
+            } else if (TOGGLE_CHECKBOX_BY_ID_ACTIONS[act]) {
+                const targetId = TOGGLE_CHECKBOX_BY_ID_ACTIONS[act];
+                const chk = doc.getElementById(targetId);
+                if (!chk) throw new Error(`${targetId} not found`);
+                if (!chk.disabled) {
+                    chk.checked = !chk.checked;
+                    chk.dispatchEvent('change');
+                }
             } else if (act === 'clear_scroll_log') {
                 doc._scrollEntries.length = 0;
             } else if (act === 'set_document_hidden') {
@@ -1591,10 +1648,17 @@ rl.on('line', async (line) => {
                     endEl.dispatchEvent('input');
                     endEl.dispatchEvent('change');
                 }
-            } else if (act === 'click_bc_feed_scan') {
-                const btn = doc.getElementById('bc-feed-scan-btn');
-                if (!btn) throw new Error('bc-feed-scan-btn not found');
+            } else if (act === 'click_feed_preset') {
+                const btn = doc.getElementById(`sync-feed-preset-${msg.days}`);
+                if (!btn) throw new Error(`sync-feed-preset-${msg.days} not found`);
                 btn.click();
+            } else if (act === 'set_sync_limit') {
+                const sel = doc.getElementById('sync-limit-select');
+                if (!sel) throw new Error('sync-limit-select not found');
+                sel.value = String(msg.limit);
+                sel.dispatchEvent('change');
+            } else if (act === 'click_outside_sync_popover') {
+                doc.body.dispatchEvent('click');
             } else if (act === 'set_custom_bpm_input') {
                 const input = doc.getElementById('custom-bpm-input');
                 if (!input) throw new Error('custom-bpm-input not found');

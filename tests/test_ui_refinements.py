@@ -178,14 +178,90 @@ class TestUIRefinements(unittest.TestCase):
                 self.assertEqual(r["is_listened"], 1)
 
     def test_sync_limit_selector_present_and_configured(self):
-        """Verify sync limit select dropdown, options, persistence key, and startSync limit parameter."""
+        """Verify sync popover integrates Mail limit selector and Feed date range while Settings removes Feed range scan."""
+        self.assertHtmlIn('id="sync-popover"')
         self.assertHtmlIn('id="sync-limit-select"')
         self.assertHtmlIn('value="20"')
         self.assertHtmlIn('value="50"')
         self.assertHtmlIn('value="100"')
         self.assertHtmlIn('value="200"')
         self.assertHtmlIn('bandcamp_hub_sync_limit')
-        self.assertHtmlIn('limit=')
+        self.assertHtmlIn('id="sync-source-mail"')
+        self.assertHtmlIn('id="sync-source-feed"')
+        self.assertHtmlIn('id="sync-submit-btn"')
+        self.assertHtmlIn('FEED 個人動態連結')
+        self.assertNotIn('id="bc-feed-range-section"', self.html_content)
+        self.assertNotIn('id="bc-feed-scan-btn"', self.html_content)
+
+    def test_sync_popover_toggles_dismissal_and_source_query_routing(self):
+        """Verify sync popover source toggles, outside-click/Escape dismissal, and query parameter routing."""
+        from unittest.mock import MagicMock, patch
+        from tests.test_floating_deck_behavior import DeckHarnessSession
+
+        fake_bandcamp_status = {
+            "bandcamp_connected": True,
+            "bandcamp_username": "dj_test",
+            "bandcamp_fan_id": "1001",
+            "bandcamp_keyring_available": True,
+        }
+        with patch("app.routers.api.get_credentials", return_value=MagicMock()), \
+             patch("app.services.bandcamp_auth_service.get_bandcamp_auth_status", return_value=fake_bandcamp_status):
+            s = DeckHarnessSession(self.client, initial_storage={"bc_hub_auto_preload": "false"})
+            try:
+                # Clicking header sync button opens popover without firing sync immediately
+                before = len(s.state["fetchLog"])
+                st = s.act("click_sync")
+                self.assertTrue(st["syncPopoverOpen"])
+                self.assertTrue(st["syncMailChecked"])
+                self.assertTrue(st["syncFeedChecked"])
+                self.assertFalse(st["syncSubmitDisabled"])
+                self.assertEqual([u for u in st["fetchLog"][before:] if "/api/sync/stream" in str(u)], [])
+
+                # Unchecking Mail disables limit select; unchecking Feed too disables submit button
+                st_no_mail = s.act("toggle_sync_mail")
+                self.assertFalse(st_no_mail["syncMailChecked"])
+                self.assertTrue(st_no_mail["syncLimitDisabled"])
+                self.assertFalse(st_no_mail["bcFeedStartDisabled"])
+                self.assertFalse(st_no_mail["syncSubmitDisabled"])
+
+                st_none = s.act("toggle_sync_feed")
+                self.assertFalse(st_none["syncFeedChecked"])
+                self.assertTrue(st_none["bcFeedStartDisabled"])
+                self.assertTrue(st_none["syncSubmitDisabled"])
+
+                # Escape inside a popover form control blurs and closes the popover
+                s.act("toggle_sync_mail")
+                s.act("focus_element", id="sync-limit-select")
+                st_esc_input = s.act("press_key", key="Escape")
+                self.assertFalse(st_esc_input["syncPopoverOpen"])
+
+                # Reopening popover restores all connected sources to checked
+                st_reopen = s.act("click_sync")
+                self.assertTrue(st_reopen["syncPopoverOpen"])
+                self.assertTrue(st_reopen["syncMailChecked"])
+                self.assertTrue(st_reopen["syncFeedChecked"])
+
+                # Clicking outside closes popover
+                st_outside = s.act("click_outside_sync_popover")
+                self.assertFalse(st_outside["syncPopoverOpen"])
+
+                # Mail-only submission sends source=mail&limit=100 without Feed dates
+                s.act("click_sync")
+                s.act("set_sync_limit", limit="100")
+                s.act("toggle_sync_feed")
+                before_submit = len(s.state["fetchLog"])
+                async def _empty_stream(**kwargs):
+                    yield 'data: {"status": "complete", "added": 0, "updated": 0, "warnings": [], "warning_codes": [], "message": "ok"}\n\n'
+                with patch("app.routers.api.run_sync_pipeline", side_effect=lambda **kw: _empty_stream(**kw)):
+                    st_after = s.act("click_sync_submit")
+                self.assertFalse(st_after["syncPopoverOpen"])
+                sync_urls = [str(u) for u in st_after["fetchLog"][before_submit:] if "/api/sync/stream" in str(u)]
+                self.assertEqual(len(sync_urls), 1)
+                self.assertIn("source=mail", sync_urls[0])
+                self.assertIn("limit=100", sync_urls[0])
+                self.assertNotIn("start_date=", sync_urls[0])
+            finally:
+                s.close()
 
     def test_player_dock_floating_deck_layout(self):
         """Verify player dock uses the translucent floating Deck anchored bottom-right instead of a full-width bottom bar."""

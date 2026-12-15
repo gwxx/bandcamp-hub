@@ -217,7 +217,7 @@ def _unpack_feed_response_payload(payload: dict) -> tuple[list[dict], float | No
         auth_tokens = ("auth", "login", "logged", "session", "permission", "sign", "unauth", "expired", "forbidden")
         if not err_lower or any(tok in err_lower for tok in auth_tokens):
             raise BandcampAuthError("Bandcamp Session 已過期或未登入，請至設定更新 Cookie。")
-        raise RuntimeError(f"Bandcamp Feed 回傳錯誤: {err_msg}")
+        raise RuntimeError(f"Feed 回傳錯誤: {err_msg}")
 
     stories = payload.get("stories")
     if isinstance(stories, dict):
@@ -282,7 +282,7 @@ async def scan_bandcamp_feed_stream(
                     "type": "progress",
                     "current": page_num,
                     "total": MAX_FEED_CURSOR_PAGES,
-                    "message": f"正在擷取 Bandcamp Feed 動態 (第 {page_num} 頁)...",
+                    "message": f"正在擷取 Feed 動態 (第 {page_num} 頁)...",
                 }
 
                 try:
@@ -292,11 +292,11 @@ async def scan_bandcamp_feed_stream(
                     )
                 except httpx.HTTPError as exc:
                     logger.error(f"Bandcamp Feed 網路連線異常: {exc}")
-                    raise RuntimeError("Bandcamp Feed 網路連線失敗，請檢查網路狀態。")
+                    raise RuntimeError("Feed 網路連線失敗，請檢查網路狀態。")
 
                 if resp.status_code == 429:
                     logger.warning("Bandcamp Feed 分頁請求觸發 HTTP 429 速率限制，立即中止翻頁。")
-                    raise BandcampRateLimitError("Bandcamp Feed 觸發速率限制 (HTTP 429)，已立即暫停擷取。")
+                    raise BandcampRateLimitError("Feed 觸發速率限制 (HTTP 429)，已立即暫停擷取。")
 
                 if is_bandcamp_auth_challenge_response(resp):
                     logger.warning("Bandcamp Feed Session 已過期或觸發驗證碼攔截，優雅中止擷取。")
@@ -307,7 +307,7 @@ async def scan_bandcamp_feed_stream(
                     if "captcha" in body_preview or "g-recaptcha" in body_preview:
                         logger.warning("Bandcamp Feed 回應包含 CAPTCHA 挑戰，優雅中止擷取。")
                         raise BandcampAuthError("Bandcamp 觸發圖形驗證碼 (CAPTCHA)，請於瀏覽器重新登入並更新 Cookie。")
-                    raise RuntimeError(f"Bandcamp Feed 伺服器回應異常 (HTTP {resp.status_code})。")
+                    raise RuntimeError(f"Feed 伺服器回應異常 (HTTP {resp.status_code})。")
 
                 try:
                     payload = resp.json()
@@ -316,7 +316,7 @@ async def scan_bandcamp_feed_stream(
                     if any(k in body_lower for k in ("captcha", "login", "sign in")):
                         logger.warning("Bandcamp Feed 回傳登入或驗證碼頁面，優雅中止擷取。")
                         raise BandcampAuthError("Bandcamp Session 已失效或需完成驗證，請至設定更新 Cookie。")
-                    raise RuntimeError("Bandcamp Feed 回傳格式無法解析。")
+                    raise RuntimeError("Feed 回傳格式無法解析。")
 
                 entries, oldest_ts, more_flag = _unpack_feed_response_payload(payload)
                 if not entries:
@@ -407,12 +407,12 @@ async def scan_bandcamp_feed_stream(
         aborted = True
         logger.error(f"Bandcamp Feed 擷取異常: {exc}")
         warning_codes.append("bandcamp_feed_error")
-        warnings.append(f"Bandcamp Feed 同步失敗: {exc}")
+        warnings.append(f"Feed 同步失敗: {exc}")
 
     if not aborted and page_num >= MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
         warning_codes.append("bandcamp_page_cap_reached")
         warnings.append(
-            f"Bandcamp Feed 已達單次安全翻頁上限 ({MAX_FEED_CURSOR_PAGES} 頁)，已保存目前已擷取之作品。"
+            f"Feed 已達單次安全翻頁上限 ({MAX_FEED_CURSOR_PAGES} 頁)，已保存目前已擷取之作品。"
         )
 
     yield {

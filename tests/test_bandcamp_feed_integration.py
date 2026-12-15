@@ -371,9 +371,17 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
         s = self._new_session(client, initial_audition_history=["1_0"], initial_storage={"bc_hub_auto_preload": "false"})
         st_card = s.state
         self.assertEqual(st_card["sourceFilterValue"], "all")
+        self.assertEqual(st_card["sourceFilterFeedOptionText"], "Feed")
         cards_by_id = {c["id"]: c for c in st_card["cards"]}
         self.assertEqual(cards_by_id[1]["releaseSource"], "Bandcamp Feed")
+        self.assertEqual(cards_by_id[1]["sourceBadgeText"], "Feed")
+        self.assertIn("bg-bc-500/15", cards_by_id[1]["sourceBadgeClasses"])
+        self.assertIn("text-bc-300", cards_by_id[1]["sourceBadgeClasses"])
         self.assertEqual(cards_by_id[2]["releaseSource"], "Mail")
+        self.assertEqual(cards_by_id[2]["sourceBadgeText"], "Mail")
+        self.assertIn("bg-violet-500/15", cards_by_id[2]["sourceBadgeClasses"])
+        self.assertIn("text-violet-300", cards_by_id[2]["sourceBadgeClasses"])
+        self.assertIn("border-violet-500/35", cards_by_id[2]["sourceBadgeClasses"])
         # Track 0 on Release 1 was in Audition History ("1_0") before Mail -> Bandcamp Feed merge; id=1 stayed stable so it remains dimmed!
         self.assertTrue(cards_by_id[1]["tracks"][0]["isDimmed"])
 
@@ -381,7 +389,11 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
         st_list = s.act("click_view_list")
         list_by_id = {r["id"]: r for r in st_list["listReleases"]}
         self.assertEqual(list_by_id[1]["releaseSource"], "Bandcamp Feed")
+        self.assertEqual(list_by_id[1]["sourceBadgeText"], "Feed")
         self.assertEqual(list_by_id[2]["releaseSource"], "Mail")
+        self.assertEqual(list_by_id[2]["sourceBadgeText"], "Mail")
+        self.assertIn("bg-violet-500/15", list_by_id[2]["sourceBadgeClasses"])
+        self.assertIn("text-violet-300", list_by_id[2]["sourceBadgeClasses"])
 
         # Filter by Source = Bandcamp Feed
         st_feed_only = s.act("set_source_filter", source="feed")
@@ -924,29 +936,35 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
 
         fake_429_feed_http_factory = _make_mock_async_http_client(post_handler=_post_429)
 
-        s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
-        self.sessions.append(s)
+        with patch("app.routers.api.get_credentials", return_value=MagicMock()):
+            s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
+            self.sessions.append(s)
 
-        # Start playing Release 1 in Floating Deck
-        st_playing = s.act("click_card", releaseId=1)
-        self.assertFalse(st_playing["audioPaused"])
+            # Start playing Release 1 in Floating Deck
+            st_playing = s.act("click_card", releaseId=1)
+            self.assertFalse(st_playing["audioPaused"])
 
-        # Click Immediate Sync while Gmail succeeds (+1 release) and Bandcamp Feed returns HTTP 429 on page 1
-        with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_gmail), \
-             patch("app.services.sync_pipeline.fetch_messages_paginated", return_value=[{"id": "gm_1"}]), \
-             patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://healthy-mail.bandcamp.com/album/mail-survivor">ep</a>'), \
-             patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=gmail_scraped), \
-             patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=fake_429_feed_http_factory):
-            st_after_sync = s.act("click_sync")
+            # Open Sync Popover and submit unified sync while Gmail succeeds (+1 release) and Feed returns HTTP 429 on page 1
+            st_popover = s.act("click_sync")
+            self.assertTrue(st_popover["syncPopoverOpen"])
+            self.assertTrue(st_popover["syncMailChecked"])
+            self.assertTrue(st_popover["syncFeedChecked"])
+            with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_gmail), \
+                 patch("app.services.sync_pipeline.fetch_messages_paginated", return_value=[{"id": "gm_1"}]), \
+                 patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://healthy-mail.bandcamp.com/album/mail-survivor">ep</a>'), \
+                 patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=gmail_scraped), \
+                 patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=fake_429_feed_http_factory):
+                st_after_sync = s.act("click_sync_submit")
 
-        # 1. Feed stopped immediately on first 429 response
+        # 1. Popover auto-closed and Feed stopped immediately on first 429 response
+        self.assertFalse(st_after_sync["syncPopoverOpen"])
         self.assertEqual(feed_call_count, 1)
         # 2. Zero blocking browser alert() dialogs; Floating Deck audio stays playing!
         self.assertEqual(st_after_sync["alerts"], [])
         self.assertFalse(st_after_sync["audioPaused"])
         # 3. Healthy Gmail Release was committed and rendered in the timeline!
         self.assertEqual(len(st_after_sync["cards"]), 2)
-        # 4. Non-blocking #sync-toast-banner is visible with the Bandcamp Feed 429 warning
+        # 4. Non-blocking #sync-toast-banner is visible with the Feed 429 warning
         self.assertTrue(st_after_sync["syncToastVisible"])
         self.assertIn("429", st_after_sync["syncToastText"])
 
@@ -955,14 +973,21 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
 
         client = TestClient(app)
 
-        # Case A: Neither Gmail nor Bandcamp connected -> opens Settings + non-blocking toast, zero alert()
-        with patch("app.services.sync_pipeline.build_gmail_service", return_value=None):
+        # Case A: Neither Gmail nor Feed connected -> Sync Popover disables submit and exposes quick Settings CTA, zero alert()
+        with patch("app.routers.api.get_credentials", return_value=None), \
+             patch("app.services.sync_pipeline.build_gmail_service", return_value=None):
             s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
             self.sessions.append(s)
             st_none = s.act("click_sync")
             self.assertEqual(st_none["alerts"], [])
-            self.assertTrue(st_none["settingsModalOpen"])
-            self.assertTrue(st_none["syncToastVisible"])
+            self.assertTrue(st_none["syncPopoverOpen"])
+            self.assertTrue(st_none["syncMailDisabled"])
+            self.assertTrue(st_none["syncFeedDisabled"])
+            self.assertTrue(st_none["syncSubmitDisabled"])
+            self.assertTrue(st_none["syncUnconnectedNoticeVisible"])
+            st_settings = s.act("click_sync_open_settings")
+            self.assertFalse(st_settings["syncPopoverOpen"])
+            self.assertTrue(st_settings["settingsModalOpen"])
 
         # Case B: Gmail raises exception mid-query, Bandcamp Feed is healthy and hits 25-page hard ceiling
         self._seed_bandcamp_credential()
@@ -1219,74 +1244,95 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
         local_tz = datetime.now().astimezone().tzinfo or timezone.utc
         today = datetime.now(local_tz).date()
 
-        s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
-        self.sessions.append(s)
-        st_open = s.act("open_settings")
+        with patch("app.routers.api.get_credentials", return_value=None):
+            s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
+            self.sessions.append(s)
+            st_open = s.act("click_sync")
 
-        # Initialized to [today - 7 days, today]
-        self.assertEqual(st_open["bcFeedEndDate"], today.isoformat())
-        self.assertEqual(st_open["bcFeedStartDate"], (today - timedelta(days=7)).isoformat())
+            # Sync Popover opened; only Feed is connected so Mail is disabled and Feed is checked
+            self.assertTrue(st_open["syncPopoverOpen"])
+            self.assertTrue(st_open["syncMailDisabled"])
+            self.assertFalse(st_open["syncMailChecked"])
+            self.assertTrue(st_open["syncLimitDisabled"])
+            self.assertFalse(st_open["syncFeedDisabled"])
+            self.assertTrue(st_open["syncFeedChecked"])
+            self.assertFalse(st_open["syncSubmitDisabled"])
 
-        # Client-side validation rejects > 30 days span without firing /api/sync/stream
-        before_fetches = len(st_open["fetchLog"])
-        s.act(
-            "set_bc_feed_dates",
-            startDate=(today - timedelta(days=40)).isoformat(),
-            endDate=today.isoformat(),
-        )
-        st_invalid = s.act("click_bc_feed_scan")
-        self.assertIn("30", st_invalid["bcFeedRangeFeedbackText"])
-        sync_calls = [u for u in st_invalid["fetchLog"][before_fetches:] if "/api/sync/stream" in str(u)]
-        self.assertEqual(sync_calls, [])
+            # Initialized to [today - 7 days, today]
+            self.assertEqual(st_open["bcFeedEndDate"], today.isoformat())
+            self.assertEqual(st_open["bcFeedStartDate"], (today - timedelta(days=7)).isoformat())
 
-        # Valid 14-day window triggers custom Bandcamp Feed backfill and refreshes releases
-        valid_start = (today - timedelta(days=20)).isoformat()
-        valid_end = (today - timedelta(days=6)).isoformat()
-        story_ts = datetime.combine(today - timedelta(days=12), datetime.min.time(), tzinfo=local_tz).timestamp() + 3600
+            # Quick presets adjust Feed date range accurately
+            st_p14 = s.act("click_feed_preset", days=14)
+            self.assertEqual(st_p14["bcFeedStartDate"], (today - timedelta(days=14)).isoformat())
+            self.assertEqual(st_p14["bcFeedEndDate"], today.isoformat())
 
-        async def _post_ui_feed(url, client_kw, req_kw):
-            resp = MagicMock()
-            resp.status_code = 200
-            resp.headers = {}
-            resp.json.return_value = {
-                "stories": {
-                    "entries": [
-                        {
-                            "story_type": "nr",
-                            "story_date": story_ts,
-                            "item_url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
-                            "tralbum_type": "a",
-                            "tralbum_id": 7744,
-                        }
-                    ],
-                    "oldest_story_date": story_ts,
-                    "more_available": False,
+            # Client-side validation rejects > 30 days span, keeps popover open, and does NOT fire /api/sync/stream
+            before_fetches = len(st_p14["fetchLog"])
+            s.act(
+                "set_bc_feed_dates",
+                startDate=(today - timedelta(days=40)).isoformat(),
+                endDate=today.isoformat(),
+            )
+            st_invalid = s.act("click_sync_submit")
+            self.assertTrue(st_invalid["syncPopoverOpen"])
+            self.assertIn("30", st_invalid["bcFeedRangeFeedbackText"])
+            sync_calls = [u for u in st_invalid["fetchLog"][before_fetches:] if "/api/sync/stream" in str(u)]
+            self.assertEqual(sync_calls, [])
+
+            # Valid 14-day window triggers custom Feed backfill, closes popover, refreshes releases, and resets dates back to 7d
+            valid_start = (today - timedelta(days=20)).isoformat()
+            valid_end = (today - timedelta(days=6)).isoformat()
+            story_ts = datetime.combine(today - timedelta(days=12), datetime.min.time(), tzinfo=local_tz).timestamp() + 3600
+
+            async def _post_ui_feed(url, client_kw, req_kw):
+                resp = MagicMock()
+                resp.status_code = 200
+                resp.headers = {}
+                resp.json.return_value = {
+                    "stories": {
+                        "entries": [
+                            {
+                                "story_type": "nr",
+                                "story_date": story_ts,
+                                "item_url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
+                                "tralbum_type": "a",
+                                "tralbum_id": 7744,
+                            }
+                        ],
+                        "oldest_story_date": story_ts,
+                        "more_available": False,
+                    }
                 }
+                return resp
+
+            fake_ui_feed_http = _make_mock_async_http_client(post_handler=_post_ui_feed)
+
+            scraped_custom = {
+                "url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
+                "title": "Custom Window EP",
+                "artist": "Window Selector",
+                "cover_image_url": "",
+                "entity_type": "album",
+                "entity_id": "7744",
+                "stream_url": "https://stream.mock/7744.mp3",
+                "tracks_json": json.dumps([
+                    {"track_num": 1, "title": "Backfilled Track", "duration": 250, "stream_url": "https://stream.mock/7744.mp3"},
+                ]),
             }
-            return resp
 
-        fake_ui_feed_http = _make_mock_async_http_client(post_handler=_post_ui_feed)
+            with patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=fake_ui_feed_http), \
+                 patch("app.services.bandcamp_feed_service.scrape_bandcamp_metadata", return_value=scraped_custom):
+                s.act("set_bc_feed_dates", startDate=valid_start, endDate=valid_end)
+                st_scanned = s.act("click_sync_submit")
 
-        scraped_custom = {
-            "url": "https://ui-backfill.bandcamp.com/album/custom-window-ep",
-            "title": "Custom Window EP",
-            "artist": "Window Selector",
-            "cover_image_url": "",
-            "entity_type": "album",
-            "entity_id": "7744",
-            "stream_url": "https://stream.mock/7744.mp3",
-            "tracks_json": json.dumps([
-                {"track_num": 1, "title": "Backfilled Track", "duration": 250, "stream_url": "https://stream.mock/7744.mp3"},
-            ]),
-        }
-
-        with patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=fake_ui_feed_http), \
-             patch("app.services.bandcamp_feed_service.scrape_bandcamp_metadata", return_value=scraped_custom):
-            s.act("set_bc_feed_dates", startDate=valid_start, endDate=valid_end)
-            st_scanned = s.act("click_bc_feed_scan")
-
+        self.assertFalse(st_scanned["syncPopoverOpen"])
         self.assertEqual(len(st_scanned["cards"]), 1)
         self.assertEqual(st_scanned["cards"][0]["releaseSource"], "Bandcamp Feed")
+        self.assertEqual(st_scanned["cards"][0]["sourceBadgeText"], "Feed")
+        # After completion, Feed date window auto-resets back to default last 7 days
+        self.assertEqual(st_scanned["bcFeedStartDate"], (today - timedelta(days=7)).isoformat())
+        self.assertEqual(st_scanned["bcFeedEndDate"], today.isoformat())
 
     def test_code_review_regressions_fallback_merge_preserves_tracks_and_mid_run_abort_counts_earlier_commits(self):
         """Regression guard for code review findings:
@@ -1454,11 +1500,13 @@ class TestTicket04CustomDateRangeFeedBackfillAndGuardrails(unittest.TestCase):
             resp.json.return_value = {"error": True, "error_message": "not_signed_in"}
             return resp
 
-        s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
-        self.sessions.append(s)
-        with patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
+        with patch("app.routers.api.get_credentials", return_value=None), \
+             patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
              patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(post_handler=_post_200_expired)):
-            st_warn = s.act("click_sync")
+            s = DeckHarnessSession(client, initial_storage={"bc_hub_auto_preload": "false"})
+            self.sessions.append(s)
+            s.act("click_sync")
+            st_warn = s.act("click_sync_submit")
         self.assertTrue(st_warn["syncToastVisible"])
         self.assertIn("更新憑證", st_warn["syncToastActionText"])
         self.assertFalse(st_warn["settingsModalOpen"])

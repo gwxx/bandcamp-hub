@@ -69,13 +69,13 @@ async def run_sync_pipeline(
         bc_session = bandcamp_auth_service.load_bandcamp_session() if run_feed else None
 
         if run_feed and not run_mail and not bc_session:
-            yield f"data: {json.dumps({'status': 'auth_expired', 'message': 'Bandcamp Feed 尚未連結或憑證已失效，請先至設定貼上 Session Cookie'})}\n\n"
+            yield f"data: {json.dumps({'status': 'auth_expired', 'message': 'Feed 尚未連結或憑證已失效，請先至設定貼上 Session Cookie'})}\n\n"
             return
         if run_mail and not run_feed and not gmail_service:
             yield f"data: {json.dumps({'status': 'auth_expired', 'message': 'Gmail 尚未授權或授權已過期'})}\n\n"
             return
         if not gmail_service and not bc_session:
-            yield f"data: {json.dumps({'status': 'auth_required', 'message': '尚未連結 Gmail 或 Bandcamp Feed 帳號，請先至設定完成連結'})}\n\n"
+            yield f"data: {json.dumps({'status': 'auth_required', 'message': '尚未連結 Gmail 或 Feed 帳號，請先至設定完成連結'})}\n\n"
             return
 
         total_added = 0
@@ -188,7 +188,7 @@ async def run_sync_pipeline(
                     end_date=end_date,
                     default_days=default_feed_days,
                 )
-                yield f"data: {json.dumps({'status': 'start', 'source': 'Bandcamp Feed', 'message': f'正在掃描 Bandcamp Feed ({start_label} ~ {end_label})...'})}\n\n"
+                yield f"data: {json.dumps({'status': 'start', 'source': 'Bandcamp Feed', 'message': f'正在掃描 Feed ({start_label} ~ {end_label})...'})}\n\n"
 
                 async for evt in bandcamp_feed_service.scan_bandcamp_feed_stream(
                     session=bc_session,
@@ -209,7 +209,7 @@ async def run_sync_pipeline(
             except Exception as exc:
                 logger.error(f"Bandcamp Feed 擷取異常: {exc}")
                 warning_codes.append("bandcamp_feed_error")
-                warnings.append(f"Bandcamp Feed 同步失敗: {exc}")
+                warnings.append(f"Feed 同步失敗: {exc}")
 
         total_touched = total_added + total_updated
         if total_touched == 0 and not warnings and not gmail_hit_cap:

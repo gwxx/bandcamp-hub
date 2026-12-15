@@ -1,3 +1,5 @@
+import csv
+import io
 import re
 import unittest
 from pathlib import Path
@@ -106,6 +108,7 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             "專輯名稱",
             "多軌專輯",
             "歌曲",
+            "立即同步",
         ):
             self.assertNotIn(
                 forbidden,
@@ -166,22 +169,25 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         for token in required_features:
             self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")
 
-        # All 12 Starred Export CSV columns must be documented
-        for col in (
-            "ISO Week",
-            "Artist",
-            "Release",
-            "Track #",
-            "Track Title",
-            "BPM",
-            "Primary Key",
-            "Alt Key",
-            "Duration",
-            "Listened",
-            "Bandcamp URL",
-            "First Synced At",
-        ):
-            self.assertIn(col, self.readme_text, f"Missing CSV column {col!r} in README.md")
+        # All live Starred Export CSV columns must be documented in exact output order
+        csv_resp = self.client.get("/api/export/csv?filter=starred")
+        self.assertEqual(csv_resp.status_code, 200)
+        live_csv_header = next(csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
+        csv_sec_start = self.readme_text.find("### 4.9 ")
+        csv_sec_end = self.readme_text.find("## 5.", csv_sec_start)
+        self.assertNotEqual(csv_sec_start, -1, "Missing Section 4.9 in README.md")
+        csv_section = self.readme_text[csv_sec_start:csv_sec_end]
+        prev_pos = -1
+        for col in live_csv_header:
+            token = f"`{col}`"
+            pos = csv_section.find(token)
+            self.assertNotEqual(pos, -1, f"Missing live CSV column {col!r} in README.md Section 4.9")
+            self.assertGreater(
+                pos,
+                prev_pos,
+                f"README.md CSV column order diverges from /api/export/csv at {col!r} (expected {live_csv_header})",
+            )
+            prev_pos = pos
 
         # Keyboard shortcut section includes arrows and list-view Enter behavior
         self.assertIn("↑", self.readme_text)
