@@ -5,7 +5,7 @@ from app.config import STATIC_DIR, TEMPLATES_DIR
 from app.database import init_db
 from app.routers.api import router as api_router
 
-app = FastAPI(title="Bandcamp-Hub", version="3.0.0")
+app = FastAPI(title="Bandcamp-Hub", version="3.1.0")
 
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

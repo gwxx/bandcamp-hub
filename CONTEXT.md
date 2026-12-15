@@ -13,8 +13,12 @@ A playable individual audio piece contained within a Release, with its own title
 _Avoid_: Song, Audio, MP3, File
 
 **ISO Week**:
-A calendar week identifier (`YYYY-Www`) assigned once upon initial ingestion from the **Release**'s Gmail notification timestamp or Bandcamp Feed story timestamp, serving as the stable primary timeline partition across subsequent cross-source merges.
+A calendar week identifier (`YYYY-Www`) assigned once upon initial ingestion from the **Release**'s Gmail notification timestamp or Bandcamp Feed **Story Timestamp**, serving as the stable primary timeline partition across subsequent cross-source merges.
 _Avoid_: Release Week, Batch, Cohort, Date Group
+
+**Story Timestamp**:
+The calendar timestamp when an artist or label published a discovery event to the user's personal Bandcamp Feed, distinct from the **Release**'s original publish date and used both to bound Feed date-range scans and to assign initial **ISO Week** membership.
+_Avoid_: Album Release Date, Publish Date, Post Time
 
 **Sync Watermark**:
 The high-water Unix timestamp of the most recent successfully processed Gmail notification, used as a query boundary to fetch only incremental new notifications.

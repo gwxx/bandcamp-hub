@@ -74,7 +74,9 @@ class TestUpgradeGuideContract(unittest.TestCase):
 
     def test_upgrade_guide_glossary_and_active_adr_discipline(self):
         text = self._upgrade_text
+        self.assertIn("Studio Edition v3.1.0", text)
         self.assertIn("ADR 0005", text)
+        self.assertIn("ADR 0006", text)
         for forbidden in (
             "ADR 0004",
             "ADR-0004",
@@ -96,14 +98,16 @@ class TestUpgradeGuideContract(unittest.TestCase):
         q10_start = readme.find("### Q10：")
         q11_start = readme.find("### Q11：")
         q14_start = readme.find("### Q14：")
+        q15_start = readme.find("### Q15：")
 
         self.assertNotEqual(q10_start, -1, "Missing FAQ Q10 in README.md")
         self.assertNotEqual(q11_start, -1, "Missing FAQ Q11 in README.md")
         self.assertNotEqual(q14_start, -1, "Missing FAQ Q14 in README.md")
 
+        q14_section = readme[q14_start:q15_start] if q15_start != -1 else readme[q14_start:]
         self.assertIn("docs/UPGRADE.md", toc_section, "README TOC must link to docs/UPGRADE.md")
         self.assertIn("docs/UPGRADE.md", readme[q10_start:q11_start], "README FAQ Q10 must link to docs/UPGRADE.md")
-        self.assertIn("docs/UPGRADE.md", readme[q14_start:], "README FAQ Q14 must link to docs/UPGRADE.md")
+        self.assertIn("docs/UPGRADE.md", q14_section, "README FAQ Q14 must link to docs/UPGRADE.md")
 
 
 if __name__ == "__main__":

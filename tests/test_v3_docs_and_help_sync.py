@@ -46,12 +46,12 @@ class _V3DocsContractTestCase(unittest.TestCase):
 class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
     """Ticket 01: App version metadata and rendered in-app #help-modal contract."""
 
-    def test_openapi_metadata_declares_v3_0_0(self):
+    def test_openapi_metadata_declares_v3_1_0(self):
         resp = self.client.get("/openapi.json")
         self.assertEqual(resp.status_code, 200)
         info = resp.json().get("info", {})
         self.assertEqual(info.get("title"), "Bandcamp-Hub")
-        self.assertEqual(info.get("version"), "3.0.0")
+        self.assertEqual(info.get("version"), "3.1.0")
 
     def test_rendered_help_modal_documents_v3_shortcuts_and_visual_legends(self):
         resp = self.client.get("/")
@@ -84,9 +84,10 @@ class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
         self.assertIn("Tap Tempo", modal_html)
         self.assertIn("Deck", modal_html)
 
-        # Compact two-line visual color legends (RYB waveform + 4-state completeness)
+        # Compact three-line visual color legends (RYB waveform + 4-state completeness + release source)
         self.assertIn("低頻=紅 · 中頻=黃 · 高頻=青", modal_html)
         self.assertIn("綠=完整 · 琥珀=部分 · 灰=未分析 · 紅=失敗", modal_html)
+        self.assertIn("青=Feed · 紫=Mail", modal_html)
 
         # Strict terminology guardrail: #help-modal must never introduce '專輯'
         self.assertNotIn("專輯", modal_html)
@@ -97,7 +98,7 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
 
     def test_header_version_branding_and_glossary_cleanliness(self):
         first_line = self.readme_text.splitlines()[0]
-        self.assertIn("Studio Edition v3.0.0", first_line)
+        self.assertIn("Studio Edition v3.1.0", first_line)
 
         # Retired version/branding/ADR and barred glossary prose terms must not appear
         for forbidden in (
@@ -117,8 +118,22 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             )
 
         self.assertIn("ADR 0005", self.readme_text)
-        # No fabricated local image embeds pointing to non-existent screenshot files
-        self.assertIsNone(re.search(r"!\[[^\]]*\]\([^)]+\.(?:png|jpg|jpeg|gif|webp)\)", self.readme_text, re.IGNORECASE))
+        self.assertIn("ADR 0006", self.readme_text)
+
+        # Every embedded image link in README.md must resolve to a valid, non-empty PNG asset
+        png_magic = b"\x89PNG\r\n\x1a\n"
+        image_links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", self.readme_text)
+        self.assertEqual(
+            len(image_links),
+            4,
+            f"Expected 4 Feed walkthrough screenshots in README.md, found {len(image_links)}: {image_links}",
+        )
+        for rel_link in image_links:
+            img_path = (REPO_ROOT / rel_link).resolve()
+            self.assertTrue(img_path.is_file(), f"Missing embedded README screenshot: {rel_link}")
+            raw = img_path.read_bytes()
+            self.assertGreater(len(raw), 1024, f"Embedded README screenshot is unexpectedly small: {rel_link}")
+            self.assertTrue(raw.startswith(png_magic), f"Embedded README screenshot is not a valid PNG: {rel_link}")
 
     def test_six_chapter_skeleton_and_preserved_oauth_anchor(self):
         for chapter_prefix in ("## 1.", "## 2.", "## 3.", "## 4.", "## 5.", "## 6."):
@@ -165,6 +180,10 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             "關閉預載",
             "30 秒",
             "⭐ 收藏發行清單",
+            "Copy as cURL",
+            "FEED 個人動態連結",
+            "Story Timestamp",
+            "13 欄",
         )
         for token in required_features:
             self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")
@@ -194,9 +213,9 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         self.assertIn("↓", self.readme_text)
         self.assertIn("展開／收合", self.readme_text)
 
-        # FAQ preserves Q1..Q10 and adds Q11..Q14 in ascending order
+        # FAQ preserves Q1..Q14 and adds Q15..Q17 Feed troubleshooting entries in ascending order
         last_pos = -1
-        for num in range(1, 15):
+        for num in range(1, 18):
             marker = f"### Q{num}："
             pos = self.readme_text.find(marker)
             self.assertNotEqual(pos, -1, f"Missing FAQ heading {marker}")
@@ -207,23 +226,39 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
 class TestChangelogAndCrossSurfaceParityContract(_V3DocsContractTestCase):
     """Ticket 03: Changelog v3.0.0 consolidation and cross-surface version/branding parity."""
 
-    def test_changelog_leads_with_v3_and_preserves_history(self):
+    def test_changelog_leads_with_v3_1_and_preserves_history(self):
         version_entries = CHANGELOG_VERSION_HEADING_RE.findall(self.changelog_text)
-        self.assertGreaterEqual(len(version_entries), 4, "Expected v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
+        self.assertGreaterEqual(len(version_entries), 5, "Expected v3.1.0, v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
         self.assertEqual(
             version_entries[0][0],
-            "## [v3.0.0] - Studio Edition (目前最新版本) - 2026-12",
-            "CHANGELOG.md must lead with v3.0.0 Studio Edition (2026-12)",
+            "## [v3.1.0] - Studio Edition (目前最新版本) - 2026-12",
+            "CHANGELOG.md must lead with v3.1.0 Studio Edition (2026-12)",
         )
-        # Only the top v3.0.0 entry should carry the '(目前最新版本)' marker
-        self.assertEqual(self.changelog_text.count("(目前最新版本)"), 1, "Only v3.0.0 should be marked latest")
+        # Only the top v3.1.0 entry should carry the '(目前最新版本)' marker
+        self.assertEqual(self.changelog_text.count("(目前最新版本)"), 1, "Only v3.1.0 should be marked latest")
+        self.assertIn("## [v3.0.0] - Studio Edition - 2026-12", self.changelog_text)
         self.assertIn("## [v2.1.0] - Studio Pro Edition - 2026-09", self.changelog_text)
         self.assertIn("## [v2.0.0] - Studio Edition - 2026-08", self.changelog_text)
         self.assertIn("## [v1.0.0] - 初期原型版 - 2026-08", self.changelog_text)
 
-        # v3.0.0 entry covers core milestones & v2.1.0 upgrade migration note
+        # v3.1.0 entry covers dual-source Feed/Mail sync, ADR 0006, 13-column CSV & upgrade guide
+        v31_end = self.changelog_text.find("## [v3.0.0]")
+        v31_section = self.changelog_text[:v31_end]
+        for expected in (
+            "ADR 0006",
+            "Story Timestamp",
+            "🔄 同步 ▾",
+            "Feed",
+            "Mail",
+            "13 欄",
+            "Source",
+            "docs/UPGRADE.md",
+        ):
+            self.assertIn(expected, v31_section, f"Missing {expected!r} in CHANGELOG v3.1.0 section")
+
+        # v3.0.0 entry preserves core milestones & v2.1.0 upgrade migration note
         v3_end = self.changelog_text.find("## [v2.1.0]")
-        v3_section = self.changelog_text[:v3_end]
+        v3_section = self.changelog_text[v31_end:v3_end]
         for expected in (
             "Floating Deck",
             "Mini Pill",
