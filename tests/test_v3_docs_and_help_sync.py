@@ -1,10 +1,14 @@
 import csv
 import io
 import re
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from fastapi.testclient import TestClient
 
+import app.database as database_mod
+import app.routers.api as api_mod
 from app.main import app
 
 
@@ -189,7 +193,11 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")
 
         # All live Starred Export CSV columns must be documented in exact output order
-        csv_resp = self.client.get("/api/export/csv?filter=starred")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_db = Path(tmpdir) / "docs_contract.db"
+            with patch.object(database_mod, "DB_PATH", tmp_db), patch.object(api_mod, "DB_PATH", tmp_db):
+                database_mod.init_db()
+                csv_resp = self.client.get("/api/export/csv?filter=starred")
         self.assertEqual(csv_resp.status_code, 200)
         live_csv_header = next(csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
         csv_sec_start = self.readme_text.find("### 4.9 ")
