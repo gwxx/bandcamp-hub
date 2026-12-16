@@ -84,9 +84,7 @@ class TestBrowseViewsAndListView(unittest.TestCase):
         s.act("toggle_key_notation")
         st_exp_musical = s.act("click_starred_export_csv")
         self.assertEqual(st_exp_musical["locationHref"], "/api/export/csv?filter=starred&key_notation=musical")
-
-        st_exp_settings = s.act("click_settings_export_csv")
-        self.assertEqual(st_exp_settings["locationHref"], "/api/export/csv?filter=starred&key_notation=musical")
+        self.assertFalse(st_exp_musical["hasSettingsExportBtn"])
 
         st_back = s.act("click_filter", filter="unlistened")
         self.assertFalse(st_back["starredExportBarVisible"])

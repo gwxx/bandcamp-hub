@@ -8,6 +8,16 @@ from app.services.bandcamp_url_utils import (
 )
 
 ALLOWED_RELEASE_SOURCES = ("Mail", "Bandcamp Feed")
+MAX_PLAYLIST_NAME_LEN = 60
+
+
+def normalize_playlist_name(raw_name: str | None) -> tuple[str, str]:
+    cleaned = str(raw_name or "").strip()
+    if not cleaned:
+        raise ValueError("播放清單名稱不可為空白")
+    if len(cleaned) > MAX_PLAYLIST_NAME_LEN:
+        raise ValueError(f"播放清單名稱不可超過 {MAX_PLAYLIST_NAME_LEN} 字元")
+    return cleaned, cleaned.casefold()
 
 
 def normalize_release_source(source: str | None) -> str:
@@ -208,6 +218,39 @@ def init_db():
             updated_at TEXT NOT NULL
         );
         """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS playlists (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            name_normalized TEXT UNIQUE NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS playlist_tracks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            playlist_id INTEGER NOT NULL,
+            release_id INTEGER NOT NULL,
+            track_index INTEGER NOT NULL,
+            track_entity_id TEXT DEFAULT '',
+            track_num INTEGER DEFAULT 0,
+            track_title TEXT DEFAULT '',
+            position INTEGER NOT NULL,
+            added_at TEXT NOT NULL,
+            FOREIGN KEY (playlist_id) REFERENCES playlists(id) ON DELETE CASCADE,
+            FOREIGN KEY (release_id) REFERENCES releases(id) ON DELETE CASCADE,
+            UNIQUE (playlist_id, release_id, track_index)
+        );
+        """)
+        conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playlist_tracks_playlist_pos
+            ON playlist_tracks (playlist_id, position);
+        """)
+        conn.execute("""
+        CREATE INDEX IF NOT EXISTS idx_playlist_tracks_release_track
+            ON playlist_tracks (release_id, track_index);
+        """)
         conn.commit()
 
         cur = conn.cursor()
@@ -230,6 +273,159 @@ def init_db():
         conn.commit()
         migrate_legacy_release_stars(conn)
     logger.info("資料庫結構初始化與平滑檢查完成。")
+
+
+def compact_playlist_positions(conn, playlist_id: int) -> None:
+    rows = conn.execute(
+        "SELECT id, position FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC, id ASC;",
+        (playlist_id,),
+    ).fetchall()
+    for next_pos, row in enumerate(rows):
+        if int(row["position"]) != next_pos:
+            conn.execute(
+                "UPDATE playlist_tracks SET position = ? WHERE id = ?;",
+                (next_pos, row["id"]),
+            )
+
+
+def remove_track_from_all_playlists(conn, release_id: int, track_index: int) -> list[int]:
+    affected_rows = conn.execute(
+        "SELECT DISTINCT playlist_id FROM playlist_tracks WHERE release_id = ? AND track_index = ? ORDER BY playlist_id ASC;",
+        (release_id, track_index),
+    ).fetchall()
+    affected_ids = [int(r["playlist_id"]) for r in affected_rows]
+    if not affected_ids:
+        return []
+    conn.execute(
+        "DELETE FROM playlist_tracks WHERE release_id = ? AND track_index = ?;",
+        (release_id, track_index),
+    )
+    for pid in affected_ids:
+        compact_playlist_positions(conn, pid)
+    return affected_ids
+
+
+def get_track_playlist_map(conn, release_ids: list[int] | None = None) -> dict[tuple[int, int], list[int]]:
+    sql = """
+        SELECT pt.release_id, pt.track_index, pt.playlist_id
+        FROM playlist_tracks pt
+        JOIN playlists p ON p.id = pt.playlist_id
+    """
+    params: list = []
+    if release_ids is not None:
+        if not release_ids:
+            return {}
+        placeholders = ",".join("?" for _ in release_ids)
+        sql += f" WHERE pt.release_id IN ({placeholders})"
+        params.extend(release_ids)
+    sql += " ORDER BY p.created_at DESC, p.id DESC;"
+
+    mapping: dict[tuple[int, int], list[int]] = {}
+    for row in conn.execute(sql, params).fetchall():
+        key = (int(row["release_id"]), int(row["track_index"]))
+        mapping.setdefault(key, []).append(int(row["playlist_id"]))
+    return mapping
+
+
+def reconcile_playlist_tracks_for_release(conn, release_id: int, fresh_tracks: list[dict]) -> None:
+    """Reconcile playlist_tracks indices/snapshots after tracks_json merges without dropping valid memberships (ADR-0007)."""
+    if not fresh_tracks:
+        return
+
+    existing_rows = conn.execute(
+        """SELECT id, playlist_id, track_index, track_entity_id, track_num, track_title
+           FROM playlist_tracks
+           WHERE release_id = ?
+           ORDER BY playlist_id ASC, position ASC, id ASC;""",
+        (release_id,),
+    ).fetchall()
+    if not existing_rows:
+        return
+
+    by_entity: dict[str, int] = {}
+    by_num: dict[int, int] = {}
+    by_title: dict[str, int] = {}
+    for idx, tr in enumerate(fresh_tracks):
+        if not isinstance(tr, dict):
+            continue
+        eid = str(tr.get("entity_id") or "").strip()
+        if eid and eid not in by_entity:
+            by_entity[eid] = idx
+        tnum = int(tr.get("track_num") or (idx + 1))
+        if tnum > 0 and tnum not in by_num:
+            by_num[tnum] = idx
+        title_key = str(tr.get("title") or "").strip().casefold()
+        if title_key and title_key not in by_title:
+            by_title[title_key] = idx
+
+    # Temporarily negate track_index for this release so index swaps never collide on UNIQUE(playlist_id, release_id, track_index)
+    conn.execute(
+        "UPDATE playlist_tracks SET track_index = -id WHERE release_id = ?;",
+        (release_id,),
+    )
+
+    by_playlist: dict[int, list] = {}
+    for row in existing_rows:
+        by_playlist.setdefault(int(row["playlist_id"]), []).append(row)
+
+    for pid, rows in by_playlist.items():
+        claimed: set[int] = set()
+        resolved: dict[int, int] = {}
+        deferred = []
+
+        for row in rows:
+            eid = str(row["track_entity_id"] or "").strip()
+            tnum = int(row["track_num"] or 0)
+            title_key = str(row["track_title"] or "").strip().casefold()
+            matched_idx = None
+            if eid and eid in by_entity:
+                matched_idx = by_entity[eid]
+            elif tnum > 0 and tnum in by_num:
+                matched_idx = by_num[tnum]
+            elif title_key and title_key in by_title:
+                matched_idx = by_title[title_key]
+
+            if matched_idx is not None:
+                if matched_idx not in claimed:
+                    claimed.add(matched_idx)
+                    resolved[int(row["id"])] = matched_idx
+            else:
+                deferred.append(row)
+
+        for row in deferred:
+            old_idx = int(row["track_index"])
+            if 0 <= old_idx < len(fresh_tracks) and old_idx not in claimed:
+                ft = fresh_tracks[old_idx] if isinstance(fresh_tracks[old_idx], dict) else {}
+                row_eid = str(row["track_entity_id"] or "").strip()
+                ft_eid = str(ft.get("entity_id") or "").strip()
+                if not (row_eid and ft_eid and row_eid != ft_eid):
+                    claimed.add(old_idx)
+                    resolved[int(row["id"])] = old_idx
+
+        deleted_any = False
+        for row in rows:
+            row_id = int(row["id"])
+            if row_id in resolved:
+                new_idx = resolved[row_id]
+                ft = fresh_tracks[new_idx] if isinstance(fresh_tracks[new_idx], dict) else {}
+                conn.execute(
+                    """UPDATE playlist_tracks
+                       SET track_index = ?, track_entity_id = ?, track_num = ?, track_title = ?
+                       WHERE id = ?;""",
+                    (
+                        new_idx,
+                        str(ft.get("entity_id") or ""),
+                        int(ft.get("track_num") or (new_idx + 1)),
+                        str(ft.get("title") or ""),
+                        row_id,
+                    ),
+                )
+            else:
+                conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (row_id,))
+                deleted_any = True
+
+        if deleted_any:
+            compact_playlist_positions(conn, pid)
 
 
 def find_existing_release(conn, clean_url: str, entity_type: str = "", entity_id: str = ""):
@@ -272,10 +468,11 @@ def upsert_release_preserving_state(
         fresh_parsed = _parse_tracks_list(fresh_tracks_json)
 
         if fresh_parsed:
-            _, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+            merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
                 existing["tracks_json"],
                 fresh_tracks_json,
             )
+            reconcile_playlist_tracks_for_release(conn, int(existing["id"]), merged_tracks)
         else:
             # Guard against transient fallback/degraded scrapes wiping existing tracks, stars, and locked analysis
             existing_parsed = _parse_tracks_list(existing["tracks_json"])
@@ -372,6 +569,8 @@ def backup_and_reset_database() -> str:
         logger.info(f"已建立資料庫自動備份快照：{backup_file.name}")
     
     with get_db_connection() as conn:
+        conn.execute("DELETE FROM playlist_tracks;")
+        conn.execute("DELETE FROM playlists;")
         conn.execute("DELETE FROM releases;")
         conn.execute("DELETE FROM sync_watermark;")
         conn.commit()

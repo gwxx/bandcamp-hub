@@ -543,7 +543,7 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             s.act("click_view_list")
             st_exp = s.act("click_list_header", releaseId=1)
             r1 = next(r for r in st_exp["listReleases"] if r["id"] == 1)
-            expected_grid = "grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px]"
+            expected_grid = "grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_60px]"
             for tr in r1["tracks"]:
                 self.assertIn(expected_grid, tr["rowClasses"])
                 self.assertIn("text-base", tr["bpmClasses"])

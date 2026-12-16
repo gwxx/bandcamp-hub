@@ -77,6 +77,8 @@ class TestUpgradeGuideContract(unittest.TestCase):
         self.assertIn("Studio Edition v3.1.0", text)
         self.assertIn("ADR 0005", text)
         self.assertIn("ADR 0006", text)
+        self.assertIn("ADR 0007", text)
+        self.assertIn("播放清單", text)
         for forbidden in (
             "ADR 0004",
             "ADR-0004",

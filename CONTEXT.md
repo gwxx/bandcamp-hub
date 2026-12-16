@@ -35,8 +35,12 @@ A binary status indicating whether the user has audited/reviewed a **Release**; 
 _Avoid_: Played, Read, Seen, Completed
 
 **Starred**:
-A **Track**-level favorite marker indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference; starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, while unstarring always retains **Listened**.
+A **Track**-level favorite marker and master collection indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference, acting as the superset of all **Playlist** memberships; starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, while unstarring always retains **Listened**.
 _Avoid_: Favorited, Bookmarked, Liked, Saved, Release Star
+
+**Playlist**:
+A user-named, ordered sub-collection of **Starred** **Tracks** (unique per **Playlist**, with many-to-many membership across **Playlists**) curated for cross-**Release** sequential audition and targeted **Starred Export**.
+_Avoid_: Folder, Crate, Tag, Album List, Song List
 
 **Weekly Digest**:
 The collection of releases grouped under a specific ISO Week waiting for or having completed user curation.
@@ -95,8 +99,8 @@ The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** 
 _Avoid_: Table View, Compact Mode, Track Sheet
 
 **Starred Export**:
-A UTF-8 CSV (`.csv`) export of all **Starred** **Tracks** (one row per **Starred** **Track**), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
-_Avoid_: Favorite Download, Excel Dump, Playlist Export
+A UTF-8 CSV (`.csv`) export of either all **Starred** **Tracks** or a selected **Playlist**'s **Tracks** (one row per **Track**), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
+_Avoid_: Favorite Download, Excel Dump
 
 
 

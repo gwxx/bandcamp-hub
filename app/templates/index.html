@@ -424,6 +424,25 @@
                     </div>
                 </div>
 
+                <!-- ⭐ 收藏播放清單導覽面板 (僅於 ⭐ 檢視顯示) -->
+                <div id="sidebar-playlists-panel" class="hidden p-3.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel space-y-2.5 shadow-lg">
+                    <div class="flex items-center justify-between gap-2 px-1">
+                        <span class="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                            <span>📋</span> 播放清單
+                        </span>
+                        <button id="btn-sidebar-create-playlist" type="button" onclick="openCreatePlaylistModal()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">
+                            ＋ 新增
+                        </button>
+                    </div>
+                    <button id="btn-pl-nav-all" type="button" onclick="selectStarredPlaylist(null)" class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs font-mono font-semibold transition">
+                        <span class="truncate flex items-center gap-1.5"><span>⭐</span> 全部收藏</span>
+                        <span id="sidebar-all-starred-count" class="text-[10px] px-1.5 py-0.5 rounded-md bg-studio-800 text-zinc-300 flex-shrink-0">0</span>
+                    </button>
+                    <div id="sidebar-playlists-list" class="space-y-1 max-h-64 overflow-y-auto custom-scrollbar pr-0.5">
+                        <!-- 動態生成自訂播放清單 -->
+                    </div>
+                </div>
+
                 <!-- 週別時間軸列表 -->
                 <div id="timeline-weeks-scroll" class="p-3.5 rounded-2xl bg-studio-900/80 border border-studio-border glass-panel space-y-2 shadow-lg max-h-[calc(100vh-280px)] overflow-y-auto custom-scrollbar">
                     <div class="text-xs font-mono font-bold text-zinc-500 uppercase tracking-wider px-2 py-1">
@@ -440,16 +459,29 @@
 
         <!-- 中央主要內容區塊 -->
         <div class="flex-1 min-w-0 space-y-6">
+            <!-- 窄螢幕播放清單切換列 (僅於 ⭐ 檢視顯示) -->
+            <div id="mobile-playlists-bar" class="hidden lg:hidden flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
+                <span class="text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1">📋 清單</span>
+                <div id="mobile-playlists-chips" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0"></div>
+                <button type="button" onclick="openCreatePlaylistModal()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">＋ 新增</button>
+            </div>
             <div id="starred-export-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
                 <div class="flex items-center gap-2.5 text-xs font-mono text-zinc-200">
                     <span class="text-base">⭐</span>
-                    <span class="font-bold text-amber-300">收藏發行清單</span>
+                    <span class="font-bold text-amber-300">收藏與播放清單匯出</span>
                     <span class="text-zinc-500">·</span>
                     <span class="text-zinc-400">調性記譜：<strong id="starred-export-notation" class="text-zinc-200">Camelot</strong></span>
                 </div>
-                <button id="btn-starred-export-csv" onclick="exportStarredCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5 active:scale-95">
-                    <span>📥</span> 匯出 CSV
-                </button>
+                <div class="flex flex-wrap items-center gap-2">
+                    <label for="starred-export-target" class="text-[11px] font-mono text-zinc-400">匯出清單</label>
+                    <select id="starred-export-target" onchange="onStarredExportTargetChange(this.value)" aria-label="選擇匯出清單"
+                            class="bg-studio-850 hover:bg-studio-800 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-amber-500 transition cursor-pointer max-w-[240px]">
+                        <option value="all">⭐ 全部收藏</option>
+                    </select>
+                    <button id="btn-starred-export-csv" onclick="exportStarredCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5 active:scale-95">
+                        <span>📥</span> 匯出 CSV
+                    </button>
+                </div>
             </div>
             <main id="main-content" class="space-y-8">
                 <div id="loading-state" class="text-center py-28 text-zinc-500 font-mono text-xs flex flex-col items-center gap-3">
@@ -520,6 +552,7 @@
                                     Artist
                                 </a>
                                 <span id="dock-track-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded deck-subsurface text-bc-400 font-mono flex-shrink-0">多軌</span>
+                                <span id="deck-playlist-badge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold truncate max-w-[140px] flex-shrink-0" title="目前為播放清單佇列模式"></span>
                             </div>
                             <button onclick="jumpToActiveReleaseCard()" id="dock-title-link" class="min-w-0 w-full text-xs font-semibold truncate deck-muted hover:text-bc-400 transition text-left block mt-0.5" title="點擊捲動至發行卡片">
                                 Title
@@ -543,6 +576,7 @@
                     </div>
                     <div class="flex items-center gap-1.5 flex-shrink-0">
                         <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">⭐</button>
+                        <button id="dock-btn-playlist" type="button" class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-base font-bold transition" title="加入播放清單 (P)">+</button>
                         <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽 (L)">
                             <span id="dock-listen-icon-wrap">
                                 <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
@@ -791,13 +825,13 @@
             <!-- 6. 可捲動與可排序曲目清單區 (Compact 模式時收折) -->
             <div id="deck-tracklist-section" class="flex-1 min-h-0 flex flex-col border-t deck-divider">
                 <div id="multi-track-drawer" class="px-4 py-2 overflow-y-auto max-h-48 custom-scrollbar space-y-1">
-                    <div class="grid grid-cols-[24px_1fr_52px_38px_40px_24px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
+                    <div class="grid grid-cols-[24px_1fr_52px_38px_40px_44px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
                         <button id="deck-sort-num" onclick="setTracklistSort('num')" class="text-left hover:text-bc-400"># ↑</button>
                         <span>TITLE</span>
                         <button id="deck-sort-key1" onclick="setTracklistSort('key1')" class="text-center hover:text-bc-400">KEY</button>
                         <button id="deck-sort-bpm" onclick="setTracklistSort('bpm')" class="text-right hover:text-bc-400">BPM</button>
                         <span class="text-right">T</span>
-                        <span class="text-center" title="單曲收藏">⭐</span>
+                        <span class="text-center" title="單曲收藏與播放清單">⭐/+</span>
                     </div>
                     <div id="drawer-track-list" class="space-y-0.5">
                         <!-- 動態注入多軌 -->
@@ -865,15 +899,10 @@
             </div>
 
             <div class="space-y-2 border-t border-studio-border pt-4">
-                <label class="text-xs font-mono font-semibold text-zinc-400">資料維護與匯出</label>
-                <div class="grid grid-cols-2 gap-2">
-                    <button onclick="startSync(true)" class="py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200">
-                        🔄 強制重新掃描 30 天
-                    </button>
-                    <button id="btn-settings-export-csv" onclick="exportStarredCsv()" class="py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-amber-400">
-                        📥 匯出 ⭐ 收藏 (CSV)
-                    </button>
-                </div>
+                <label class="text-xs font-mono font-semibold text-zinc-400">資料維護</label>
+                <button onclick="startSync(true)" class="w-full py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200 transition">
+                    🔄 強制重新掃描 30 天
+                </button>
             </div>
 
             <div class="space-y-2 border-t border-rose-950/60 pt-4">
@@ -900,13 +929,14 @@
             </div>
             <div class="space-y-1.5 text-xs sm:text-sm text-zinc-300 font-mono">
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Space</span><span class="text-right">播放 / 暫停</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">[ / ]</span><span class="text-right">上一首 / 下一首曲目（自動跨發行）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">[ / ]</span><span class="text-right">上一首 / 下一首曲目（自動跨發行；播放清單模式依清單順序連播）</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">← / →</span><span class="text-right">倒帶 10 秒 / 快轉 10 秒</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">1 / 2 / 3</span><span class="text-right">快速跳轉至 1/3、1/2、2/3</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">↑ / ↓ / J / K</span><span class="text-right">向上 / 向下 選取發行</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Enter</span><span class="text-right">播放選取發行（清單版面為展開／收合）</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">L</span><span class="text-right">切換發行 已聽 / 未聽 狀態</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">S</span><span class="text-right">收藏 / 取消收藏目前播放曲目（單軌發行可直接收藏）</span></div>
+                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">P</span><span class="text-right">開啟「加入播放清單」小框（即時新建或加入指定播放清單，重複加入會提醒）</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">O</span><span class="text-right">在 Bandcamp 原站開啟發行頁面</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">M</span><span class="text-right">靜音切換</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">T</span><span class="text-right">基準校正頁籤內打拍測速（Tap Tempo）</span></div>
@@ -930,11 +960,60 @@
         </div>
     </div>
 
+    <!-- 加入播放清單跳出小框 -->
+    <div id="playlist-add-popup" onclick="if (event.target === this) closeAddToPlaylistPopup()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-sm w-full p-4 space-y-3 shadow-2xl">
+            <div class="flex items-start justify-between gap-2 border-b border-studio-border pb-2.5">
+                <div class="min-w-0 flex-1">
+                    <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">
+                        <span>📋</span> 加入播放清單
+                    </h3>
+                    <div id="playlist-add-track-label" class="text-[11px] font-mono text-zinc-400 truncate mt-0.5"></div>
+                </div>
+                <button id="playlist-add-close-btn" type="button" onclick="closeAddToPlaylistPopup()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
+            </div>
+
+            <div id="playlist-add-feedback" class="hidden px-3 py-2 rounded-xl text-xs font-mono leading-snug"></div>
+
+            <div id="playlist-add-list" class="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-0.5">
+                <!-- 動態渲染播放清單列表 -->
+            </div>
+
+            <div class="pt-2.5 border-t border-studio-border space-y-1.5">
+                <label for="playlist-add-create-input" class="block text-[11px] font-mono text-zinc-400">即時新增播放清單並加入</label>
+                <div class="flex items-center gap-1.5">
+                    <input id="playlist-add-create-input" type="text" maxlength="60" placeholder="輸入新播放清單名稱..."
+                           class="flex-1 min-w-0 bg-studio-950 border border-studio-border rounded-xl px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono">
+                    <button id="playlist-add-create-btn" type="button" onclick="submitCreateAndAddPlaylist()" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition whitespace-nowrap flex-shrink-0">
+                        建立並加入
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 建立 / 重新命名播放清單 Modal -->
+    <div id="playlist-name-modal" onclick="if (event.target === this) closePlaylistNameModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-studio-border pb-2.5">
+                <h3 id="playlist-name-modal-title" class="font-bold text-sm text-amber-300 flex items-center gap-1.5">📋 新增播放清單</h3>
+                <button id="playlist-name-cancel-btn" type="button" onclick="closePlaylistNameModal()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
+            </div>
+            <div id="playlist-name-feedback" class="hidden px-3 py-2 rounded-xl text-xs font-mono bg-rose-500/15 border border-rose-500/40 text-rose-300"></div>
+            <input id="playlist-name-input" type="text" maxlength="60" placeholder="請輸入播放清單名稱（最多 60 字）"
+                   class="w-full bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono">
+            <div class="flex items-center justify-end gap-2 pt-1">
+                <button type="button" onclick="closePlaylistNameModal()" class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition">取消</button>
+                <button id="playlist-name-submit-btn" type="button" onclick="submitPlaylistNameModal()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition">確認</button>
+            </div>
+        </div>
+    </div>
+
     <!-- JavaScript 核心控制邏輯
          HTML Markup Map (search by DOM id above):
          - Top Nav, Filters, Source Filter, Sync Popover & View Switcher: <header>, #source-filter-select, #sync-popover, #view-mode-switcher, #top-banners-stack
-         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #main-content, #player-dock, #bpm-panel, #deck-key-editor
-         - Settings & Help Modals: #settings-modal, #help-modal
+         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #sidebar-playlists-panel, #main-content, #player-dock, #bpm-panel, #deck-key-editor
+         - Settings, Help & Playlist Popups: #settings-modal, #help-modal, #playlist-add-popup, #playlist-name-modal
 
          Section Map (search "// === [SECTION" for instant jump):
          [SECTION 1] Global State, Audition History & Completeness Helpers
@@ -984,6 +1063,25 @@
         const analyzerPendingJobs = new Map();
         const activeAnalysisStages = new Map();
         const tabChannelId = Math.random().toString(36).substring(2);
+        const MAX_PLAYLIST_NAME_LEN = 60;
+        let playlistsData = [];
+        let playlistPopupTarget = null;
+        let activeStarredPlaylistId = null;
+        let activePlaylistDetail = null;
+        let activePlaylistQueue = null;
+        let selectedExportTarget = 'all';
+        let playlistNameModalMode = 'create';
+        let playlistRenameTargetId = null;
+        let draggedPlaylistItemId = null;
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
 
         const CAMELOT_TO_MUSICAL_UI = {
             '1A': 'Ab minor',  '1B': 'B major',
@@ -1236,7 +1334,17 @@
         }
 
         function resolveReleaseById(relId) {
-            return findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            const found = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
+            if (found) return found;
+            if (activePlaylistDetail && Array.isArray(activePlaylistDetail.items)) {
+                const match = activePlaylistDetail.items.find(it => it && it.release && Number(it.release.id) === Number(relId));
+                if (match) return match.release;
+            }
+            if (activePlaylistQueue && Array.isArray(activePlaylistQueue.items)) {
+                const match = activePlaylistQueue.items.find(it => it && it.release && Number(it.release.id) === Number(relId));
+                if (match) return match.release;
+            }
+            return null;
         }
 
         function isMiniWaveformVisible(canvas) {
@@ -3551,6 +3659,10 @@
                 closePlayer();
             } else if (msg.action === 'UPDATE_STATE') {
                 fetchReleases();
+                fetchPlaylists();
+                if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                    fetchActivePlaylistDetail(activeStarredPlaylistId);
+                }
             }
         };
 
@@ -3570,12 +3682,15 @@
             initFloatingDeckPrefs();
             initAudioEvents();
             fetchReleases();
+            fetchPlaylists();
             checkAuthStatus();
             setupKeyboard();
             setupSearch();
             setupNetworkListeners();
             setupProgressBar();
             setupCustomBpmInputDefense();
+            setupPlaylistAddInputDefense();
+            setupPlaylistNameInputDefense();
             setupWeekScrollSpy();
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) {
@@ -3913,8 +4028,104 @@
             }
         }
 
+        function syncDeckPlaylistBadge() {
+            const badge = document.getElementById('deck-playlist-badge');
+            if (!badge) return;
+            if (activePlaylistQueue && activePlaylistQueue.playlistName) {
+                badge.innerText = `📋 ${activePlaylistQueue.playlistName}`;
+                badge.title = `播放清單佇列：${activePlaylistQueue.playlistName}`;
+                badge.classList.remove('hidden');
+            } else {
+                badge.innerText = '';
+                badge.classList.add('hidden');
+            }
+        }
+
+        function syncActivePlaylistQueueFromDetail(detail) {
+            if (!activePlaylistQueue || !detail || !detail.playlist) return;
+            if (Number(activePlaylistQueue.playlistId) !== Number(detail.playlist.id)) return;
+            const prevIdx = Number(activePlaylistQueue.currentIndex || 0);
+            const prevItemId = activePlaylistQueue.currentItemId;
+            const nextItems = Array.isArray(detail.items) ? detail.items.slice() : [];
+            activePlaylistQueue.playlistName = detail.playlist.name;
+            activePlaylistQueue.items = nextItems;
+            if (prevItemId !== null && prevItemId !== undefined) {
+                const foundIdx = nextItems.findIndex(it => Number(it.item_id) === Number(prevItemId));
+                if (foundIdx !== -1) {
+                    activePlaylistQueue.currentIndex = foundIdx;
+                } else {
+                    // Currently playing track was removed from playlist: keep audio playing uninterrupted;
+                    // mark currentItemId=null so next step advances seamlessly from clamped cursor.
+                    activePlaylistQueue.currentItemId = null;
+                    activePlaylistQueue.currentIndex = Math.max(0, Math.min(prevIdx, nextItems.length));
+                }
+            } else {
+                activePlaylistQueue.currentIndex = Math.max(0, Math.min(prevIdx, nextItems.length));
+            }
+            syncDeckPlaylistBadge();
+            if (activeRelease) {
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+        }
+
+        function stepPlaylistQueue(direction) {
+            if (!activePlaylistQueue) return false;
+            const items = Array.isArray(activePlaylistQueue.items) ? activePlaylistQueue.items : [];
+            if (items.length === 0) {
+                triggerHUD('📋', direction > 0 ? '已達播放清單最末首' : '已達播放清單第一首');
+                return true;
+            }
+            let startIdx;
+            if (activePlaylistQueue.currentItemId !== null && activePlaylistQueue.currentItemId !== undefined) {
+                const foundIdx = items.findIndex(it => Number(it.item_id) === Number(activePlaylistQueue.currentItemId));
+                const baseIdx = foundIdx !== -1 ? foundIdx : Math.max(0, Math.min(Number(activePlaylistQueue.currentIndex || 0), items.length - 1));
+                startIdx = baseIdx + direction;
+            } else {
+                const baseIdx = Number(activePlaylistQueue.currentIndex || 0);
+                startIdx = direction > 0 ? baseIdx : baseIdx - 1;
+            }
+
+            for (let idx = startIdx; idx >= 0 && idx < items.length; idx += direction) {
+                const cand = items[idx];
+                if (cand && cand.track && cand.track.stream_url && cand.release) {
+                    activePlaylistQueue.currentItemId = cand.item_id;
+                    activePlaylistQueue.currentIndex = idx;
+                    playRelease(cand.release, Number(cand.track_index), { preservePlaylistQueue: true });
+                    triggerHUD(direction > 0 ? '⏭' : '⏮', `${activePlaylistQueue.playlistName}: #${idx + 1}`);
+                    if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                        renderSpecificPlaylistView();
+                    }
+                    return true;
+                }
+            }
+            triggerHUD('📋', direction > 0 ? '已達播放清單最末首' : '已達播放清單第一首');
+            return true;
+        }
+
+        function playPlaylistQueueItem(itemId) {
+            if (!activePlaylistQueue) return;
+            const items = Array.isArray(activePlaylistQueue.items) ? activePlaylistQueue.items : [];
+            const idx = items.findIndex(it => Number(it.item_id) === Number(itemId));
+            if (idx === -1) return;
+            const target = items[idx];
+            if (!target.track || !target.track.stream_url) {
+                triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽');
+                return;
+            }
+            activePlaylistQueue.currentItemId = target.item_id;
+            activePlaylistQueue.currentIndex = idx;
+            playRelease(target.release, Number(target.track_index), { preservePlaylistQueue: true });
+            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                renderSpecificPlaylistView();
+            }
+        }
+
         function playPrevTrack() {
             if (!activeRelease) return;
+            if (activePlaylistQueue) {
+                stepPlaylistQueue(-1);
+                return;
+            }
             const tracks = activeRelease.tracks || [];
             // 1. 依目前清單檢視順序在當前發行內向前尋找有串流的曲目
             if (tracks.length > 1) {
@@ -3936,6 +4147,10 @@
 
         function playNextTrack() {
             if (!activeRelease) return;
+            if (activePlaylistQueue) {
+                stepPlaylistQueue(1);
+                return;
+            }
             const tracks = activeRelease.tracks || [];
             // 1. 依目前清單檢視順序在當前發行內向後尋找有串流的曲目
             if (tracks.length > 1) {
@@ -4362,14 +4577,21 @@
             return `<span class="release-source-badge inline-flex items-center px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Mail" title="Release Source: Mail">Mail</span>`;
         }
 
-        const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_32px]';
-        const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_40px_24px]';
+        const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_60px]';
+        const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_40px_44px]';
 
         function buildTrackStarButtonHtml(relId, trackIdx, isStarred, extraClass) {
             const starred = Boolean(isStarred);
             const toneCls = starred ? 'text-amber-400' : 'text-zinc-500 hover:text-amber-400';
             const titleText = starred ? '取消收藏此單曲' : '收藏此單曲';
             return `<button type="button" data-release-id="${relId}" data-orig-track-idx="${trackIdx}" onclick="event.stopPropagation(); toggleTrackStar(${relId}, ${trackIdx})" class="${extraClass} ${toneCls} transition flex-shrink-0 cursor-pointer" title="${titleText}">${starred ? '⭐' : '☆'}</button>`;
+        }
+
+        function buildTrackPlaylistButtonHtml(relId, trackIdx, playlistIds, extraClass) {
+            const count = Array.isArray(playlistIds) ? playlistIds.length : 0;
+            const toneCls = count > 0 ? 'text-bc-400 hover:text-bc-300 font-bold' : 'text-zinc-500 hover:text-bc-400';
+            const titleText = count > 0 ? `加入播放清單（已收錄於 ${count} 份清單）` : '加入播放清單';
+            return `<button type="button" data-release-id="${relId}" data-orig-track-idx="${trackIdx}" data-playlist-count="${count}" onclick="event.stopPropagation(); openAddToPlaylistPopup(${relId}, ${trackIdx})" class="${extraClass} ${toneCls} transition flex-shrink-0 cursor-pointer font-mono" title="${titleText}">+</button>`;
         }
 
         function buildReleaseListElement(rel) {
@@ -4418,6 +4640,7 @@
                             const k1Text = meta.key1 ? formatPrimaryKeyLabel(meta.key1, isLockedKey, '—') : '—';
                             const k1Tooltip = formatPrimaryKeyTooltip(meta.key1, meta.key2, isLockedKey);
                             const starBtnHtml = buildTrackStarButtonHtml(rel.id, origIdx, Boolean(t.is_starred), 'list-track-star-btn w-7 h-7 rounded-lg flex items-center justify-center text-sm hover:bg-studio-800');
+                            const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, origIdx, t.playlist_ids, 'list-track-playlist-btn w-7 h-7 rounded-lg flex items-center justify-center text-sm hover:bg-studio-800');
 
                             if (!isPlayable) {
                                 return `
@@ -4434,7 +4657,7 @@
                                             <span class="list-track-k1 text-base whitespace-nowrap">—</span>
                                         </div>
                                         <span class="text-right font-mono text-xs">${formatTime(t.duration)}</span>
-                                        <div class="flex items-center justify-center">${starBtnHtml}</div>
+                                        <div class="flex items-center justify-center gap-0.5">${starBtnHtml}${playlistBtnHtml}</div>
                                     </div>
                                 `;
                             }
@@ -4458,7 +4681,7 @@
                                         <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-base font-bold leading-none whitespace-nowrap" title="${k1Tooltip}">${k1Text}</span>
                                     </div>
                                     <span class="text-right font-mono text-xs text-zinc-400">${formatTime(t.duration)}</span>
-                                    <div class="flex items-center justify-center">${starBtnHtml}</div>
+                                    <div class="flex items-center justify-center gap-0.5">${starBtnHtml}${playlistBtnHtml}</div>
                                 </div>
                             `;
                         }).join('')}
@@ -4524,6 +4747,11 @@
 
         // 渲染主畫面黑膠卡片流 / 清單流
         function renderAccordion() {
+            syncStarredPlaylistNavigationUI();
+            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                renderSpecificPlaylistView();
+                return;
+            }
             const main = document.getElementById('main-content');
             if (releasesData.length === 0) {
                 main.innerHTML = `
@@ -4624,6 +4852,7 @@
                                     const isPlayable = Boolean(t.stream_url);
                                     const isPlayed = isTrackPlayed(rel.id, tIdx);
                                     const starBtnHtml = buildTrackStarButtonHtml(rel.id, tIdx, Boolean(t.is_starred), 'card-track-star-btn px-1 text-xs leading-none');
+                                    const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, tIdx, t.playlist_ids, 'card-track-playlist-btn px-1 text-xs leading-none');
 
                                     if (!isPlayable) {
                                         return `
@@ -4636,6 +4865,7 @@
                                                 <div class="flex items-center space-x-1.5 text-[11px] text-zinc-600 font-mono flex-shrink-0 ml-1">
                                                     <span>無試聽 🔒</span>
                                                     ${starBtnHtml}
+                                                    ${playlistBtnHtml}
                                                 </div>
                                             </div>
                                         `;
@@ -4660,6 +4890,7 @@
                                                 <span>${formatTime(t.duration)}</span>
                                                 <span class="track-play-icon w-3 text-center text-[10px] ${isCurrentPlaying ? 'text-bc-400 font-bold' : 'text-zinc-500'}">${isCurrentPlaying && !audio.paused ? '⏸' : '▶'}</span>
                                                 ${starBtnHtml}
+                                                ${playlistBtnHtml}
                                             </div>
                                         </div>
                                     `;
@@ -4840,7 +5071,11 @@
             return -1;
         }
 
-        function playRelease(rel, trackIdx = null) {
+        function playRelease(rel, trackIdx = null, opts = {}) {
+            if (!opts || !opts.preservePlaylistQueue) {
+                activePlaylistQueue = null;
+            }
+            syncDeckPlaylistBadge();
             if (trackIdx === null || trackIdx === undefined) {
                 if (currentFilter === 'starred') {
                     const starredPlayableIdx = getFirstStarredPlayableTrackIndex(rel);
@@ -4975,8 +5210,69 @@
         function renderMultiTrackDrawer(rel, activeIdx) {
             const drawerTitle = document.getElementById('drawer-release-title');
             const drawerList = document.getElementById('drawer-track-list');
-            if (drawerTitle) drawerTitle.innerText = `${rel.artist} - ${rel.title}`;
             if (!drawerList) return;
+
+            if (activePlaylistQueue) {
+                const qItems = Array.isArray(activePlaylistQueue.items) ? activePlaylistQueue.items : [];
+                if (drawerTitle) {
+                    drawerTitle.innerText = `📋 ${activePlaylistQueue.playlistName} (${qItems.length} 首)`;
+                }
+                if (qItems.length === 0) {
+                    drawerList.innerHTML = `<div class="text-xs deck-muted font-mono py-1">此播放清單目前無其他曲目</div>`;
+                    return;
+                }
+                drawerList.innerHTML = qItems.map((item, qIdx) => {
+                    const itemRel = item.release || {};
+                    const t = item.track || {};
+                    const tidx = Number(item.track_index);
+                    const isPlayable = Boolean(t.stream_url);
+                    const isCurrent = activePlaylistQueue.currentItemId !== null && Number(item.item_id) === Number(activePlaylistQueue.currentItemId);
+                    const compState = getTrackCompletenessState(t);
+                    const starBtnHtml = buildTrackStarButtonHtml(itemRel.id, tidx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none');
+                    const playlistBtnHtml = buildTrackPlaylistButtonHtml(itemRel.id, tidx, t.playlist_ids, 'deck-track-playlist-btn text-center text-xs leading-none px-0.5');
+                    const label = `${t.title || ''}${itemRel.artist ? ` — ${itemRel.artist}` : ''}`;
+
+                    if (!isPlayable) {
+                        return `
+                            <div data-queue-item-id="${item.item_id}" data-queue-current="false" data-release-id="${itemRel.id}" data-orig-track-idx="${tidx}" data-track-completeness="unanalyzed" data-track-queued="false"
+                                 onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"
+                                 class="grid ${DECK_TRACK_GRID_CLS} gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-not-allowed text-zinc-600 select-none">
+                                <span>${qIdx + 1}</span>
+                                <span class="truncate" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+                                <span class="deck-track-key text-center">---</span>
+                                <span class="text-right">---</span>
+                                <span class="text-right">🔒</span>
+                                <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                            </div>
+                        `;
+                    }
+
+                    const isLockedKey = Boolean(t.key_locked);
+                    const k1Text = formatPrimaryKeyLabel(t.key1, isLockedKey, '---');
+                    const k1Tooltip = formatPrimaryKeyTooltip(t.key1, t.key2, isLockedKey);
+                    const bpmCell = t.bpm ? `${Math.round(t.bpm)}` : '---';
+                    const rowClass = isCurrent
+                        ? 'bg-bc-500/20 text-bc-400 font-bold border border-bc-500/35'
+                        : 'hover:bg-white/5 deck-primary-text';
+                    const compTooltip = (COMPLETENESS_META[compState] || COMPLETENESS_META.unanalyzed).trackLabel;
+
+                    return `
+                        <div data-queue-item-id="${item.item_id}" data-queue-current="${isCurrent ? 'true' : 'false'}" data-release-id="${itemRel.id}" data-orig-track-idx="${tidx}" data-track-completeness="${compState}" data-track-queued="false"
+                             onclick="playPlaylistQueueItem(${item.item_id})"
+                             class="grid ${DECK_TRACK_GRID_CLS} gap-1 items-center px-1.5 py-1 rounded-lg text-[11px] font-mono transition cursor-pointer ${rowClass}">
+                            <span class="flex items-center gap-1">${getCompletenessDotHtml(compState, compTooltip)}<span>${qIdx + 1}</span></span>
+                            <span class="truncate" title="${escapeHtml(label)}">${escapeHtml(label)}</span>
+                            <span class="deck-track-key text-center text-[10px]" title="${escapeHtml(k1Tooltip)}">${k1Text}</span>
+                            <span class="text-right">${bpmCell}</span>
+                            <span class="text-right deck-muted text-[10px]">${formatTime(t.duration)}</span>
+                            <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                        </div>
+                    `;
+                }).join('');
+                return;
+            }
+
+            if (drawerTitle) drawerTitle.innerText = `${rel.artist} - ${rel.title}`;
 
             const tracks = rel.tracks || [];
             if (tracks.length === 0) {
@@ -4999,6 +5295,7 @@
                 );
 
                 const starBtnHtml = buildTrackStarButtonHtml(rel.id, idx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none');
+                const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, idx, t.playlist_ids, 'deck-track-playlist-btn text-center text-xs leading-none px-0.5');
                 if (!isPlayable) {
                     return `
                         <div data-orig-track-idx="${idx}" data-track-completeness="unanalyzed" data-track-queued="false"
@@ -5009,7 +5306,7 @@
                             <span class="deck-track-key text-center">---</span>
                             <span class="text-right">---</span>
                             <span class="text-right">🔒</span>
-                            ${starBtnHtml}
+                            <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
                         </div>
                     `;
                 }
@@ -5041,7 +5338,7 @@
                         <span class="deck-track-key text-center text-[10px]" title="${k1Tooltip}">${k1Text}</span>
                         <span class="text-right">${bpmCell}</span>
                         <span class="text-right deck-muted text-[10px]">${formatTime(t.duration)}</span>
-                        ${starBtnHtml}
+                        <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
                     </div>
                 `;
             }).join('');
@@ -5073,6 +5370,8 @@
             audio.src = '';
             resetTrackAuditionTimer();
             activeRelease = null;
+            activePlaylistQueue = null;
+            syncDeckPlaylistBadge();
             syncActiveListMiniWaveform(null, true);
             updateCardHighlights();
         }
@@ -5087,6 +5386,7 @@
             if (activeRelease && activeRelease.id === id) {
                 const activeTrack = getActiveTrackObj();
                 updateDockStarButton(Boolean(activeTrack && activeTrack.is_starred), id, activeTrackIndex);
+                updateDockPlaylistButton(id, activeTrackIndex, activeTrack && activeTrack.playlist_ids);
                 const listenBtn = document.getElementById('dock-btn-listen');
                 if (listenBtn) {
                     listenBtn.innerHTML = checked ? DOCK_ICON_CHECKED : DOCK_ICON_UNCHECKED;
@@ -5120,6 +5420,17 @@
                             btn.classList.toggle('text-amber-400', trStarred);
                             btn.classList.toggle('text-zinc-500', !trStarred);
                             btn.title = trStarred ? '取消收藏此單曲' : '收藏此單曲';
+                        }
+                    });
+                    card.querySelectorAll('.card-track-playlist-btn[data-orig-track-idx], .list-track-playlist-btn[data-orig-track-idx]').forEach(btn => {
+                        const idx = parseInt(btn.dataset.origTrackIdx, 10);
+                        if (!isNaN(idx) && relObj.tracks[idx]) {
+                            const pCount = Array.isArray(relObj.tracks[idx].playlist_ids) ? relObj.tracks[idx].playlist_ids.length : 0;
+                            btn.dataset.playlistCount = String(pCount);
+                            btn.classList.toggle('text-bc-400', pCount > 0);
+                            btn.classList.toggle('font-bold', pCount > 0);
+                            btn.classList.toggle('text-zinc-500', pCount === 0);
+                            btn.title = pCount > 0 ? `加入播放清單（已收錄於 ${pCount} 份清單）` : '加入播放清單';
                         }
                     });
                 }
@@ -5182,6 +5493,21 @@
             }
         }
 
+        function updateDockPlaylistButton(relId = null, trackIdx = null, playlistIds = null) {
+            const btn = document.getElementById('dock-btn-playlist');
+            if (!btn) return;
+            const count = Array.isArray(playlistIds) ? playlistIds.length : 0;
+            btn.dataset.playlistCount = String(count);
+            btn.className = count > 0
+                ? "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-bc-400 hover:text-bc-300 hover:bg-white/10 font-mono text-base font-bold transition"
+                : "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-base font-bold transition";
+            btn.title = count > 0 ? `加入播放清單 (P)（已收錄於 ${count} 份清單）` : '加入播放清單 (P)';
+            if (relId !== null) {
+                const targetIdx = trackIdx !== null ? trackIdx : activeTrackIndex;
+                btn.onclick = () => openAddToPlaylistPopup(relId, targetIdx);
+            }
+        }
+
         function applyTrackStarPayload(targetRel, data) {
             if (!targetRel || !data) return;
             targetRel.tracks = data.tracks;
@@ -5190,9 +5516,830 @@
             targetRel.is_listened = data.is_listened;
         }
 
+        async function fetchPlaylists() {
+            try {
+                const res = await fetch('/api/playlists', { cache: 'no-store' });
+                if (!res.ok) return playlistsData;
+                const data = await res.json();
+                playlistsData = Array.isArray(data.playlists) ? data.playlists : [];
+                if (activeStarredPlaylistId !== null && !playlistsData.some(p => Number(p.id) === Number(activeStarredPlaylistId))) {
+                    activeStarredPlaylistId = null;
+                    activePlaylistDetail = null;
+                }
+                if (isPlaylistAddPopupOpen()) {
+                    renderAddToPlaylistPopup();
+                }
+                syncStarredPlaylistNavigationUI();
+                syncStarredExportUI();
+                return playlistsData;
+            } catch (err) {
+                console.error('fetchPlaylists error:', err);
+                return playlistsData;
+            }
+        }
+
+        function computeTotalStarredTracksCount() {
+            let total = 0;
+            for (const w of (releasesData || [])) {
+                for (const r of (w.releases || [])) {
+                    total += getReleaseStarredCount(r);
+                }
+            }
+            return total;
+        }
+
+        function syncStarredPlaylistNavigationUI() {
+            const inStarred = currentFilter === 'starred';
+            const inSpecificPlaylist = inStarred && activeStarredPlaylistId !== null;
+            const sidebarPanel = document.getElementById('sidebar-playlists-panel');
+            const mobileBar = document.getElementById('mobile-playlists-bar');
+            const weeksScroll = document.getElementById('timeline-weeks-scroll');
+            const viewSwitcher = document.getElementById('view-mode-switcher');
+            const loadMoreContainer = document.getElementById('load-more-container');
+
+            if (sidebarPanel) sidebarPanel.classList.toggle('hidden', !inStarred);
+            if (mobileBar) mobileBar.classList.toggle('hidden', !inStarred);
+            if (weeksScroll) weeksScroll.classList.toggle('hidden', inSpecificPlaylist);
+            if (viewSwitcher) viewSwitcher.classList.toggle('hidden', inSpecificPlaylist);
+            if (loadMoreContainer && inSpecificPlaylist) loadMoreContainer.classList.add('hidden');
+
+            const allBtn = document.getElementById('btn-pl-nav-all');
+            if (allBtn) {
+                const isAllActive = inStarred && activeStarredPlaylistId === null;
+                allBtn.className = isAllActive
+                    ? 'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-amber-500/50 bg-amber-500/15 text-amber-200 text-xs font-mono font-bold transition'
+                    : 'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border border-transparent hover:bg-studio-800 text-zinc-300 hover:text-white text-xs font-mono font-semibold transition';
+            }
+
+            const allCountEl = document.getElementById('sidebar-all-starred-count');
+            const totalStarred = computeTotalStarredTracksCount();
+            if (allCountEl) {
+                allCountEl.innerText = String(totalStarred);
+            }
+
+            const listEl = document.getElementById('sidebar-playlists-list');
+            if (listEl) {
+                if (!playlistsData || playlistsData.length === 0) {
+                    listEl.innerHTML = `<div class="text-[11px] font-mono text-zinc-500 py-2 px-2 text-center">尚無自訂播放清單</div>`;
+                } else {
+                    listEl.innerHTML = playlistsData.map(pl => {
+                        const isActive = inSpecificPlaylist && Number(activeStarredPlaylistId) === Number(pl.id);
+                        const rowCls = isActive
+                            ? 'bg-bc-500/15 border-bc-500/50 text-bc-300 font-bold'
+                            : 'border-transparent hover:bg-studio-800 text-zinc-300 hover:text-white';
+                        return `
+                            <div class="group flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-mono transition ${rowCls}">
+                                <button type="button" data-nav-playlist-id="${pl.id}" data-active-playlist="${isActive ? 'true' : 'false'}"
+                                        onclick="selectStarredPlaylist(${pl.id})"
+                                        class="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-left">
+                                    <span class="truncate" title="${escapeHtml(pl.name)}">${escapeHtml(pl.name)}</span>
+                                    <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-studio-950/70 text-zinc-400 flex-shrink-0">${pl.track_count}</span>
+                                </button>
+                                <button type="button" data-rename-playlist-id="${pl.id}" onclick="event.stopPropagation(); openRenamePlaylistModal(${pl.id})"
+                                        class="p-1 rounded-md text-zinc-500 hover:text-bc-300 hover:bg-studio-750 transition text-[10px] flex-shrink-0" title="重新命名">✏️</button>
+                                <button type="button" data-delete-playlist-id="${pl.id}" onclick="event.stopPropagation(); deletePlaylistWithConfirm(${pl.id})"
+                                        class="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-studio-750 transition text-[10px] flex-shrink-0" title="刪除播放清單">🗑️</button>
+                            </div>
+                        `;
+                    }).join('');
+                }
+            }
+
+            const chipsEl = document.getElementById('mobile-playlists-chips');
+            if (chipsEl) {
+                const allActiveCls = (inStarred && activeStarredPlaylistId === null)
+                    ? 'bg-amber-500 text-studio-950 font-bold'
+                    : 'bg-studio-850 text-zinc-300 hover:bg-studio-800';
+                const allChip = `<button type="button" onclick="selectStarredPlaylist(null)" class="px-2.5 py-1 rounded-lg text-xs font-mono transition ${allActiveCls}">⭐ 全部收藏 (${totalStarred})</button>`;
+                const plChips = (playlistsData || []).map(pl => {
+                    const active = inSpecificPlaylist && Number(activeStarredPlaylistId) === Number(pl.id);
+                    const cls = active
+                        ? 'bg-bc-500 text-white font-bold'
+                        : 'bg-studio-850 text-zinc-300 hover:bg-studio-800';
+                    return `<button type="button" onclick="selectStarredPlaylist(${pl.id})" class="px-2.5 py-1 rounded-lg text-xs font-mono transition ${cls}">${escapeHtml(pl.name)} (${pl.track_count})</button>`;
+                }).join('');
+                chipsEl.innerHTML = allChip + plChips;
+            }
+        }
+
+        async function fetchActivePlaylistDetail(playlistId) {
+            if (playlistId === null || playlistId === undefined) {
+                activePlaylistDetail = null;
+                return null;
+            }
+            try {
+                const res = await fetch(`/api/playlists/${playlistId}`, { cache: 'no-store' });
+                if (!res.ok) {
+                    if (res.status === 404) {
+                        activeStarredPlaylistId = null;
+                        activePlaylistDetail = null;
+                        syncStarredPlaylistNavigationUI();
+                        renderAccordion();
+                    }
+                    return null;
+                }
+                const data = await res.json();
+                syncActivePlaylistQueueFromDetail(data);
+                if (Number(activeStarredPlaylistId) === Number(playlistId)) {
+                    activePlaylistDetail = data;
+                    renderSpecificPlaylistView();
+                }
+                return data;
+            } catch (err) {
+                console.error('fetchActivePlaylistDetail error:', err);
+                return null;
+            }
+        }
+
+        async function selectStarredPlaylist(playlistId) {
+            activeStarredPlaylistId = (playlistId === null || playlistId === undefined) ? null : Number(playlistId);
+            selectedExportTarget = activeStarredPlaylistId === null ? 'all' : `playlist:${activeStarredPlaylistId}`;
+            syncStarredPlaylistNavigationUI();
+            syncStarredExportUI();
+            if (activeStarredPlaylistId === null) {
+                activePlaylistDetail = null;
+                await fetchReleases({ preserveAnchor: false });
+            } else {
+                await fetchActivePlaylistDetail(activeStarredPlaylistId);
+            }
+        }
+
+        function isSpecificPlaylistFiltered() {
+            return Boolean((currentQuery || '').trim()) || currentSourceFilter !== 'all';
+        }
+
+        function filterPlaylistItems(items) {
+            const q = String(currentQuery || '').trim().toLowerCase();
+            const src = currentSourceFilter || 'all';
+            return (items || []).filter(item => {
+                const rel = item.release || {};
+                const tr = item.track || {};
+                if (src === 'feed' && rel.source !== 'Bandcamp Feed') return false;
+                if (src === 'mail' && rel.source !== 'Mail') return false;
+                if (q) {
+                    const hay = `${tr.title || ''} ${rel.title || ''} ${rel.artist || ''}`.toLowerCase();
+                    if (!hay.includes(q)) return false;
+                }
+                return true;
+            });
+        }
+
+        function renderSpecificPlaylistView() {
+            const main = document.getElementById('main-content');
+            if (!main) return;
+            syncStarredPlaylistNavigationUI();
+            if (!activePlaylistDetail || !activePlaylistDetail.playlist) {
+                main.innerHTML = `<div class="text-center py-24 text-zinc-500 font-mono text-xs">正在載入播放清單...</div>`;
+                return;
+            }
+
+            const pl = activePlaylistDetail.playlist;
+            const allItems = Array.isArray(activePlaylistDetail.items) ? activePlaylistDetail.items : [];
+            const filtered = filterPlaylistItems(allItems);
+            const isFiltered = isSpecificPlaylistFiltered();
+            const playableCount = allItems.filter(it => it && it.track && it.track.stream_url).length;
+            flatCards = [];
+
+            const headerHtml = `
+                <div id="playlist-view-header" data-playlist-id="${pl.id}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-studio-900/85 border border-bc-500/35 glass-panel shadow-lg">
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-lg">📋</span>
+                            <h2 id="playlist-view-title" class="text-lg font-extrabold text-zinc-100 truncate">${escapeHtml(pl.name)}</h2>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded-lg bg-studio-800 border border-studio-border text-zinc-300 flex-shrink-0">${allItems.length} 首單曲</span>
+                            ${playableCount < allItems.length ? `<span class="text-[11px] font-mono text-zinc-400 flex-shrink-0">(${playableCount} 首可試聽)</span>` : ''}
+                        </div>
+                        ${isFiltered ? `<div class="text-[11px] font-mono text-amber-300">已套用篩選顯示 ${filtered.length} / ${allItems.length} 首（篩選狀態下暫停手動調序，匯出仍輸出完整清單）</div>` : ''}
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <button id="btn-playlist-play-all" type="button" onclick="playSpecificPlaylist(${pl.id})"
+                                class="px-3.5 py-1.5 rounded-xl bg-bc-500 hover:bg-bc-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5">
+                            <span>▶</span> 播放清單
+                        </button>
+                        <button id="btn-playlist-header-rename" type="button" onclick="openRenamePlaylistModal(${pl.id})"
+                                class="px-3 py-1.5 rounded-xl bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-zinc-200 transition">
+                            ✏️ 重新命名
+                        </button>
+                        <button id="btn-playlist-header-delete" type="button" onclick="deletePlaylistWithConfirm(${pl.id})"
+                                class="px-3 py-1.5 rounded-xl bg-studio-850 hover:bg-rose-950/60 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-rose-300 transition">
+                            🗑️ 刪除清單
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            if (allItems.length === 0) {
+                main.innerHTML = `
+                    <div class="space-y-4">
+                        ${headerHtml}
+                        <div id="playlist-empty-state" class="text-center py-24 px-6 space-y-2.5 glass-panel rounded-3xl border border-dashed border-studio-border">
+                            <span class="text-3xl">📋</span>
+                            <div class="text-sm font-mono text-zinc-300">此播放清單尚無單曲</div>
+                            <div class="text-xs font-mono text-zinc-500">點擊任何單曲旁的「+」按鈕或於試聽時按快捷鍵 P，即可將單曲加入此播放清單。</div>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            if (filtered.length === 0) {
+                main.innerHTML = `
+                    <div class="space-y-4">
+                        ${headerHtml}
+                        <div id="playlist-empty-state" class="text-center py-20 px-6 space-y-2 glass-panel rounded-3xl border border-studio-border">
+                            <div class="text-sm font-mono text-zinc-300">目前搜尋或來源篩選條件下無符合的單曲</div>
+                            <div class="text-xs font-mono text-zinc-500">清除搜尋字詞或切換「全部來源」即可檢視全部 ${allItems.length} 首單曲。</div>
+                        </div>
+                    </div>
+                `;
+                return;
+            }
+
+            const PLAYLIST_ROW_GRID_CLS = 'grid-cols-[36px_minmax(200px,1.7fr)_68px_minmax(120px,1.5fr)_76px_52px_108px]';
+            const rowsHtml = filtered.map((item) => {
+                const rel = item.release || {};
+                const tr = item.track || {};
+                const tidx = Number(item.track_index);
+                const pos = Number(item.position);
+                const isPlayable = Boolean(tr.stream_url);
+                const isCur = isActiveTrack(rel.id, tidx);
+                const meta = resolveTrackDisplayMeta(rel, tr);
+                const bpmText = formatInlineBpmValue(meta.bpm) || '—';
+                const isLockedKey = Boolean(tr.key_locked);
+                const k1Text = meta.key1 ? formatPrimaryKeyLabel(meta.key1, isLockedKey, '—') : '—';
+                const k1Tooltip = formatPrimaryKeyTooltip(meta.key1, meta.key2, isLockedKey);
+                const upDisabled = isFiltered || pos <= 0;
+                const downDisabled = isFiltered || pos >= allItems.length - 1;
+                const reorderTitle = isFiltered ? '篩選狀態下暫停調整順序' : '';
+                const rowTone = isCur
+                    ? 'bg-bc-500/15 border-bc-500/45 text-bc-200'
+                    : (isPlayable ? 'bg-studio-900/80 border-studio-border hover:border-bc-500/40 text-zinc-200' : 'bg-studio-900/50 border-studio-border/70 text-zinc-500');
+
+                return `
+                    <div class="playlist-track-row grid ${PLAYLIST_ROW_GRID_CLS} gap-3 items-center px-3 py-2.5 rounded-2xl border transition ${rowTone}"
+                         data-item-id="${item.item_id}" data-position="${pos}" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" data-playable="${isPlayable ? 'true' : 'false'}"
+                         draggable="${isFiltered ? 'false' : 'true'}"
+                         ondragstart="onPlaylistRowDragStart(event, ${item.item_id})"
+                         ondragover="onPlaylistRowDragOver(event)"
+                         ondrop="onPlaylistRowDrop(event, ${item.item_id})">
+                        <span class="text-center font-mono text-xs text-zinc-400 font-bold select-none">${pos + 1}</span>
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            ${isPlayable
+                                ? `<button type="button" onclick="playSpecificPlaylist(${pl.id}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
+                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                                       <span class="absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition">${isCur && !audio.paused ? '⏸' : '▶'}</span>
+                                   </button>`
+                                : `<a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
+                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                                   </a>`
+                            }
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-1.5 min-w-0">
+                                    <span class="text-xs font-bold truncate ${isCur ? 'text-bc-300' : (isPlayable ? 'text-zinc-100' : 'text-zinc-400')}" title="${escapeHtml(tr.title || '')}">${escapeHtml(tr.title || '')}</span>
+                                    ${renderReleaseSourceBadgeHtml(rel)}
+                                    ${!isPlayable ? `<span class="text-[10px] font-mono text-zinc-500 flex-shrink-0">無試聽 🔒</span>` : ''}
+                                </div>
+                                <div class="flex items-center gap-1.5 text-[11px] text-zinc-400 truncate mt-0.5">
+                                    <span class="truncate">${escapeHtml(rel.artist || '')} · ${escapeHtml(rel.title || '')}</span>
+                                    <a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-zinc-500 hover:text-bc-400 flex-shrink-0" title="在 Bandcamp 開啟">↗</a>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="text-right font-mono text-sm font-bold whitespace-nowrap">${isPlayable ? bpmText : '—'}</span>
+                        <div class="min-w-0">${isPlayable ? buildListTrackWaveformHtml(rel.id, tidx, tr) : `<span class="text-[11px] font-mono text-zinc-600">無試聽軌</span>`}</div>
+                        <div class="flex items-center justify-center font-mono">
+                            <span class="px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-sm font-bold whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${isPlayable ? k1Text : '—'}</span>
+                        </div>
+                        <span class="text-right font-mono text-xs text-zinc-400">${formatTime(tr.duration)}</span>
+                        <div class="flex items-center justify-end gap-1">
+                            <button type="button" data-item-id="${item.item_id}" ${upDisabled ? 'disabled' : ''} onclick="movePlaylistItem(${item.item_id}, -1)"
+                                    class="playlist-move-up-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '上移一位'}">↑</button>
+                            <button type="button" data-item-id="${item.item_id}" ${downDisabled ? 'disabled' : ''} onclick="movePlaylistItem(${item.item_id}, 1)"
+                                    class="playlist-move-down-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '下移一位'}">↓</button>
+                            <button type="button" data-item-id="${item.item_id}" onclick="removePlaylistItem(${item.item_id})"
+                                    class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-zinc-400 hover:text-rose-300 transition" title="自此播放清單移除（保留 ⭐ 收藏）">✕</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            main.innerHTML = `
+                <div class="space-y-4">
+                    ${headerHtml}
+                    <div id="playlist-track-list" class="space-y-2">
+                        <div class="grid ${PLAYLIST_ROW_GRID_CLS} gap-3 items-center px-3 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/60 select-none">
+                            <span class="text-center">#</span>
+                            <span>單曲 / 發行</span>
+                            <span class="text-right">BPM</span>
+                            <span>波形</span>
+                            <span class="text-center">KEY</span>
+                            <span class="text-right">時長</span>
+                            <span class="text-right">排序 / 移除</span>
+                        </div>
+                        ${rowsHtml}
+                    </div>
+                </div>
+            `;
+            observeListMiniWaveforms();
+        }
+
+        function onPlaylistRowDragStart(e, itemId) {
+            if (isSpecificPlaylistFiltered()) {
+                if (e && e.preventDefault) e.preventDefault();
+                return;
+            }
+            draggedPlaylistItemId = Number(itemId);
+            if (e && e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', String(itemId)); } catch (err) {}
+            }
+        }
+
+        function onPlaylistRowDragOver(e) {
+            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null) return;
+            if (e && e.preventDefault) e.preventDefault();
+        }
+
+        async function onPlaylistRowDrop(e, targetItemId) {
+            if (e && e.preventDefault) e.preventDefault();
+            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null) return;
+            const srcId = draggedPlaylistItemId;
+            draggedPlaylistItemId = null;
+            if (srcId === Number(targetItemId) || !activePlaylistDetail) return;
+            const ids = activePlaylistDetail.items.map(it => Number(it.item_id));
+            const fromIdx = ids.indexOf(srcId);
+            const toIdx = ids.indexOf(Number(targetItemId));
+            if (fromIdx === -1 || toIdx === -1) return;
+            ids.splice(fromIdx, 1);
+            ids.splice(toIdx, 0, srcId);
+            await persistPlaylistOrder(activePlaylistDetail.playlist.id, ids);
+        }
+
+        async function movePlaylistItem(itemId, delta) {
+            if (!activePlaylistDetail || isSpecificPlaylistFiltered()) return;
+            const ids = activePlaylistDetail.items.map(it => Number(it.item_id));
+            const idx = ids.indexOf(Number(itemId));
+            const targetIdx = idx + delta;
+            if (idx === -1 || targetIdx < 0 || targetIdx >= ids.length) return;
+            const swapped = ids.slice();
+            [swapped[idx], swapped[targetIdx]] = [swapped[targetIdx], swapped[idx]];
+            await persistPlaylistOrder(activePlaylistDetail.playlist.id, swapped);
+        }
+
+        async function persistPlaylistOrder(playlistId, orderedItemIds) {
+            const res = await fetch(`/api/playlists/${playlistId}/tracks/order`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ item_ids: orderedItemIds })
+            });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                triggerHUD('⚠️', body.detail || '無法更新播放清單排序');
+                return;
+            }
+            hubChannel.postMessage({ action: 'UPDATE_STATE' });
+            await fetchActivePlaylistDetail(playlistId);
+        }
+
+        async function removePlaylistItem(itemId) {
+            if (!activePlaylistDetail) return;
+            const playlistId = activePlaylistDetail.playlist.id;
+            const res = await fetch(`/api/playlists/${playlistId}/tracks/${itemId}`, { method: 'DELETE' });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                triggerHUD('⚠️', body.detail || '無法自播放清單移除單曲');
+                return;
+            }
+            const data = await res.json();
+            const relObj = resolveReleaseById(data.release_id);
+            if (relObj && Array.isArray(relObj.tracks) && relObj.tracks[data.track_index]) {
+                relObj.tracks[data.track_index].playlist_ids = data.remaining_playlist_ids || [];
+            }
+            if (activeRelease && activeRelease.id === data.release_id && Array.isArray(activeRelease.tracks) && activeRelease.tracks[data.track_index]) {
+                activeRelease.tracks[data.track_index].playlist_ids = data.remaining_playlist_ids || [];
+            }
+            syncReleaseCurationUI(data.release_id, relObj ? relObj.is_listened : 0, relObj ? relObj.is_starred : 1);
+            hubChannel.postMessage({ action: 'UPDATE_STATE' });
+            triggerHUD('📋', '已自播放清單移除（保留 ⭐ 收藏）');
+            await fetchPlaylists();
+            await fetchActivePlaylistDetail(playlistId);
+        }
+
+        function playSpecificPlaylist(playlistId, startItemId = null) {
+            if (!activePlaylistDetail || Number(activePlaylistDetail.playlist.id) !== Number(playlistId)) return;
+            const items = Array.isArray(activePlaylistDetail.items) ? activePlaylistDetail.items : [];
+            let chosenIdx = -1;
+            if (startItemId !== null) {
+                chosenIdx = items.findIndex(it => Number(it.item_id) === Number(startItemId));
+                if (chosenIdx !== -1 && (!items[chosenIdx].track || !items[chosenIdx].track.stream_url)) {
+                    triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽');
+                    return;
+                }
+            } else {
+                chosenIdx = items.findIndex(it => it && it.track && it.track.stream_url);
+            }
+            if (chosenIdx === -1 || !items[chosenIdx].release) {
+                triggerHUD('⚠️', '此播放清單無可試聽曲目');
+                return;
+            }
+            const chosen = items[chosenIdx];
+            activePlaylistQueue = {
+                playlistId: Number(activePlaylistDetail.playlist.id),
+                playlistName: activePlaylistDetail.playlist.name,
+                items: items.slice(),
+                currentItemId: chosen.item_id,
+                currentIndex: chosenIdx
+            };
+            playRelease(chosen.release, Number(chosen.track_index), { preservePlaylistQueue: true });
+            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                renderSpecificPlaylistView();
+            }
+        }
+
+        function isPlaylistNameModalOpen() {
+            const modal = document.getElementById('playlist-name-modal');
+            return Boolean(modal && !modal.classList.contains('hidden'));
+        }
+
+        function setPlaylistNameModalFeedback(msg) {
+            const el = document.getElementById('playlist-name-feedback');
+            if (!el) return;
+            if (!msg) {
+                el.innerText = '';
+                el.classList.add('hidden');
+                return;
+            }
+            el.innerText = msg;
+            el.classList.remove('hidden');
+        }
+
+        function openCreatePlaylistModal() {
+            playlistNameModalMode = 'create';
+            playlistRenameTargetId = null;
+            const titleEl = document.getElementById('playlist-name-modal-title');
+            const input = document.getElementById('playlist-name-input');
+            const modal = document.getElementById('playlist-name-modal');
+            if (titleEl) titleEl.innerText = '📋 新增播放清單';
+            if (input) input.value = '';
+            setPlaylistNameModalFeedback('');
+            if (modal) modal.classList.remove('hidden');
+            if (input && input.focus) input.focus();
+        }
+
+        function openRenamePlaylistModal(playlistId) {
+            const target = (playlistsData || []).find(p => Number(p.id) === Number(playlistId));
+            if (!target) return;
+            playlistNameModalMode = 'rename';
+            playlistRenameTargetId = Number(playlistId);
+            const titleEl = document.getElementById('playlist-name-modal-title');
+            const input = document.getElementById('playlist-name-input');
+            const modal = document.getElementById('playlist-name-modal');
+            if (titleEl) titleEl.innerText = '✏️ 重新命名播放清單';
+            if (input) input.value = target.name || '';
+            setPlaylistNameModalFeedback('');
+            if (modal) modal.classList.remove('hidden');
+            if (input && input.focus) input.focus();
+        }
+
+        function closePlaylistNameModal() {
+            const modal = document.getElementById('playlist-name-modal');
+            const activeEl = document.activeElement;
+            if (modal && activeEl && activeEl.closest && activeEl.closest('#playlist-name-modal') && activeEl.blur) {
+                activeEl.blur();
+            }
+            if (modal) modal.classList.add('hidden');
+            playlistRenameTargetId = null;
+            setPlaylistNameModalFeedback('');
+        }
+
+        async function submitPlaylistNameModal() {
+            const input = document.getElementById('playlist-name-input');
+            const rawVal = input ? input.value : '';
+            const excludeId = playlistNameModalMode === 'rename' ? playlistRenameTargetId : null;
+            const check = validatePlaylistNameClient(rawVal, excludeId);
+            if (!check.ok) {
+                setPlaylistNameModalFeedback(check.error);
+                return;
+            }
+
+            if (playlistNameModalMode === 'rename' && playlistRenameTargetId !== null) {
+                const targetId = playlistRenameTargetId;
+                const res = await fetch(`/api/playlists/${targetId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: check.name })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    setPlaylistNameModalFeedback(body.detail || '無法重新命名播放清單');
+                    return;
+                }
+                closePlaylistNameModal();
+                await fetchPlaylists();
+                if (activeStarredPlaylistId !== null && Number(activeStarredPlaylistId) === Number(targetId)) {
+                    await fetchActivePlaylistDetail(targetId);
+                }
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
+                triggerHUD('✏️', `已重新命名為「${check.name}」`);
+            } else {
+                const res = await fetch('/api/playlists', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: check.name })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    setPlaylistNameModalFeedback(body.detail || '無法建立播放清單');
+                    return;
+                }
+                closePlaylistNameModal();
+                await fetchPlaylists();
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
+                triggerHUD('📋', `已建立播放清單「${check.name}」`);
+            }
+        }
+
+        function setupPlaylistNameInputDefense() {
+            const input = document.getElementById('playlist-name-input');
+            if (!input) return;
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    submitPlaylistNameModal();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (input.blur) input.blur();
+                    closePlaylistNameModal();
+                }
+            });
+        }
+
+        async function deletePlaylistWithConfirm(playlistId) {
+            const target = (playlistsData || []).find(p => Number(p.id) === Number(playlistId));
+            const name = target ? target.name : `#${playlistId}`;
+            const count = target ? Number(target.track_count || 0) : 0;
+            const ok = confirm(`確定要刪除播放清單「${name}」（內含 ${count} 首單曲）嗎？\n刪除清單不會移除任何單曲的 ⭐ 收藏狀態。`);
+            if (!ok) return;
+
+            const res = await fetch(`/api/playlists/${playlistId}`, { method: 'DELETE' });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                triggerHUD('⚠️', body.detail || '無法刪除播放清單');
+                return;
+            }
+            const wasViewing = activeStarredPlaylistId !== null && Number(activeStarredPlaylistId) === Number(playlistId);
+            if (wasViewing) {
+                activeStarredPlaylistId = null;
+                activePlaylistDetail = null;
+            }
+            if (activePlaylistQueue && Number(activePlaylistQueue.playlistId) === Number(playlistId)) {
+                // Keep currently playing audio uninterrupted; restore Deck drawer to Release mode
+                activePlaylistQueue = null;
+                syncDeckPlaylistBadge();
+                if (activeRelease) {
+                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                }
+            }
+            await fetchPlaylists();
+            await fetchReleases({ preserveAnchor: false });
+            hubChannel.postMessage({ action: 'UPDATE_STATE' });
+            triggerHUD('🗑️', `已刪除播放清單「${name}」`);
+        }
+
+        function isPlaylistAddPopupOpen() {
+            const popup = document.getElementById('playlist-add-popup');
+            return Boolean(popup && !popup.classList.contains('hidden'));
+        }
+
+        function setPlaylistPopupFeedback(msg, tone = 'warn') {
+            const el = document.getElementById('playlist-add-feedback');
+            if (!el) return;
+            if (!msg) {
+                el.innerText = '';
+                el.classList.add('hidden');
+                return;
+            }
+            el.innerText = msg;
+            el.className = tone === 'error'
+                ? 'px-3 py-2 rounded-xl text-xs font-mono leading-snug bg-rose-500/15 border border-rose-500/40 text-rose-300'
+                : 'px-3 py-2 rounded-xl text-xs font-mono leading-snug bg-amber-500/15 border border-amber-500/40 text-amber-200';
+        }
+
+        function renderAddToPlaylistPopup() {
+            const listEl = document.getElementById('playlist-add-list');
+            const labelEl = document.getElementById('playlist-add-track-label');
+            if (!listEl || !playlistPopupTarget) return;
+
+            const relObj = resolveReleaseById(playlistPopupTarget.releaseId);
+            const tr = relObj && Array.isArray(relObj.tracks) ? relObj.tracks[playlistPopupTarget.trackIndex] : null;
+            const trackTitle = (tr && tr.title) ? tr.title : (relObj ? relObj.title : '');
+            const artist = relObj ? relObj.artist : '';
+            if (labelEl) {
+                labelEl.innerText = artist ? `${artist} — ${trackTitle}` : trackTitle;
+            }
+
+            const existingIds = new Set(Array.isArray(tr && tr.playlist_ids) ? tr.playlist_ids.map(Number) : []);
+
+            if (!Array.isArray(playlistsData) || playlistsData.length === 0) {
+                listEl.innerHTML = `<div class="text-xs font-mono text-zinc-500 py-4 text-center border border-dashed border-studio-border rounded-xl">尚未建立任何播放清單，請於下方輸入名稱立即建立。</div>`;
+                return;
+            }
+
+            listEl.innerHTML = playlistsData.map(pl => {
+                const alreadyAdded = existingIds.has(Number(pl.id));
+                const rowCls = alreadyAdded
+                    ? 'bg-amber-500/10 border-amber-500/35 text-amber-200 hover:bg-amber-500/15'
+                    : 'bg-studio-950/70 border-studio-border text-zinc-200 hover:bg-studio-800 hover:border-bc-500/40';
+                const badgeHtml = alreadyAdded
+                    ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono flex-shrink-0">✓ 已加入</span>`
+                    : `<span class="text-[10px] font-mono text-zinc-500 flex-shrink-0">${pl.track_count} 首</span>`;
+                return `
+                    <button type="button" data-playlist-id="${pl.id}" data-already-added="${alreadyAdded ? 'true' : 'false'}"
+                            onclick="addTrackToPlaylist(${pl.id})"
+                            class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition ${rowCls}">
+                        <span class="truncate font-semibold">${escapeHtml(pl.name)}</span>
+                        <span class="flex items-center gap-1.5 flex-shrink-0">
+                            ${alreadyAdded ? `<span class="text-[10px] font-mono text-zinc-400">${pl.track_count} 首</span>` : ''}
+                            ${badgeHtml}
+                        </span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        async function openAddToPlaylistPopup(relId, trackIdx) {
+            const relObj = resolveReleaseById(relId);
+            const tracks = relObj && Array.isArray(relObj.tracks) ? relObj.tracks : [];
+            if (!relObj || tracks.length === 0) {
+                triggerHUD('⚠️', '此發行無曲目資料，無法加入播放清單');
+                return;
+            }
+            if (trackIdx < 0 || trackIdx >= tracks.length) return;
+
+            playlistPopupTarget = { releaseId: relId, trackIndex: trackIdx };
+            setPlaylistPopupFeedback('');
+            const input = document.getElementById('playlist-add-create-input');
+            if (input) input.value = '';
+            const popup = document.getElementById('playlist-add-popup');
+            if (popup) popup.classList.remove('hidden');
+            renderAddToPlaylistPopup();
+            await fetchPlaylists();
+        }
+
+        function closeAddToPlaylistPopup() {
+            const popup = document.getElementById('playlist-add-popup');
+            const activeEl = document.activeElement;
+            if (popup && activeEl && activeEl.closest && activeEl.closest('#playlist-add-popup') && activeEl.blur) {
+                activeEl.blur();
+            }
+            if (popup) popup.classList.add('hidden');
+            playlistPopupTarget = null;
+            setPlaylistPopupFeedback('');
+        }
+
+        function applyPlaylistAddSuccessState(relId, data) {
+            const relObj = resolveReleaseById(relId);
+            const prevListened = relObj ? Number(relObj.is_listened || 0) : 0;
+            if (pendingListenedReleaseId === relId && data.is_listened) {
+                pendingListenedReleaseId = null;
+            }
+            applyTrackStarPayload(relObj, data);
+            if (activeRelease && activeRelease.id === relId) {
+                applyTrackStarPayload(activeRelease, data);
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+            syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
+            hubChannel.postMessage({ action: 'UPDATE_STATE' });
+
+            const isActiveRel = Boolean(activeRelease && activeRelease.id === relId);
+            if (currentFilter === 'unlistened' && Boolean(data.is_listened) && !prevListened) {
+                if (isActiveRel) {
+                    pendingTimelineRefresh = true;
+                } else {
+                    fetchReleases();
+                }
+            } else if (currentFilter === 'starred') {
+                renderAccordion();
+            }
+        }
+
+        async function addTrackToPlaylist(playlistId, { createdNew = false } = {}) {
+            if (!playlistPopupTarget) return false;
+            const { releaseId, trackIndex } = playlistPopupTarget;
+            const targetPl = playlistsData.find(p => Number(p.id) === Number(playlistId));
+            const relObj = resolveReleaseById(releaseId);
+            const tr = relObj && Array.isArray(relObj.tracks) ? relObj.tracks[trackIndex] : null;
+            const existingIds = Array.isArray(tr && tr.playlist_ids) ? tr.playlist_ids.map(Number) : [];
+
+            if (!createdNew && existingIds.includes(Number(playlistId))) {
+                const dupName = targetPl ? targetPl.name : '';
+                const msg = `⚠️ 此單曲已在「${dupName}」中`;
+                setPlaylistPopupFeedback(msg, 'warn');
+                triggerHUD('⚠️', `此單曲已在「${dupName}」中`);
+                return false;
+            }
+
+            const res = await fetch(`/api/playlists/${playlistId}/tracks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ release_id: releaseId, track_index: trackIndex })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (res.status === 409) {
+                const detail = body.detail || `此單曲已在「${targetPl ? targetPl.name : ''}」中`;
+                setPlaylistPopupFeedback(`⚠️ ${detail}`, 'warn');
+                triggerHUD('⚠️', detail);
+                return false;
+            }
+            if (!res.ok) {
+                const errMsg = body.detail || '無法加入播放清單';
+                setPlaylistPopupFeedback(errMsg, 'error');
+                triggerHUD('⚠️', errMsg);
+                return false;
+            }
+
+            applyPlaylistAddSuccessState(releaseId, body);
+            await fetchPlaylists();
+            if (currentFilter === 'starred' && activeStarredPlaylistId !== null && Number(activeStarredPlaylistId) === Number(playlistId)) {
+                await fetchActivePlaylistDetail(playlistId);
+            }
+            const plName = body.playlist_name || (targetPl ? targetPl.name : '');
+            triggerHUD('📋', createdNew ? `已建立並加入「${plName}」` : `已加入「${plName}」`);
+            closeAddToPlaylistPopup();
+            return true;
+        }
+
+        function validatePlaylistNameClient(rawName, excludeId = null) {
+            const cleaned = String(rawName || '').trim();
+            if (!cleaned) return { ok: false, error: '播放清單名稱不可為空白' };
+            if (cleaned.length > MAX_PLAYLIST_NAME_LEN) {
+                return { ok: false, error: `播放清單名稱不可超過 ${MAX_PLAYLIST_NAME_LEN} 字元` };
+            }
+            const lower = cleaned.toLowerCase();
+            const dup = (playlistsData || []).find(
+                p => String(p.name || '').trim().toLowerCase() === lower && Number(p.id) !== Number(excludeId)
+            );
+            if (dup) return { ok: false, error: `播放清單「${cleaned}」已存在` };
+            return { ok: true, name: cleaned };
+        }
+
+        async function submitCreateAndAddPlaylist() {
+            const input = document.getElementById('playlist-add-create-input');
+            const rawVal = input ? input.value : '';
+            const check = validatePlaylistNameClient(rawVal);
+            if (!check.ok) {
+                setPlaylistPopupFeedback(check.error, 'error');
+                return;
+            }
+
+            const res = await fetch('/api/playlists', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: check.name })
+            });
+            const body = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setPlaylistPopupFeedback(body.detail || '無法建立播放清單', 'error');
+                return;
+            }
+            const created = body.playlist;
+            await fetchPlaylists();
+            if (created && created.id) {
+                await addTrackToPlaylist(created.id, { createdNew: true });
+            }
+        }
+
+        function setupPlaylistAddInputDefense() {
+            const input = document.getElementById('playlist-add-create-input');
+            if (!input) return;
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    submitCreateAndAddPlaylist();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (input.blur) input.blur();
+                    closeAddToPlaylistPopup();
+                }
+            });
+        }
+
         async function toggleTrackStar(relId, trackIdx) {
             const relObj = resolveReleaseById(relId);
             const prevListened = relObj ? Number(relObj.is_listened || 0) : 0;
+            const targetTrack = relObj && Array.isArray(relObj.tracks) ? relObj.tracks[trackIdx] : null;
+            const targetPlaylistIds = Array.isArray(targetTrack && targetTrack.playlist_ids) ? targetTrack.playlist_ids : [];
+            if (targetTrack && targetTrack.is_starred && targetPlaylistIds.length > 0) {
+                const confirmed = confirm(
+                    `此單曲已收錄於 ${targetPlaylistIds.length} 份播放清單，取消收藏將一併自這些播放清單移除，確定嗎？`
+                );
+                if (!confirmed) return;
+            }
+
             const res = await fetch(`/api/releases/${relId}/tracks/${trackIdx}/star`, { method: 'PATCH' });
             if (!res.ok) {
                 let errMsg = '無法切換單曲收藏';
@@ -5213,6 +6360,12 @@
                 renderMultiTrackDrawer(activeRelease, activeTrackIndex);
             }
             syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
+            if (Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0) {
+                await fetchPlaylists();
+                if (currentFilter === 'starred' && activeStarredPlaylistId !== null && data.removed_playlist_ids.includes(Number(activeStarredPlaylistId))) {
+                    await fetchActivePlaylistDetail(activeStarredPlaylistId);
+                }
+            }
 
             const promotedListened = Boolean(data.track_is_starred && data.is_listened && !prevListened);
             if (data.track_is_starred) {
@@ -5244,12 +6397,34 @@
             }
         }
 
+        function onStarredExportTargetChange(val) {
+            selectedExportTarget = String(val || 'all');
+        }
+
         function getStarredExportUrl() {
             const notation = keyNotationMode === 'musical' ? 'musical' : 'camelot';
+            const sel = document.getElementById('starred-export-target');
+            const chosen = (sel && sel.value) ? String(sel.value) : (selectedExportTarget || 'all');
+            if (chosen.startsWith('playlist:')) {
+                const pid = parseInt(chosen.slice('playlist:'.length), 10);
+                if (!isNaN(pid) && pid > 0) {
+                    return `/api/export/csv?playlist_id=${pid}&key_notation=${encodeURIComponent(notation)}`;
+                }
+            }
             return `/api/export/csv?filter=starred&key_notation=${encodeURIComponent(notation)}`;
         }
 
         function exportStarredCsv() {
+            const sel = document.getElementById('starred-export-target');
+            const chosen = (sel && sel.value) ? String(sel.value) : (selectedExportTarget || 'all');
+            if (chosen.startsWith('playlist:')) {
+                const pid = parseInt(chosen.slice('playlist:'.length), 10);
+                const pl = (playlistsData || []).find(p => Number(p.id) === pid);
+                if (pl && Number(pl.track_count || 0) === 0) {
+                    triggerHUD('⚠️', '此播放清單尚無單曲可匯出');
+                    return;
+                }
+            }
             window.location.href = getStarredExportUrl();
         }
 
@@ -5262,6 +6437,25 @@
             if (notationEl) {
                 notationEl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
             }
+            const sel = document.getElementById('starred-export-target');
+            if (sel) {
+                const validValues = new Set(['all']);
+                const optsHtml = [
+                    `<option value="all">⭐ 全部收藏</option>`,
+                    ...(playlistsData || []).map(pl => {
+                        const val = `playlist:${pl.id}`;
+                        validValues.add(val);
+                        return `<option value="${val}">📋 ${escapeHtml(pl.name)} (${pl.track_count} 首)</option>`;
+                    })
+                ].join('');
+                sel.innerHTML = optsHtml;
+                if (!validValues.has(selectedExportTarget)) {
+                    selectedExportTarget = activeStarredPlaylistId !== null && validValues.has(`playlist:${activeStarredPlaylistId}`)
+                        ? `playlist:${activeStarredPlaylistId}`
+                        : 'all';
+                }
+                sel.value = selectedExportTarget;
+            }
         }
 
         function setSourceFilter(src) {
@@ -5270,13 +6464,25 @@
             limitWeeks = 12;
             const sel = document.getElementById('source-filter-select');
             if (sel && sel.value !== norm) sel.value = norm;
+            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                renderSpecificPlaylistView();
+                return;
+            }
             fetchReleases({ preserveAnchor: false });
         }
 
         function setFilter(flt) {
             currentFilter = flt;
+            if (flt !== 'starred') {
+                activeStarredPlaylistId = null;
+                activePlaylistDetail = null;
+                selectedExportTarget = 'all';
+            } else if (activeStarredPlaylistId === null) {
+                selectedExportTarget = 'all';
+            }
             limitWeeks = 12;
             syncStarredExportUI();
+            syncStarredPlaylistNavigationUI();
             ['unlistened', 'all', 'starred'].forEach(f => {
                 const btn = document.getElementById(`btn-flt-${f}`);
                 if (!btn) return;
@@ -5294,6 +6500,9 @@
                     }
                 }
             });
+            if (flt === 'starred') {
+                fetchPlaylists();
+            }
             fetchReleases({ preserveAnchor: false });
         }
 
@@ -5305,14 +6514,24 @@
                 currentQuery = e.target.value;
                 clearBtn.classList.toggle('hidden', !currentQuery);
                 if (searchDebounce) clearTimeout(searchDebounce);
-                searchDebounce = setTimeout(fetchReleases, 300);
+                searchDebounce = setTimeout(() => {
+                    if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                        renderSpecificPlaylistView();
+                    } else {
+                        fetchReleases();
+                    }
+                }, 300);
             });
 
             clearBtn.addEventListener('click', () => {
                 input.value = '';
                 currentQuery = '';
                 clearBtn.classList.add('hidden');
-                fetchReleases();
+                if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                    renderSpecificPlaylistView();
+                } else {
+                    fetchReleases();
+                }
             });
         }
 
@@ -5321,7 +6540,9 @@
             const helpModal = document.getElementById('help-modal');
             return Boolean(
                 (settingsModal && !settingsModal.classList.contains('hidden')) ||
-                (helpModal && !helpModal.classList.contains('hidden'))
+                (helpModal && !helpModal.classList.contains('hidden')) ||
+                isPlaylistAddPopupOpen() ||
+                isPlaylistNameModalOpen()
             );
         }
 
@@ -5339,12 +6560,24 @@
                         const inSyncPopover = Boolean(activeEl && activeEl.closest && activeEl.closest('#sync-popover'));
                         const inBpmPanel = Boolean(activeEl && activeEl.closest && activeEl.closest('#bpm-panel'));
                         const inKeyEditor = Boolean(activeId === 'deck-key-select' || (activeEl && activeEl.closest && activeEl.closest('#deck-key-editor')));
+                        const inPlaylistPopup = Boolean(activeEl && activeEl.closest && activeEl.closest('#playlist-add-popup'));
+                        const inPlaylistNameModal = Boolean(activeEl && activeEl.closest && activeEl.closest('#playlist-name-modal'));
                         if (activeEl && activeEl.blur) activeEl.blur();
                         if (activeId === 'search-input') {
                             document.getElementById('search-input').value = '';
                             currentQuery = '';
                             document.getElementById('clear-search').classList.add('hidden');
-                            fetchReleases();
+                            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+                                renderSpecificPlaylistView();
+                            } else {
+                                fetchReleases();
+                            }
+                        } else if (inPlaylistNameModal) {
+                            e.preventDefault();
+                            closePlaylistNameModal();
+                        } else if (inPlaylistPopup) {
+                            e.preventDefault();
+                            closeAddToPlaylistPopup();
                         } else if (inSyncPopover) {
                             e.preventDefault();
                             closeSyncPopover();
@@ -5356,6 +6589,10 @@
                             closeKeyEditor();
                         }
                     }
+                    return;
+                }
+
+                if (e.key !== 'Escape' && (isPlaylistAddPopupOpen() || isPlaylistNameModalOpen())) {
                     return;
                 }
 
@@ -5447,6 +6684,25 @@
                             }
                         }
                     }
+                } else if (e.key === 'p' || e.key === 'P') {
+                    if (isAnyTopModalOpen()) return;
+                    e.preventDefault();
+                    if (activeRelease) {
+                        openAddToPlaylistPopup(activeRelease.id, activeTrackIndex);
+                    } else {
+                        const curIdx = getSelectedCardIndex();
+                        if (curIdx >= 0 && curIdx < flatCards.length) {
+                            const chosen = flatCards[curIdx].data;
+                            const tracks = chosen.tracks || [];
+                            if (tracks.length === 1) {
+                                openAddToPlaylistPopup(chosen.id, 0);
+                            } else if (tracks.length > 1) {
+                                triggerHUD('📋', '請先播放或點選單曲加入播放清單');
+                            } else {
+                                triggerHUD('⚠️', '此發行無曲目資料，無法加入播放清單');
+                            }
+                        }
+                    }
                 } else if (e.key === 'o' || e.key === 'O') {
                     const curIdx = getSelectedCardIndex();
                     if (activeRelease) {
@@ -5481,7 +6737,13 @@
                     const keyEditor = document.getElementById('deck-key-editor');
                     const dock = document.getElementById('player-dock');
 
-                    if (settingsModal && !settingsModal.classList.contains('hidden')) {
+                    if (isPlaylistNameModalOpen()) {
+                        e.preventDefault();
+                        closePlaylistNameModal();
+                    } else if (isPlaylistAddPopupOpen()) {
+                        e.preventDefault();
+                        closeAddToPlaylistPopup();
+                    } else if (settingsModal && !settingsModal.classList.contains('hidden')) {
                         e.preventDefault();
                         closeSettings();
                     } else if (helpModal && !helpModal.classList.contains('hidden')) {

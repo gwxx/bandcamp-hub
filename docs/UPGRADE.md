@@ -12,7 +12,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 | 資料夾 | 內容說明 | 升級時是否需要複製 |
 | :--- | :--- | :---: |
-| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、基準 BPM、雙調性、三頻段波形快取與 Sync Watermark） | ✅ **必須複製** |
+| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、自訂**播放清單（Playlist，ADR 0007）**、基準 BPM、雙調性、三頻段波形快取與 Sync Watermark） | ✅ **必須複製** |
 | **`.auth/`** | Gmail OAuth 桌面憑證（`credentials.json`）與登入授權檔（`token.json`） | ✅ **必須複製** |
 | **系統憑證管理員** | **Bandcamp Feed**（介面顯示為 **Feed**）個人動態 `identity` Session Cookie（依 **ADR 0006** 加密保存於 Windows Credential Manager／macOS Keychain，不落地於專案資料夾） | ❌ **同機升級自動保留**（換新電腦才需重貼一次） |
 | **`.venv/`** | Python 虛擬環境（綁定舊資料夾路徑） | ❌ **不需複製**（新版啟動會自動重建） |
@@ -131,7 +131,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 ### Q1：從舊版（v2.x / v3.0.0）升級至 v3.1.0，原本的收藏、BPM 紀錄與來源標籤會遺失嗎？
 - **不會遺失，全程自動無痛升級**。
-- 新版首次啟動時，`init_db()` 會自動補齊資料庫新欄位（舊版歷史發行預設標記為 `Mail` **Release Source**，日後若於 **Feed** 掃描到同一作品會自動無損升級為 `Feed` 標籤），並依 **ADR 0005** 執行一次性且冪等的收藏平滑遷移：
+- 新版首次啟動時，`init_db()` 會自動補齊資料庫新欄位（舊版歷史發行預設標記為 `Mail` **Release Source**，日後若於 **Feed** 掃描到同一作品會自動無損升級為 `Feed` 標籤）與 **ADR 0007** 播放清單資料表（不影響既有任何收藏紀錄），並依 **ADR 0005** 執行一次性且冪等的收藏平滑遷移：
   - 舊版已收藏的**含曲目發行**，其旗下曲目會自動升級為**單曲級收藏（Starred）**，完整保留您的收藏清單；日後您可自由取消不需要的單曲星號，重啟不會覆蓋回原狀。
   - 舊版僅含單一串流網址、無曲目清單的發行，系統會自動補建單曲資料並保留收藏與既有 BPM。
   - 完全無曲目與串流資料的 **Degraded Release（降級發行）** 會自動清除舊版發行星號，但發行紀錄與已聽狀態完整保留。

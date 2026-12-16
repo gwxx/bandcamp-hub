@@ -72,6 +72,7 @@ class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
             "Enter",
             "L",
             "S",
+            "P",
             "O",
             "M",
             ">T<",
@@ -87,6 +88,8 @@ class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
         self.assertIn("基準校正", modal_html)
         self.assertIn("Tap Tempo", modal_html)
         self.assertIn("Deck", modal_html)
+        self.assertIn("加入播放清單", modal_html)
+        self.assertIn("播放清單", modal_html)
 
         # Compact three-line visual color legends (RYB waveform + 4-state completeness + release source)
         self.assertIn("低頻=紅 · 中頻=黃 · 高頻=青", modal_html)
@@ -123,6 +126,7 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
 
         self.assertIn("ADR 0005", self.readme_text)
         self.assertIn("ADR 0006", self.readme_text)
+        self.assertIn("ADR 0007", self.readme_text)
 
         # Every embedded image link in README.md must resolve to a valid, non-empty PNG asset
         png_magic = b"\x89PNG\r\n\x1a\n"
@@ -183,7 +187,9 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             "立即重試",
             "關閉預載",
             "30 秒",
-            "⭐ 收藏發行清單",
+            "⭐ 收藏與播放清單匯出",
+            "加入播放清單",
+            "播放清單",
             "Copy as cURL",
             "FEED 個人動態連結",
             "Story Timestamp",
@@ -191,6 +197,9 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         )
         for token in required_features:
             self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")
+        # Settings export button was retired in favor of single export entry inside ⭐ view
+        self.assertNotIn("雙入口匯出", self.readme_text)
+        self.assertNotIn("📥 匯出 ⭐ 收藏 (CSV)", self.readme_text)
 
         # All live Starred Export CSV columns must be documented in exact output order
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -254,6 +263,8 @@ class TestChangelogAndCrossSurfaceParityContract(_V3DocsContractTestCase):
         v31_section = self.changelog_text[:v31_end]
         for expected in (
             "ADR 0006",
+            "ADR 0007",
+            "播放清單",
             "Story Timestamp",
             "🔄 同步 ▾",
             "Feed",

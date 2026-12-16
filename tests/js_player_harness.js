@@ -4,6 +4,13 @@
 //     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' } | set_source_filter { source: 'all'|'feed'|'mail' }
 //     click_card { releaseId } | click_track { releaseId, trackIndex }
 //     click_card_track_star { releaseId, trackIndex } | click_list_track_star { releaseId, trackIndex } | click_deck_track_star { trackIndex }
+//     click_card_track_playlist { releaseId, trackIndex } | click_list_track_playlist { releaseId, trackIndex } | click_deck_track_playlist { trackIndex } | click_dock_playlist
+//     click_playlist_popup_item { playlistId } | set_playlist_popup_create_input { value, submitEnter? } | click_playlist_popup_create | click_playlist_popup_close | click_outside_playlist_popup
+//     click_playlist_nav_all | click_playlist_nav_item { playlistId } | click_sidebar_create_playlist | click_playlist_rename { playlistId } | click_playlist_delete { playlistId }
+//     set_playlist_name_input { value, submitEnter? } | click_playlist_name_submit | click_playlist_name_cancel
+//     click_playlist_move_up { itemId } | click_playlist_move_down { itemId } | click_playlist_remove_item { itemId }
+//     click_playlist_play_all | click_playlist_row_play { itemId } | click_deck_queue_item { itemId } | set_starred_export_target { value }
+//     set_next_confirm { result } | trigger_broadcast { payload }
 //     click_card_star { releaseId } | click_card_listen { releaseId }
 //     click_list_header { releaseId } | click_list_expand { releaseId } | click_list_cover_play { releaseId }
 //     click_week_expand_all { week } | click_list_track { releaseId, trackIndex }
@@ -18,7 +25,7 @@
 //     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days }
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync | click_sync_submit | click_sync_open_settings
 //     toggle_sync_mail | toggle_sync_feed | set_sync_limit { limit } | click_outside_sync_popover | click_sync_toast_action
-//     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv | click_settings_export_csv
+//     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv
 //     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
 //     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
@@ -195,6 +202,7 @@ class ElementNode {
         else if (name === 'src') this.src = v;
         else if (name === 'href') this.href = v;
         else if (name === 'checked') this.checked = true;
+        else if (name === 'disabled') this.disabled = true;
         else if (name.startsWith('data-')) {
             const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
             this.dataset[camel] = v;
@@ -209,6 +217,8 @@ class ElementNode {
 
     removeAttribute(name) {
         delete this.attributes[name];
+        if (name === 'disabled') this.disabled = false;
+        if (name === 'checked') this.checked = false;
         if (name.startsWith('data-')) {
             const camel = name.slice(5).replace(/-([a-z])/g, (_, c) => c.toUpperCase());
             delete this.dataset[camel];
@@ -799,13 +809,29 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         URL,
         console: { log() {}, error() {}, warn() {} },
         alert: (msg) => { windowObj._alerts.push(msg); },
-        confirm: () => true,
+        confirm: (msg) => {
+            windowObj._confirms.push(String(msg || ''));
+            if (windowObj._confirmQueue.length > 0) {
+                return Boolean(windowObj._confirmQueue.shift());
+            }
+            return true;
+        },
         open: (url) => { windowObj._openedUrls.push(url); },
         _alerts: [],
+        _confirms: [],
+        _confirmQueue: [],
         _openedUrls: [],
+        _broadcastMessages: [],
+        _broadcastChannels: [],
         BroadcastChannel: class {
-            constructor() { this.onmessage = null; }
-            postMessage() {}
+            constructor(name) {
+                this.name = name;
+                this.onmessage = null;
+                windowObj._broadcastChannels.push(this);
+            }
+            postMessage(payload) {
+                windowObj._broadcastMessages.push(payload);
+            }
             close() {}
         },
         EventSource: class {
@@ -956,6 +982,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const trackRows = card.querySelectorAll('.track-item').map((row, rIdx) => {
                 const inlineMeta = row.querySelector('.track-inline-meta');
                 const trStarBtn = row.querySelector('.card-track-star-btn');
+                const trPlBtn = row.querySelector('.card-track-playlist-btn');
                 return {
                     origIdx: row.dataset.origTrackIdx !== undefined ? Number(row.dataset.origTrackIdx) : rIdx,
                     text: row.innerText.trim(),
@@ -965,6 +992,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     isLocked: row.classList.contains('cursor-not-allowed'),
                     hasStarBtn: Boolean(trStarBtn),
                     isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
+                    hasPlaylistBtn: Boolean(trPlBtn),
                     classes: row.className
                 };
             });
@@ -1074,6 +1102,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 const phEl = row.querySelector('.list-waveform-placeholder');
                 const wfCanvas = row.querySelector('.list-mini-waveform-canvas');
                 const trStarBtn = row.querySelector('.list-track-star-btn');
+                const trPlBtn = row.querySelector('.list-track-playlist-btn');
                 return {
                     origIdx: Number(row.dataset.origTrackIdx),
                     trackNum: Number(row.dataset.trackNum || 0),
@@ -1091,6 +1120,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     miniWaveformFillStyles: Array.from(new Set(extractLastCanvasRects(wfCanvas).map(r => r.fill))),
                     hasStarBtn: Boolean(trStarBtn),
                     isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
+                    hasPlaylistBtn: Boolean(trPlBtn),
                     rowClasses: row.className,
                     isCurrent: row.dataset.isCurrent === 'true',
                     isDimmed: row.classList.contains('opacity-60')
@@ -1162,6 +1192,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-track-completeness][data-orig-track-idx]').map(row => {
             const keyCell = row.querySelector('.deck-track-key');
             const starBtn = row.querySelector('.deck-track-star-btn');
+            const plBtn = row.querySelector('.deck-track-playlist-btn');
             return {
                 origIdx: Number(row.dataset.origTrackIdx),
                 completeness: row.dataset.trackCompleteness || null,
@@ -1170,6 +1201,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 keyTooltip: keyCell ? (keyCell.title || '') : '',
                 hasStarBtn: Boolean(starBtn),
                 isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
+                hasPlaylistBtn: Boolean(plBtn),
                 text: row.innerText.trim()
             };
         }) : [];
@@ -1236,8 +1268,97 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const bcFeedEndInput = doc.getElementById('bc-feed-end-date');
         const bcFeedRangeFeedback = doc.getElementById('bc-feed-range-feedback');
         const feedFilterOption = sourceFilterSelect ? sourceFilterSelect.querySelector('option[value="feed"]') : null;
+        const dockPlaylistBtn = doc.getElementById('dock-btn-playlist');
+        const playlistPopup = doc.getElementById('playlist-add-popup');
+        const playlistPopupTrackLabel = doc.getElementById('playlist-add-track-label');
+        const playlistPopupFeedback = doc.getElementById('playlist-add-feedback');
+        const playlistPopupList = doc.getElementById('playlist-add-list');
+        const playlistPopupCreateInput = doc.getElementById('playlist-add-create-input');
+        const playlistPopupItems = playlistPopupList ? playlistPopupList.querySelectorAll('[data-playlist-id]').map(btn => ({
+            id: Number(btn.dataset.playlistId),
+            alreadyAdded: btn.dataset.alreadyAdded === 'true',
+            text: btn.innerText.trim()
+        })) : [];
+        const viewModeSwitcher = doc.getElementById('view-mode-switcher');
+        const sidebarPlaylistsPanel = doc.getElementById('sidebar-playlists-panel');
+        const mobilePlaylistsBar = doc.getElementById('mobile-playlists-bar');
+        const timelineWeeksScroll = doc.getElementById('timeline-weeks-scroll');
+        const sidebarPlaylistsList = doc.getElementById('sidebar-playlists-list');
+        const sidebarPlaylistItems = sidebarPlaylistsList ? sidebarPlaylistsList.querySelectorAll('[data-nav-playlist-id]').map(el => ({
+            id: Number(el.dataset.navPlaylistId),
+            isActive: el.dataset.activePlaylist === 'true',
+            text: el.innerText.trim()
+        })) : [];
+        const playlistNameModal = doc.getElementById('playlist-name-modal');
+        const playlistNameFeedback = doc.getElementById('playlist-name-feedback');
+        const playlistViewHeader = doc.getElementById('playlist-view-header');
+        const playlistViewTitle = doc.getElementById('playlist-view-title');
+        const playlistTrackRows = doc.querySelectorAll('.playlist-track-row').map(row => {
+            const upBtn = row.querySelector('.playlist-move-up-btn');
+            const downBtn = row.querySelector('.playlist-move-down-btn');
+            const removeBtn = row.querySelector('.playlist-remove-item-btn');
+            const srcBadge = row.querySelector('.release-source-badge');
+            return {
+                itemId: Number(row.dataset.itemId),
+                position: Number(row.dataset.position),
+                releaseId: Number(row.dataset.releaseId),
+                trackIndex: Number(row.dataset.origTrackIdx),
+                playable: row.dataset.playable === 'true',
+                text: row.innerText.trim(),
+                source: srcBadge ? (srcBadge.dataset.releaseSource || srcBadge.innerText.trim()) : '',
+                moveUpDisabled: Boolean(upBtn && upBtn.disabled),
+                moveDownDisabled: Boolean(downBtn && downBtn.disabled),
+                hasRemoveBtn: Boolean(removeBtn)
+            };
+        });
+        const playlistEmptyState = doc.getElementById('playlist-empty-state');
+
+        const drawerReleaseTitleEl = doc.getElementById('drawer-release-title');
+        const deckPlaylistBadgeEl = doc.getElementById('deck-playlist-badge');
+        const settingsExportBtnEl = doc.getElementById('btn-settings-export-csv');
+        const starredExportTargetEl = doc.getElementById('starred-export-target');
+        const starredExportBtnEl = doc.getElementById('btn-starred-export-csv');
+        const starredExportTargetOptions = starredExportTargetEl ? starredExportTargetEl.querySelectorAll('option').map(o => ({
+            value: String(o.value || ''),
+            text: o.innerText.trim()
+        })) : [];
+        const deckQueueRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-queue-item-id]').map(row => ({
+            itemId: Number(row.dataset.queueItemId),
+            releaseId: Number(row.dataset.releaseId),
+            trackIndex: Number(row.dataset.origTrackIdx),
+            isCurrent: row.dataset.queueCurrent === 'true',
+            text: row.innerText.trim()
+        })) : [];
 
         return {
+            deckPlaylistBadgeVisible: Boolean(deckPlaylistBadgeEl && !deckPlaylistBadgeEl.classList.contains('hidden')),
+            deckPlaylistBadgeText: deckPlaylistBadgeEl ? deckPlaylistBadgeEl.innerText.trim() : '',
+            hasSettingsExportBtn: Boolean(settingsExportBtnEl),
+            starredExportTargetValue: starredExportTargetEl ? String(starredExportTargetEl.value || '') : '',
+            starredExportTargetOptions,
+            starredExportBtnDisabled: Boolean(starredExportBtnEl && starredExportBtnEl.disabled),
+            drawerTitleText: drawerReleaseTitleEl ? drawerReleaseTitleEl.innerText.trim() : '',
+            deckQueueRows,
+            viewModeSwitcherVisible: Boolean(viewModeSwitcher && !viewModeSwitcher.classList.contains('hidden')),
+            sidebarPlaylistsPanelVisible: Boolean(sidebarPlaylistsPanel && !sidebarPlaylistsPanel.classList.contains('hidden')),
+            mobilePlaylistsBarVisible: Boolean(mobilePlaylistsBar && !mobilePlaylistsBar.classList.contains('hidden')),
+            timelineWeeksVisible: Boolean(timelineWeeksScroll && !timelineWeeksScroll.classList.contains('hidden')),
+            sidebarPlaylistItems,
+            playlistNameModalOpen: Boolean(playlistNameModal && !playlistNameModal.classList.contains('hidden')),
+            playlistNameFeedback: (playlistNameFeedback && !playlistNameFeedback.classList.contains('hidden')) ? playlistNameFeedback.innerText.trim() : '',
+            playlistViewActive: Boolean(playlistViewHeader),
+            playlistViewTitle: playlistViewTitle ? playlistViewTitle.innerText.trim() : '',
+            playlistTrackRows,
+            playlistEmptyStateText: playlistEmptyState ? playlistEmptyState.innerText.trim() : '',
+            dockHasPlaylistBtn: Boolean(dockPlaylistBtn),
+            playlistPopupOpen: Boolean(playlistPopup && !playlistPopup.classList.contains('hidden')),
+            playlistPopupTrackLabel: playlistPopupTrackLabel ? playlistPopupTrackLabel.innerText.trim() : '',
+            playlistPopupFeedback: (playlistPopupFeedback && !playlistPopupFeedback.classList.contains('hidden')) ? playlistPopupFeedback.innerText.trim() : '',
+            playlistPopupEmptyText: playlistPopupList ? playlistPopupList.innerText.trim() : '',
+            playlistPopupItems,
+            playlistPopupCreateInputValue: playlistPopupCreateInput ? String(playlistPopupCreateInput.value || '') : '',
+            confirms: windowObj._confirms.slice(),
+            broadcastMessages: windowObj._broadcastMessages.slice(),
             hudText: hudTextEl ? hudTextEl.innerText.trim() : '',
             sourceFilterValue: sourceFilterSelect ? String(sourceFilterSelect.value || 'all') : '',
             sourceFilterFeedOptionText: feedFilterOption ? feedFilterOption.innerText.trim() : '',
@@ -1466,7 +1587,6 @@ rl.on('line', async (line) => {
                 click_dock_title: 'dock-title-link',
                 click_load_more: 'load-more-btn',
                 click_starred_export_csv: 'btn-starred-export-csv',
-                click_settings_export_csv: 'btn-settings-export-csv',
                 click_view_card: 'btn-view-card',
                 click_view_list: 'btn-view-list',
                 click_sync: 'sync-btn',
@@ -1530,6 +1650,125 @@ rl.on('line', async (line) => {
                 const btn = doc.querySelector(`.deck-track-star-btn[data-orig-track-idx="${msg.trackIndex}"]`);
                 if (!btn) throw new Error(`Deck track star button not found for track ${msg.trackIndex}`);
                 btn.click();
+            } else if (act === 'click_card_track_playlist') {
+                const btn = doc.querySelector(`.card-track-playlist-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Card track playlist button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.click();
+            } else if (act === 'click_list_track_playlist') {
+                const btn = doc.querySelector(`.list-track-playlist-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`List track playlist button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.click();
+            } else if (act === 'click_deck_track_playlist') {
+                const btn = doc.querySelector(`.deck-track-playlist-btn[data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Deck track playlist button not found for track ${msg.trackIndex}`);
+                btn.click();
+            } else if (act === 'click_dock_playlist') {
+                const btn = doc.getElementById('dock-btn-playlist');
+                if (!btn) throw new Error('dock-btn-playlist not found');
+                btn.click();
+            } else if (act === 'click_playlist_popup_item') {
+                const listEl = doc.getElementById('playlist-add-list');
+                const btn = listEl ? listEl.querySelector(`[data-playlist-id="${msg.playlistId}"]`) : null;
+                if (!btn) throw new Error(`Playlist popup item ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'set_playlist_popup_create_input') {
+                const input = doc.getElementById('playlist-add-create-input');
+                if (!input) throw new Error('playlist-add-create-input not found');
+                input.value = String(msg.value ?? '');
+                input.dispatchEvent('input');
+                if (msg.submitEnter) {
+                    input.focus();
+                    input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter' });
+                }
+            } else if (act === 'click_playlist_popup_create') {
+                const btn = doc.getElementById('playlist-add-create-btn');
+                if (!btn) throw new Error('playlist-add-create-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_popup_close') {
+                const btn = doc.getElementById('playlist-add-close-btn');
+                if (!btn) throw new Error('playlist-add-close-btn not found');
+                btn.click();
+            } else if (act === 'click_outside_playlist_popup') {
+                const modal = doc.getElementById('playlist-add-popup');
+                if (!modal) throw new Error('playlist-add-popup not found');
+                modal.click();
+            } else if (act === 'click_playlist_nav_all') {
+                const btn = doc.getElementById('btn-pl-nav-all');
+                if (!btn) throw new Error('btn-pl-nav-all not found');
+                btn.click();
+            } else if (act === 'click_playlist_nav_item') {
+                const listEl = doc.getElementById('sidebar-playlists-list');
+                const btn = listEl ? listEl.querySelector(`[data-nav-playlist-id="${msg.playlistId}"]`) : null;
+                if (!btn) throw new Error(`Sidebar playlist nav item ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'click_sidebar_create_playlist') {
+                const btn = doc.getElementById('btn-sidebar-create-playlist');
+                if (!btn) throw new Error('btn-sidebar-create-playlist not found');
+                btn.click();
+            } else if (act === 'click_playlist_rename') {
+                const btn = doc.querySelector(`[data-rename-playlist-id="${msg.playlistId}"]`);
+                if (!btn) throw new Error(`Rename playlist button ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'click_playlist_delete') {
+                const btn = doc.querySelector(`[data-delete-playlist-id="${msg.playlistId}"]`);
+                if (!btn) throw new Error(`Delete playlist button ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'set_playlist_name_input') {
+                const input = doc.getElementById('playlist-name-input');
+                if (!input) throw new Error('playlist-name-input not found');
+                input.value = String(msg.value ?? '');
+                input.dispatchEvent('input');
+                if (msg.submitEnter) {
+                    input.focus();
+                    input.dispatchEvent('keydown', { key: 'Enter', code: 'Enter' });
+                }
+            } else if (act === 'click_playlist_name_submit') {
+                const btn = doc.getElementById('playlist-name-submit-btn');
+                if (!btn) throw new Error('playlist-name-submit-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_name_cancel') {
+                const btn = doc.getElementById('playlist-name-cancel-btn');
+                if (!btn) throw new Error('playlist-name-cancel-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_move_up') {
+                const btn = doc.querySelector(`.playlist-move-up-btn[data-item-id="${msg.itemId}"]`);
+                if (!btn) throw new Error(`Playlist move-up button for item ${msg.itemId} not found`);
+                btn.click();
+            } else if (act === 'click_playlist_move_down') {
+                const btn = doc.querySelector(`.playlist-move-down-btn[data-item-id="${msg.itemId}"]`);
+                if (!btn) throw new Error(`Playlist move-down button for item ${msg.itemId} not found`);
+                btn.click();
+            } else if (act === 'click_playlist_remove_item') {
+                const btn = doc.querySelector(`.playlist-remove-item-btn[data-item-id="${msg.itemId}"]`);
+                if (!btn) throw new Error(`Playlist remove button for item ${msg.itemId} not found`);
+                btn.click();
+            } else if (act === 'click_playlist_play_all') {
+                const btn = doc.getElementById('btn-playlist-play-all');
+                if (!btn) throw new Error('btn-playlist-play-all not found');
+                btn.click();
+            } else if (act === 'click_playlist_row_play') {
+                const row = doc.querySelector(`.playlist-track-row[data-item-id="${msg.itemId}"]`);
+                const btn = row ? row.querySelector('.playlist-row-play-btn') : null;
+                if (!btn) throw new Error(`Playlist row play button for item ${msg.itemId} not found`);
+                btn.click();
+            } else if (act === 'click_deck_queue_item') {
+                const drawer = doc.getElementById('drawer-track-list');
+                const row = drawer ? drawer.querySelector(`[data-queue-item-id="${msg.itemId}"]`) : null;
+                if (!row) throw new Error(`Deck queue item ${msg.itemId} not found`);
+                row.click();
+            } else if (act === 'set_starred_export_target') {
+                const sel = doc.getElementById('starred-export-target');
+                if (!sel) throw new Error('starred-export-target not found');
+                sel.value = String(msg.value ?? 'all');
+                sel.dispatchEvent('change');
+            } else if (act === 'set_next_confirm') {
+                windowObj._confirmQueue.push(Boolean(msg.result));
+            } else if (act === 'trigger_broadcast') {
+                for (const ch of windowObj._broadcastChannels) {
+                    if (ch && typeof ch.onmessage === 'function') {
+                        ch.onmessage({ data: msg.payload || { action: 'UPDATE_STATE' } });
+                    }
+                }
             } else if (act === 'click_card_listen') {
                 const card = doc.querySelector(`.release-card[data-id="${msg.releaseId}"]`);
                 card.querySelector('button[title*="聽"]').click();
