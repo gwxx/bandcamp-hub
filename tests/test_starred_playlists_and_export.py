@@ -624,7 +624,7 @@ class TestTicket02PlaylistManagementViewReorderAndFilter(unittest.TestCase):
         self.assertTrue(rels_after[1]["tracks"][1]["is_starred"])
 
     def test_starred_sidebar_specific_playlist_view_reorder_filter_and_delete(self):
-        p_empty = self.client.post("/api/playlists", json={"name": "Empty Crate"}).json()["playlist"]
+        p_empty = self.client.post("/api/playlists", json={"name": "Empty Set"}).json()["playlist"]
         p_main = self.client.post("/api/playlists", json={"name": "Club Warmup"}).json()["playlist"]
         self.client.post(f"/api/playlists/{p_main['id']}/tracks", json={"release_id": 1, "track_index": 0})
         self.client.post(f"/api/playlists/{p_main['id']}/tracks", json={"release_id": 1, "track_index": 1})
@@ -964,6 +964,165 @@ class TestTicket04TargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
             # Switching back to All Starred resets selector back to 'all'
             st = s.act("click_playlist_nav_all")
             self.assertEqual(st["starredExportTargetValue"], "all")
+        finally:
+            s.close()
+
+
+class TestCodeReviewRegressions(unittest.TestCase):
+    """Regression coverage for Standards & Spec code-review findings."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.data_dir = Path(self.temp_dir.name)
+        self.db_path = self.data_dir / "test_review_regs.db"
+        self.patcher_db = patch("app.database.DB_PATH", self.db_path)
+        self.patcher_data_dir = patch("app.database.DATA_DIR", self.data_dir)
+        self.patcher_api_db = patch("app.routers.api.DB_PATH", self.db_path)
+        self.patcher_db.start()
+        self.patcher_data_dir.start()
+        self.patcher_api_db.start()
+
+        from app.database import init_db, get_db_connection
+        init_db()
+
+        wf = {"low": [120, 200, 150], "mid": [90, 140, 110], "high": [50, 80, 60]}
+        r1_tracks = json.dumps([
+            {"track_num": 1, "title": "Track One", "duration": 180, "stream_url": "https://test.stream/r1-1.mp3", "entity_id": "1001", "bpm": 128.0, "key1": "8A", "waveform": wf, "analysis_status": "complete"},
+            {"track_num": 2, "title": "Track Two", "duration": 200, "stream_url": "https://test.stream/r1-2.mp3", "entity_id": "1002", "bpm": 130.0, "key1": "10A", "waveform": wf, "analysis_status": "complete"},
+            {"track_num": 3, "title": "Unplayable Cut", "duration": 190, "stream_url": "", "entity_id": "1003"},
+        ], ensure_ascii=False)
+        r2_tracks = json.dumps([
+            {"track_num": 1, "title": "Mail Cut", "duration": 210, "stream_url": "https://test.stream/r2-1.mp3", "entity_id": "2001", "bpm": 134.0, "key1": "12A", "waveform": wf, "analysis_status": "complete"},
+        ], ensure_ascii=False)
+
+        with get_db_connection() as conn:
+            conn.execute(
+                """INSERT INTO releases
+                   (id, url, title, artist, iso_week, is_listened, is_starred, source, stream_url, tracks_json, bpm, key, first_synced_at, updated_at)
+                   VALUES
+                   (1, 'https://bc.test/album/r1', 'Release One', 'Artist One', '2026-W50', 0, 0, 'Bandcamp Feed', 'https://test.stream/r1-1.mp3', ?, 128.0, '8A', '2026-12-10T00:00:00+00:00', '2026-12-10T00:00:00+00:00'),
+                   (2, 'https://bc.test/track/r2', 'Release Two', 'Artist Two', '2026-W49', 0, 0, 'Mail', 'https://test.stream/r2-1.mp3', ?, 134.0, '12A', '2026-12-03T00:00:00+00:00', '2026-12-03T00:00:00+00:00');""",
+                (r1_tracks, r2_tracks),
+            )
+            conn.commit()
+
+        from app.main import app
+        self.client = TestClient(app)
+
+    def tearDown(self):
+        self.patcher_api_db.stop()
+        self.patcher_data_dir.stop()
+        self.patcher_db.stop()
+        import gc
+        gc.collect()
+        try:
+            self.temp_dir.cleanup()
+        except Exception:
+            pass
+
+    def test_reconcile_exact_entity_beats_deleted_track_num_and_empty_refresh_preserves_tracks(self):
+        pl = self.client.post("/api/playlists", json={"name": "Reconcile Priority"}).json()["playlist"]
+        # Add both track 0 (entity 1001, track_num 1) and track 1 (entity 1002, track_num 2)
+        self.client.post(f"/api/playlists/{pl['id']}/tracks", json={"release_id": 1, "track_index": 0})
+        self.client.post(f"/api/playlists/{pl['id']}/tracks", json={"release_id": 1, "track_index": 1})
+
+        # 1. Empty fallback stream refresh must NOT wipe tracks_json or playlist memberships
+        empty_meta = {
+            "url": "https://bc.test/album/r1",
+            "title": "Unknown Title",
+            "artist": "Unknown Artist",
+            "stream_url": "",
+            "cover_image_url": "",
+            "tracks_json": "[]",
+            "is_fallback": True,
+        }
+        with patch("app.routers.api.scrape_bandcamp_metadata", new=AsyncMock(return_value=empty_meta)):
+            r_fb = self.client.post("/api/releases/1/refresh-stream")
+            self.assertEqual(r_fb.status_code, 200)
+            self.assertEqual(len(r_fb.json()["tracks"]), 3)
+            self.assertEqual(r_fb.json()["tracks"][0]["playlist_ids"], [pl["id"]])
+
+        # 2. Bandcamp deletes 1001 and renumbers survivor 1002 to track_num=1 (index 0):
+        #    Pass 1 exact entity_id MUST match 1002 to index 0 and prune deleted 1001 (never steal 1002's slot!)
+        shifted_tracks = json.dumps([
+            {"track_num": 1, "title": "Track Two", "duration": 200, "stream_url": "https://fresh/t2.mp3", "entity_id": "1002"},
+        ], ensure_ascii=False)
+        shifted_meta = {
+            "url": "https://bc.test/album/r1",
+            "title": "Release One",
+            "artist": "Artist One",
+            "stream_url": "https://fresh/t2.mp3",
+            "cover_image_url": "",
+            "tracks_json": shifted_tracks,
+        }
+        with patch("app.routers.api.scrape_bandcamp_metadata", new=AsyncMock(return_value=shifted_meta)):
+            r_sh = self.client.post("/api/releases/1/refresh-stream")
+            self.assertEqual(r_sh.status_code, 200)
+            self.assertEqual(r_sh.json()["tracks"][0]["playlist_ids"], [pl["id"]])
+
+        detail = self.client.get(f"/api/playlists/{pl['id']}").json()
+        self.assertEqual(len(detail["items"]), 1)
+        self.assertEqual(detail["items"][0]["track"]["entity_id"], "1002")
+        self.assertEqual(detail["items"][0]["track_index"], 0)
+
+    def test_playlist_waveforms_in_card_mode_notation_unplayable_click_and_analysis_playlist_ids(self):
+        pl = self.client.post("/api/playlists", json={"name": "Review Deck Set"}).json()["playlist"]
+        i1 = self.client.post(f"/api/playlists/{pl['id']}/tracks", json={"release_id": 1, "track_index": 0}).json()["item_id"]
+        i2 = self.client.post(f"/api/playlists/{pl['id']}/tracks", json={"release_id": 1, "track_index": 2}).json()["item_id"]
+        i3 = self.client.post(f"/api/playlists/{pl['id']}/tracks", json={"release_id": 2, "track_index": 0}).json()["item_id"]
+
+        # Backend analysis endpoint preserves playlist_ids in response
+        r_ana = self.client.patch(
+            "/api/releases/1/tracks/0/analysis",
+            json={"bpm": 129.0, "bpm_locked": True, "is_auto": False, "force_override": True},
+        )
+        self.assertEqual(r_ana.status_code, 200)
+        self.assertEqual(r_ana.json()["track"]["playlist_ids"], [pl["id"]])
+
+        s = DeckHarnessSession(self.client)
+        try:
+            # Stay in default 'card' mode, enter ⭐ -> open specific playlist
+            self.assertEqual(s.state["browseViewMode"], "card")
+            st = s.act("click_filter", filter="starred")
+            self.assertEqual(st["sidebarAllStarredCount"], 3)
+
+            # Applying source filter does NOT shrink authoritative ⭐ 全部收藏 total count
+            st = s.act("set_source_filter", source="feed")
+            self.assertEqual(st["sidebarAllStarredCount"], 3)
+            st = s.act("set_source_filter", source="all")
+
+            st = s.act("click_playlist_nav_item", playlistId=pl["id"])
+            # Mini waveforms MUST draw even when browseViewMode === 'card'!
+            self.assertGreater(st["playlistTrackRows"][0]["miniWaveformDrawOps"], 0)
+
+            # Clicking unplayable playlist row displays clear notice
+            st = s.act("click_playlist_row", itemId=i2)
+            self.assertIn("未開放試聽", st["hudText"])
+
+            # Clicking mini waveform inside playlist row launches/seeks inside Playlist Queue Mode (does NOT exit queue!)
+            st = s.act("click_list_waveform", releaseId=1, trackIndex=0, pct=0.5)
+            self.assertTrue(st["deckPlaylistBadgeVisible"])
+            self.assertTrue(st["playlistTrackRows"][0]["isCurrent"])
+            self.assertEqual(st["playlistTrackRows"][0]["playIcon"], "⏸")
+
+            # Toggling key notation updates specific playlist row key live (8A -> Am)
+            st = s.act("toggle_key_notation")
+            self.assertEqual(st["playlistTrackRows"][0]["k1Text"], "Am")
+
+            # Closing player resets playlist row play highlight & icon cleanly
+            st = s.act("click_deck_close")
+            self.assertFalse(st["playlistTrackRows"][0]["isCurrent"])
+            self.assertEqual(st["playlistTrackRows"][0]["playIcon"], "▶")
+
+            # Manual BPM edit via Deck preserves playlist_ids so subsequent unstar still prompts confirmation!
+            st = s.act("click_playlist_play_all")
+            st = s.act("click_bpm_toggle")
+            st = s.act("click_tempo_tab", tab="calibrate")
+            st = s.act("click_bpm_nudge", delta=1)
+            st = s.act("set_next_confirm", result=False)
+            st = s.act("click_dock_star")
+            self.assertEqual(len(st["confirms"]), 1)
+            self.assertTrue(st["dockStarred"])
         finally:
             s.close()
 

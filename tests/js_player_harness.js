@@ -9,7 +9,7 @@
 //     click_playlist_nav_all | click_playlist_nav_item { playlistId } | click_sidebar_create_playlist | click_playlist_rename { playlistId } | click_playlist_delete { playlistId }
 //     set_playlist_name_input { value, submitEnter? } | click_playlist_name_submit | click_playlist_name_cancel
 //     click_playlist_move_up { itemId } | click_playlist_move_down { itemId } | click_playlist_remove_item { itemId }
-//     click_playlist_play_all | click_playlist_row_play { itemId } | click_deck_queue_item { itemId } | set_starred_export_target { value }
+//     click_playlist_play_all | click_playlist_row_play { itemId } | click_playlist_row { itemId } | click_deck_queue_item { itemId } | set_starred_export_target { value }
 //     set_next_confirm { result } | trigger_broadcast { payload }
 //     click_card_star { releaseId } | click_card_listen { releaseId }
 //     click_list_header { releaseId } | click_list_expand { releaseId } | click_list_cover_play { releaseId }
@@ -44,6 +44,8 @@
 //   - IntersectionObserver auto-intersects the first 4 observed canvases (_viewportVisibleLimit = 4); off-screen canvases wait for trigger_waveform_intersect.
 //   - EventSource bridges GET SSE streams over callPythonFetch, delivering 'data:' frames sequentially to onmessage.
 //   - mockWorkerConfig.deferAudioMetadata = true leaves audio.duration as NaN on src change until dispatch_loadedmetadata fires.
+//   - window.confirm() records messages in _confirms and shifts deterministic boolean results from _confirmQueue (set via set_next_confirm, default true); BroadcastChannel records outgoing payloads in _broadcastMessages and supports inbound simulation via trigger_broadcast.
+//   - ElementNode.setAttribute/removeAttribute reflect HTML boolean 'disabled' and 'checked' properties.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -1298,12 +1300,19 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const downBtn = row.querySelector('.playlist-move-down-btn');
             const removeBtn = row.querySelector('.playlist-remove-item-btn');
             const srcBadge = row.querySelector('.release-source-badge');
+            const wfCanvas = row.querySelector('.list-mini-waveform-canvas');
+            const k1El = row.querySelector('.list-track-k1');
+            const playIconEl = row.querySelector('.playlist-row-play-icon');
             return {
                 itemId: Number(row.dataset.itemId),
                 position: Number(row.dataset.position),
                 releaseId: Number(row.dataset.releaseId),
                 trackIndex: Number(row.dataset.origTrackIdx),
                 playable: row.dataset.playable === 'true',
+                isCurrent: row.dataset.isCurrent === 'true',
+                playIcon: playIconEl ? playIconEl.innerText.trim() : '',
+                k1Text: k1El ? k1El.innerText.trim() : '',
+                miniWaveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
                 text: row.innerText.trim(),
                 source: srcBadge ? (srcBadge.dataset.releaseSource || srcBadge.innerText.trim()) : '',
                 moveUpDisabled: Boolean(upBtn && upBtn.disabled),
@@ -1311,6 +1320,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 hasRemoveBtn: Boolean(removeBtn)
             };
         });
+        const sidebarAllStarredCountEl = doc.getElementById('sidebar-all-starred-count');
         const playlistEmptyState = doc.getElementById('playlist-empty-state');
 
         const drawerReleaseTitleEl = doc.getElementById('drawer-release-title');
@@ -1348,6 +1358,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             playlistNameFeedback: (playlistNameFeedback && !playlistNameFeedback.classList.contains('hidden')) ? playlistNameFeedback.innerText.trim() : '',
             playlistViewActive: Boolean(playlistViewHeader),
             playlistViewTitle: playlistViewTitle ? playlistViewTitle.innerText.trim() : '',
+            sidebarAllStarredCount: sidebarAllStarredCountEl ? Number(sidebarAllStarredCountEl.innerText.trim() || 0) : 0,
             playlistTrackRows,
             playlistEmptyStateText: playlistEmptyState ? playlistEmptyState.innerText.trim() : '',
             dockHasPlaylistBtn: Boolean(dockPlaylistBtn),
@@ -1751,6 +1762,10 @@ rl.on('line', async (line) => {
                 const btn = row ? row.querySelector('.playlist-row-play-btn') : null;
                 if (!btn) throw new Error(`Playlist row play button for item ${msg.itemId} not found`);
                 btn.click();
+            } else if (act === 'click_playlist_row') {
+                const row = doc.querySelector(`.playlist-track-row[data-item-id="${msg.itemId}"]`);
+                if (!row) throw new Error(`Playlist row for item ${msg.itemId} not found`);
+                row.click();
             } else if (act === 'click_deck_queue_item') {
                 const drawer = doc.getElementById('drawer-track-list');
                 const row = drawer ? drawer.querySelector(`[data-queue-item-id="${msg.itemId}"]`) : null;

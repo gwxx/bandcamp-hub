@@ -1022,8 +1022,8 @@
          [SECTION 4] Shared 3-Band Waveform Core, Lazy Mini Waveforms & 429 Preload Queue
          [SECTION 5] Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh
          [SECTION 6] DOMContentLoaded Init, Audio Events, Progress & Cross-Release Playback
-         [SECTION 7] Browse View Switcher, Release Card View & Release List View Rendering
-         [SECTION 8] Starred Export, Curation Actions, Keyboard Shortcuts & Sync Controls
+         [SECTION 7] Browse View Switcher, Release Card View, Release List View & Specific Playlist View
+         [SECTION 8] Starred Playlists, Add Popup, Targeted Export, Curation Actions, Keyboard Shortcuts & Sync Controls
     -->
     <script>
         // === [SECTION 1] Global State, Audition History & Completeness Helpers ===
@@ -1069,10 +1069,53 @@
         let activeStarredPlaylistId = null;
         let activePlaylistDetail = null;
         let activePlaylistQueue = null;
-        let selectedExportTarget = 'all';
+        let selectedExportPlaylistId = null;
+        let totalStarredTracksCount = null;
         let playlistNameModalMode = 'create';
         let playlistRenameTargetId = null;
         let draggedPlaylistItemId = null;
+
+        function isViewingSpecificPlaylist() {
+            return currentFilter === 'starred' && activeStarredPlaylistId !== null;
+        }
+
+        function isMiniWaveformViewActive() {
+            return browseViewMode === 'list' || isViewingSpecificPlaylist();
+        }
+
+        function refreshCurrentBrowseView({ preserveAnchor = true } = {}) {
+            if (isViewingSpecificPlaylist()) {
+                renderSpecificPlaylistView();
+            } else {
+                fetchReleases({ preserveAnchor });
+            }
+        }
+
+        function closeModalBlurringFocus(modalId) {
+            const modal = document.getElementById(modalId);
+            const activeEl = document.activeElement;
+            if (modal && activeEl && activeEl.closest && activeEl.closest(`#${modalId}`) && activeEl.blur) {
+                activeEl.blur();
+            }
+            if (modal) modal.classList.add('hidden');
+        }
+
+        function bindModalInputEnterEscape(inputId, onEnter, onEscape) {
+            const input = document.getElementById(inputId);
+            if (!input) return;
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onEnter();
+                } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (input.blur) input.blur();
+                    onEscape();
+                }
+            });
+        }
 
         function escapeHtml(str) {
             return String(str ?? '')
@@ -1431,6 +1474,27 @@
                     }
                 });
             });
+
+            document.querySelectorAll('.playlist-track-row').forEach(row => {
+                const rId = parseInt(row.dataset.releaseId, 10);
+                const tIdx = parseInt(row.dataset.origTrackIdx, 10);
+                const isPlayable = row.dataset.playable === 'true';
+                if (!isPlayable) return;
+                const isCur = isActiveTrack(rId, tIdx);
+                row.dataset.isCurrent = isCur ? 'true' : 'false';
+                row.classList.toggle('bg-bc-500/15', isCur);
+                row.classList.toggle('border-bc-500/45', isCur);
+                row.classList.toggle('text-bc-200', isCur);
+                row.classList.toggle('bg-studio-900/80', !isCur);
+                row.classList.toggle('border-studio-border', !isCur);
+                row.classList.toggle('text-zinc-200', !isCur);
+                const iconEl = row.querySelector('.playlist-row-play-icon');
+                if (iconEl) {
+                    iconEl.innerText = (isCur && audio && !audio.paused) ? '⏸' : '▶';
+                    iconEl.classList.toggle('opacity-100', isCur);
+                    iconEl.classList.toggle('opacity-0', !isCur);
+                }
+            });
         }
 
         function getIsoWeekRange(isoWeekStr) {
@@ -1559,7 +1623,7 @@
                 if (deckCustomPos) {
                     applyDeckPosition(deckCustomPos.left, deckCustomPos.top, true);
                 }
-                if (browseViewMode === 'list') {
+                if (isMiniWaveformViewActive()) {
                     document.querySelectorAll('.list-mini-waveform-canvas').forEach(c => {
                         if (!visibleMiniWaveformCanvases.has(c)) {
                             c.dataset.wfDrawn = 'false';
@@ -1899,6 +1963,9 @@
             for (const c of flatCards) {
                 syncReleaseCardCompletenessUI(c.data.id);
             }
+            if (isViewingSpecificPlaylist()) {
+                renderSpecificPlaylistView();
+            }
         }
 
         function syncActiveTrackBaseBpm(bpm) {
@@ -2191,7 +2258,48 @@
             }
 
             pendingSeekFraction = { relId, trackIdx: origIdx, fraction: frac };
+            const playlistRow = slot && slot.closest ? slot.closest('.playlist-track-row') : null;
+            if (playlistRow && activePlaylistDetail && activePlaylistDetail.playlist) {
+                const itemId = parseInt(playlistRow.dataset.itemId, 10);
+                if (!isNaN(itemId)) {
+                    playSpecificPlaylist(activePlaylistDetail.playlist.id, itemId);
+                    return;
+                }
+            }
             playTrackDirect(relId, origIdx);
+        }
+
+        function syncPlaylistRowMetaDOM(relId, rel) {
+            const tracks = (rel && rel.tracks) || [];
+            document.querySelectorAll(`.playlist-track-row[data-release-id="${relId}"]`).forEach(rowEl => {
+                const idx = parseInt(rowEl.dataset.origTrackIdx, 10);
+                const tr = tracks[idx];
+                if (!tr) return;
+                const meta = resolveTrackDisplayMeta(rel, tr);
+                const bpmEl = rowEl.querySelector('.list-track-bpm');
+                if (bpmEl) bpmEl.innerText = formatInlineBpmValue(meta.bpm) || '—';
+                const k1El = rowEl.querySelector('.list-track-k1');
+                if (k1El) {
+                    const isLockedKey = Boolean(tr && tr.key_locked);
+                    k1El.innerText = meta.key1 ? formatPrimaryKeyLabel(meta.key1, isLockedKey, '—') : '—';
+                    k1El.title = formatPrimaryKeyTooltip(meta.key1, meta.key2, isLockedKey);
+                }
+                const wfCell = rowEl.querySelector('.list-track-waveform-cell');
+                const wfSlot = rowEl.querySelector('.list-track-waveform-slot');
+                if (wfCell && wfSlot && hasTrackWaveform(tr)) {
+                    if (wfSlot.dataset.hasWaveform !== 'true') {
+                        wfCell.innerHTML = buildListTrackWaveformHtml(relId, idx, tr);
+                        observeListMiniWaveforms(wfCell);
+                    } else {
+                        const existingCanvas = wfCell.querySelector('.list-mini-waveform-canvas');
+                        if (isMiniWaveformVisible(existingCanvas)) {
+                            renderMiniWaveformCanvas(existingCanvas);
+                        } else if (existingCanvas) {
+                            existingCanvas.dataset.wfDrawn = 'false';
+                        }
+                    }
+                }
+            });
         }
 
         function syncReleaseCardCompletenessUI(relId) {
@@ -2243,6 +2351,7 @@
                     }
                 });
             }
+            syncPlaylistRowMetaDOM(relId, rel);
             if (activeRelease && activeRelease.id === relId) {
                 syncDeckSummaryCompletenessUI(rel);
             }
@@ -2536,7 +2645,7 @@
         }
 
         function observeListMiniWaveforms(scopeEl = null) {
-            if (browseViewMode !== 'list') {
+            if (!isMiniWaveformViewActive()) {
                 disconnectMiniWaveformObserver();
                 return;
             }
@@ -2580,7 +2689,7 @@
         }
 
         function syncActiveListMiniWaveform(explicitPct = null, force = false) {
-            if (browseViewMode !== 'list') return;
+            if (!isMiniWaveformViewActive()) return;
             const now = (window.performance && typeof window.performance.now === 'function') ? window.performance.now() : Date.now();
             if (!force && (now - lastMiniPlayheadDrawMs) < MINI_WAVEFORM_REDRAW_THROTTLE_MS) {
                 return;
@@ -2735,6 +2844,35 @@
             });
         }
 
+        function syncPlaylistTrackSnapshot(relId, trackIdx, updatedTrack, updatedRel = null) {
+            const syncList = (items) => {
+                let touched = false;
+                for (const item of (items || [])) {
+                    if (!item || Number(item.release_id) !== Number(relId)) continue;
+                    if (item.release) {
+                        if (Array.isArray(item.release.tracks) && item.release.tracks[trackIdx]) {
+                            item.release.tracks[trackIdx] = updatedTrack;
+                        }
+                        if (updatedRel) {
+                            item.release.bpm = updatedRel.bpm;
+                            item.release.key = updatedRel.key;
+                            item.release.analysis_completeness = updatedRel.analysis_completeness;
+                        }
+                    }
+                    if (Number(item.track_index) === Number(trackIdx)) {
+                        item.track = updatedTrack;
+                        touched = true;
+                    }
+                }
+                return touched;
+            };
+            if (activePlaylistDetail) syncList(activePlaylistDetail.items);
+            const queueTouched = activePlaylistQueue ? syncList(activePlaylistQueue.items) : false;
+            if (queueTouched && activeRelease) {
+                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+            }
+        }
+
         async function persistTrackAnalysis(rel, trackIdx, payload) {
             const res = await fetch(`/api/releases/${rel.id}/tracks/${trackIdx}/analysis`, {
                 method: 'PATCH',
@@ -2745,7 +2883,11 @@
             const data = await res.json();
             const targetRel = findReleaseById(rel.id) || rel;
             if (targetRel.tracks && targetRel.tracks[trackIdx]) {
+                const prevPlaylistIds = targetRel.tracks[trackIdx].playlist_ids;
                 targetRel.tracks[trackIdx] = data.track;
+                if (targetRel.tracks[trackIdx] && !Array.isArray(targetRel.tracks[trackIdx].playlist_ids) && Array.isArray(prevPlaylistIds)) {
+                    targetRel.tracks[trackIdx].playlist_ids = prevPlaylistIds;
+                }
             }
             if (data.release_bpm !== undefined && data.release_bpm !== null) {
                 targetRel.bpm = data.release_bpm;
@@ -2754,6 +2896,7 @@
                 targetRel.key = data.release_key;
             }
             targetRel.analysis_completeness = data.completeness;
+            syncPlaylistTrackSnapshot(rel.id, trackIdx, (targetRel.tracks && targetRel.tracks[trackIdx]) || data.track, targetRel);
             if (activeRelease && activeRelease.id === rel.id) {
                 activeRelease.tracks = targetRel.tracks;
                 activeRelease.bpm = targetRel.bpm;
@@ -3660,9 +3803,7 @@
             } else if (msg.action === 'UPDATE_STATE') {
                 fetchReleases();
                 fetchPlaylists();
-                if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
-                    fetchActivePlaylistDetail(activeStarredPlaylistId);
-                }
+                syncActivePlaylistContexts();
             }
         };
 
@@ -4748,7 +4889,7 @@
         // 渲染主畫面黑膠卡片流 / 清單流
         function renderAccordion() {
             syncStarredPlaylistNavigationUI();
-            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+            if (isViewingSpecificPlaylist()) {
                 renderSpecificPlaylistView();
                 return;
             }
@@ -5373,6 +5514,7 @@
             activePlaylistQueue = null;
             syncDeckPlaylistBadge();
             syncActiveListMiniWaveform(null, true);
+            updateTrackHighlighting();
             updateCardHighlights();
         }
 
@@ -5516,12 +5658,31 @@
             targetRel.is_listened = data.is_listened;
         }
 
+        async function syncActivePlaylistContexts(targetIds = null) {
+            const idsToRefresh = new Set();
+            if (isViewingSpecificPlaylist()) {
+                idsToRefresh.add(Number(activeStarredPlaylistId));
+            }
+            if (activePlaylistQueue && activePlaylistQueue.playlistId !== null && activePlaylistQueue.playlistId !== undefined) {
+                idsToRefresh.add(Number(activePlaylistQueue.playlistId));
+            }
+            const filterSet = Array.isArray(targetIds) ? new Set(targetIds.map(Number)) : null;
+            for (const pid of idsToRefresh) {
+                if (!filterSet || filterSet.has(pid)) {
+                    await fetchActivePlaylistDetail(pid);
+                }
+            }
+        }
+
         async function fetchPlaylists() {
             try {
                 const res = await fetch('/api/playlists', { cache: 'no-store' });
                 if (!res.ok) return playlistsData;
                 const data = await res.json();
                 playlistsData = Array.isArray(data.playlists) ? data.playlists : [];
+                if (typeof data.total_starred_tracks === 'number') {
+                    totalStarredTracksCount = data.total_starred_tracks;
+                }
                 if (activeStarredPlaylistId !== null && !playlistsData.some(p => Number(p.id) === Number(activeStarredPlaylistId))) {
                     activeStarredPlaylistId = null;
                     activePlaylistDetail = null;
@@ -5539,6 +5700,9 @@
         }
 
         function computeTotalStarredTracksCount() {
+            if (typeof totalStarredTracksCount === 'number') {
+                return totalStarredTracksCount;
+            }
             let total = 0;
             for (const w of (releasesData || [])) {
                 for (const r of (w.releases || [])) {
@@ -5550,7 +5714,7 @@
 
         function syncStarredPlaylistNavigationUI() {
             const inStarred = currentFilter === 'starred';
-            const inSpecificPlaylist = inStarred && activeStarredPlaylistId !== null;
+            const inSpecificPlaylist = isViewingSpecificPlaylist();
             const sidebarPanel = document.getElementById('sidebar-playlists-panel');
             const mobileBar = document.getElementById('mobile-playlists-bar');
             const weeksScroll = document.getElementById('timeline-weeks-scroll');
@@ -5653,7 +5817,7 @@
 
         async function selectStarredPlaylist(playlistId) {
             activeStarredPlaylistId = (playlistId === null || playlistId === undefined) ? null : Number(playlistId);
-            selectedExportTarget = activeStarredPlaylistId === null ? 'all' : `playlist:${activeStarredPlaylistId}`;
+            selectedExportPlaylistId = activeStarredPlaylistId;
             syncStarredPlaylistNavigationUI();
             syncStarredExportUI();
             if (activeStarredPlaylistId === null) {
@@ -5773,11 +5937,13 @@
                 const reorderTitle = isFiltered ? '篩選狀態下暫停調整順序' : '';
                 const rowTone = isCur
                     ? 'bg-bc-500/15 border-bc-500/45 text-bc-200'
-                    : (isPlayable ? 'bg-studio-900/80 border-studio-border hover:border-bc-500/40 text-zinc-200' : 'bg-studio-900/50 border-studio-border/70 text-zinc-500');
+                    : (isPlayable ? 'bg-studio-900/80 border-studio-border hover:border-bc-500/40 text-zinc-200' : 'bg-studio-900/50 border-studio-border/70 text-zinc-500 cursor-not-allowed');
+                const unplayableRowClickAttr = isPlayable ? '' : `onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"`;
 
                 return `
                     <div class="playlist-track-row grid ${PLAYLIST_ROW_GRID_CLS} gap-3 items-center px-3 py-2.5 rounded-2xl border transition ${rowTone}"
-                         data-item-id="${item.item_id}" data-position="${pos}" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" data-playable="${isPlayable ? 'true' : 'false'}"
+                         data-item-id="${item.item_id}" data-position="${pos}" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" data-playable="${isPlayable ? 'true' : 'false'}" data-is-current="${isCur ? 'true' : 'false'}"
+                         ${unplayableRowClickAttr}
                          draggable="${isFiltered ? 'false' : 'true'}"
                          ondragstart="onPlaylistRowDragStart(event, ${item.item_id})"
                          ondragover="onPlaylistRowDragOver(event)"
@@ -5785,11 +5951,11 @@
                         <span class="text-center font-mono text-xs text-zinc-400 font-bold select-none">${pos + 1}</span>
                         <div class="flex items-center gap-2.5 min-w-0">
                             ${isPlayable
-                                ? `<button type="button" onclick="playSpecificPlaylist(${pl.id}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
+                                ? `<button type="button" onclick="event.stopPropagation(); playSpecificPlaylist(${pl.id}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
                                        <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
-                                       <span class="absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition">${isCur && !audio.paused ? '⏸' : '▶'}</span>
+                                       <span class="playlist-row-play-icon absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition">${isCur && !audio.paused ? '⏸' : '▶'}</span>
                                    </button>`
-                                : `<a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
+                                : `<a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
                                        <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                                    </a>`
                             }
@@ -5805,18 +5971,18 @@
                                 </div>
                             </div>
                         </div>
-                        <span class="text-right font-mono text-sm font-bold whitespace-nowrap">${isPlayable ? bpmText : '—'}</span>
-                        <div class="min-w-0">${isPlayable ? buildListTrackWaveformHtml(rel.id, tidx, tr) : `<span class="text-[11px] font-mono text-zinc-600">無試聽軌</span>`}</div>
+                        <span class="list-track-bpm text-right font-mono text-sm font-bold whitespace-nowrap">${isPlayable ? bpmText : '—'}</span>
+                        <div class="list-track-waveform-cell min-w-0">${isPlayable ? buildListTrackWaveformHtml(rel.id, tidx, tr) : `<span class="text-[11px] font-mono text-zinc-600">無試聽軌</span>`}</div>
                         <div class="flex items-center justify-center font-mono">
-                            <span class="px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-sm font-bold whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${isPlayable ? k1Text : '—'}</span>
+                            <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-sm font-bold whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${isPlayable ? k1Text : '—'}</span>
                         </div>
                         <span class="text-right font-mono text-xs text-zinc-400">${formatTime(tr.duration)}</span>
-                        <div class="flex items-center justify-end gap-1">
-                            <button type="button" data-item-id="${item.item_id}" ${upDisabled ? 'disabled' : ''} onclick="movePlaylistItem(${item.item_id}, -1)"
+                        <div class="flex items-center justify-end gap-1" onclick="event.stopPropagation()">
+                            <button type="button" data-item-id="${item.item_id}" ${upDisabled ? 'disabled' : ''} onclick="event.stopPropagation(); movePlaylistItem(${item.item_id}, -1)"
                                     class="playlist-move-up-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '上移一位'}">↑</button>
-                            <button type="button" data-item-id="${item.item_id}" ${downDisabled ? 'disabled' : ''} onclick="movePlaylistItem(${item.item_id}, 1)"
+                            <button type="button" data-item-id="${item.item_id}" ${downDisabled ? 'disabled' : ''} onclick="event.stopPropagation(); movePlaylistItem(${item.item_id}, 1)"
                                     class="playlist-move-down-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '下移一位'}">↓</button>
-                            <button type="button" data-item-id="${item.item_id}" onclick="removePlaylistItem(${item.item_id})"
+                            <button type="button" data-item-id="${item.item_id}" onclick="event.stopPropagation(); removePlaylistItem(${item.item_id})"
                                     class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-zinc-400 hover:text-rose-300 transition" title="自此播放清單移除（保留 ⭐ 收藏）">✕</button>
                         </div>
                     </div>
@@ -6002,12 +6168,7 @@
         }
 
         function closePlaylistNameModal() {
-            const modal = document.getElementById('playlist-name-modal');
-            const activeEl = document.activeElement;
-            if (modal && activeEl && activeEl.closest && activeEl.closest('#playlist-name-modal') && activeEl.blur) {
-                activeEl.blur();
-            }
-            if (modal) modal.classList.add('hidden');
+            closeModalBlurringFocus('playlist-name-modal');
             playlistRenameTargetId = null;
             setPlaylistNameModalFeedback('');
         }
@@ -6036,9 +6197,7 @@
                 }
                 closePlaylistNameModal();
                 await fetchPlaylists();
-                if (activeStarredPlaylistId !== null && Number(activeStarredPlaylistId) === Number(targetId)) {
-                    await fetchActivePlaylistDetail(targetId);
-                }
+                await syncActivePlaylistContexts([targetId]);
                 hubChannel.postMessage({ action: 'UPDATE_STATE' });
                 triggerHUD('✏️', `已重新命名為「${check.name}」`);
             } else {
@@ -6060,20 +6219,7 @@
         }
 
         function setupPlaylistNameInputDefense() {
-            const input = document.getElementById('playlist-name-input');
-            if (!input) return;
-            input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    submitPlaylistNameModal();
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (input.blur) input.blur();
-                    closePlaylistNameModal();
-                }
-            });
+            bindModalInputEnterEscape('playlist-name-input', submitPlaylistNameModal, closePlaylistNameModal);
         }
 
         async function deletePlaylistWithConfirm(playlistId) {
@@ -6189,12 +6335,7 @@
         }
 
         function closeAddToPlaylistPopup() {
-            const popup = document.getElementById('playlist-add-popup');
-            const activeEl = document.activeElement;
-            if (popup && activeEl && activeEl.closest && activeEl.closest('#playlist-add-popup') && activeEl.blur) {
-                activeEl.blur();
-            }
-            if (popup) popup.classList.add('hidden');
+            closeModalBlurringFocus('playlist-add-popup');
             playlistPopupTarget = null;
             setPlaylistPopupFeedback('');
         }
@@ -6262,9 +6403,7 @@
 
             applyPlaylistAddSuccessState(releaseId, body);
             await fetchPlaylists();
-            if (currentFilter === 'starred' && activeStarredPlaylistId !== null && Number(activeStarredPlaylistId) === Number(playlistId)) {
-                await fetchActivePlaylistDetail(playlistId);
-            }
+            await syncActivePlaylistContexts([playlistId]);
             const plName = body.playlist_name || (targetPl ? targetPl.name : '');
             triggerHUD('📋', createdNew ? `已建立並加入「${plName}」` : `已加入「${plName}」`);
             closeAddToPlaylistPopup();
@@ -6312,20 +6451,7 @@
         }
 
         function setupPlaylistAddInputDefense() {
-            const input = document.getElementById('playlist-add-create-input');
-            if (!input) return;
-            input.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    submitCreateAndAddPlaylist();
-                } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (input.blur) input.blur();
-                    closeAddToPlaylistPopup();
-                }
-            });
+            bindModalInputEnterEscape('playlist-add-create-input', submitCreateAndAddPlaylist, closeAddToPlaylistPopup);
         }
 
         async function toggleTrackStar(relId, trackIdx) {
@@ -6360,11 +6486,9 @@
                 renderMultiTrackDrawer(activeRelease, activeTrackIndex);
             }
             syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
+            await fetchPlaylists();
             if (Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0) {
-                await fetchPlaylists();
-                if (currentFilter === 'starred' && activeStarredPlaylistId !== null && data.removed_playlist_ids.includes(Number(activeStarredPlaylistId))) {
-                    await fetchActivePlaylistDetail(activeStarredPlaylistId);
-                }
+                await syncActivePlaylistContexts(data.removed_playlist_ids);
             }
 
             const promotedListened = Boolean(data.track_is_starred && data.is_listened && !prevListened);
@@ -6397,29 +6521,28 @@
             }
         }
 
+        function parseExportTargetPlaylistId(rawVal) {
+            const val = String(rawVal || 'all');
+            if (!val.startsWith('playlist:')) return null;
+            const pid = parseInt(val.slice('playlist:'.length), 10);
+            return (!isNaN(pid) && pid > 0) ? pid : null;
+        }
+
         function onStarredExportTargetChange(val) {
-            selectedExportTarget = String(val || 'all');
+            selectedExportPlaylistId = parseExportTargetPlaylistId(val);
         }
 
         function getStarredExportUrl() {
             const notation = keyNotationMode === 'musical' ? 'musical' : 'camelot';
-            const sel = document.getElementById('starred-export-target');
-            const chosen = (sel && sel.value) ? String(sel.value) : (selectedExportTarget || 'all');
-            if (chosen.startsWith('playlist:')) {
-                const pid = parseInt(chosen.slice('playlist:'.length), 10);
-                if (!isNaN(pid) && pid > 0) {
-                    return `/api/export/csv?playlist_id=${pid}&key_notation=${encodeURIComponent(notation)}`;
-                }
+            if (selectedExportPlaylistId !== null) {
+                return `/api/export/csv?playlist_id=${selectedExportPlaylistId}&key_notation=${encodeURIComponent(notation)}`;
             }
             return `/api/export/csv?filter=starred&key_notation=${encodeURIComponent(notation)}`;
         }
 
         function exportStarredCsv() {
-            const sel = document.getElementById('starred-export-target');
-            const chosen = (sel && sel.value) ? String(sel.value) : (selectedExportTarget || 'all');
-            if (chosen.startsWith('playlist:')) {
-                const pid = parseInt(chosen.slice('playlist:'.length), 10);
-                const pl = (playlistsData || []).find(p => Number(p.id) === pid);
+            if (selectedExportPlaylistId !== null) {
+                const pl = (playlistsData || []).find(p => Number(p.id) === Number(selectedExportPlaylistId));
                 if (pl && Number(pl.track_count || 0) === 0) {
                     triggerHUD('⚠️', '此播放清單尚無單曲可匯出');
                     return;
@@ -6439,22 +6562,22 @@
             }
             const sel = document.getElementById('starred-export-target');
             if (sel) {
-                const validValues = new Set(['all']);
+                const validPlaylistIds = new Set();
                 const optsHtml = [
                     `<option value="all">⭐ 全部收藏</option>`,
                     ...(playlistsData || []).map(pl => {
-                        const val = `playlist:${pl.id}`;
-                        validValues.add(val);
-                        return `<option value="${val}">📋 ${escapeHtml(pl.name)} (${pl.track_count} 首)</option>`;
+                        const pid = Number(pl.id);
+                        validPlaylistIds.add(pid);
+                        return `<option value="playlist:${pid}">📋 ${escapeHtml(pl.name)} (${pl.track_count} 首)</option>`;
                     })
                 ].join('');
                 sel.innerHTML = optsHtml;
-                if (!validValues.has(selectedExportTarget)) {
-                    selectedExportTarget = activeStarredPlaylistId !== null && validValues.has(`playlist:${activeStarredPlaylistId}`)
-                        ? `playlist:${activeStarredPlaylistId}`
-                        : 'all';
+                if (selectedExportPlaylistId !== null && !validPlaylistIds.has(Number(selectedExportPlaylistId))) {
+                    selectedExportPlaylistId = (activeStarredPlaylistId !== null && validPlaylistIds.has(Number(activeStarredPlaylistId)))
+                        ? Number(activeStarredPlaylistId)
+                        : null;
                 }
-                sel.value = selectedExportTarget;
+                sel.value = selectedExportPlaylistId === null ? 'all' : `playlist:${selectedExportPlaylistId}`;
             }
         }
 
@@ -6464,11 +6587,7 @@
             limitWeeks = 12;
             const sel = document.getElementById('source-filter-select');
             if (sel && sel.value !== norm) sel.value = norm;
-            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
-                renderSpecificPlaylistView();
-                return;
-            }
-            fetchReleases({ preserveAnchor: false });
+            refreshCurrentBrowseView({ preserveAnchor: false });
         }
 
         function setFilter(flt) {
@@ -6476,9 +6595,9 @@
             if (flt !== 'starred') {
                 activeStarredPlaylistId = null;
                 activePlaylistDetail = null;
-                selectedExportTarget = 'all';
+                selectedExportPlaylistId = null;
             } else if (activeStarredPlaylistId === null) {
-                selectedExportTarget = 'all';
+                selectedExportPlaylistId = null;
             }
             limitWeeks = 12;
             syncStarredExportUI();
@@ -6514,24 +6633,14 @@
                 currentQuery = e.target.value;
                 clearBtn.classList.toggle('hidden', !currentQuery);
                 if (searchDebounce) clearTimeout(searchDebounce);
-                searchDebounce = setTimeout(() => {
-                    if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
-                        renderSpecificPlaylistView();
-                    } else {
-                        fetchReleases();
-                    }
-                }, 300);
+                searchDebounce = setTimeout(() => refreshCurrentBrowseView(), 300);
             });
 
             clearBtn.addEventListener('click', () => {
                 input.value = '';
                 currentQuery = '';
                 clearBtn.classList.add('hidden');
-                if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
-                    renderSpecificPlaylistView();
-                } else {
-                    fetchReleases();
-                }
+                refreshCurrentBrowseView();
             });
         }
 
@@ -6567,11 +6676,7 @@
                             document.getElementById('search-input').value = '';
                             currentQuery = '';
                             document.getElementById('clear-search').classList.add('hidden');
-                            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
-                                renderSpecificPlaylistView();
-                            } else {
-                                fetchReleases();
-                            }
+                            refreshCurrentBrowseView();
                         } else if (inPlaylistNameModal) {
                             e.preventDefault();
                             closePlaylistNameModal();
@@ -7325,8 +7430,20 @@
             if (res.ok) {
                 const data = await res.json();
                 alert(`資料庫已重設！備份快照：${data.backup}`);
+                activeStarredPlaylistId = null;
+                activePlaylistDetail = null;
+                activePlaylistQueue = null;
+                selectedExportPlaylistId = null;
+                totalStarredTracksCount = 0;
+                if (activeRelease) {
+                    closePlayer();
+                } else {
+                    syncDeckPlaylistBadge();
+                }
                 closeSettings();
-                fetchReleases();
+                await fetchPlaylists();
+                await fetchReleases({ preserveAnchor: false });
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
             } else {
                 const err = await res.json();
                 alert(`錯誤: ${err.detail}`);

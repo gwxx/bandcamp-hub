@@ -371,36 +371,57 @@ def reconcile_playlist_tracks_for_release(conn, release_id: int, fresh_tracks: l
     for pid, rows in by_playlist.items():
         claimed: set[int] = set()
         resolved: dict[int, int] = {}
-        deferred = []
 
+        def _has_entity_conflict(row_item, candidate_idx: int) -> bool:
+            ft = fresh_tracks[candidate_idx] if isinstance(fresh_tracks[candidate_idx], dict) else {}
+            row_eid = str(row_item["track_entity_id"] or "").strip()
+            ft_eid = str(ft.get("entity_id") or "").strip()
+            return bool(row_eid and ft_eid and row_eid != ft_eid)
+
+        # Strict 4-pass priority reconciliation so fallback matches never steal an exact entity_id survivor's slot
+        # Pass 1: exact track_entity_id
         for row in rows:
+            row_id = int(row["id"])
             eid = str(row["track_entity_id"] or "").strip()
-            tnum = int(row["track_num"] or 0)
-            title_key = str(row["track_title"] or "").strip().casefold()
-            matched_idx = None
             if eid and eid in by_entity:
-                matched_idx = by_entity[eid]
-            elif tnum > 0 and tnum in by_num:
-                matched_idx = by_num[tnum]
-            elif title_key and title_key in by_title:
-                matched_idx = by_title[title_key]
+                idx = by_entity[eid]
+                if idx not in claimed:
+                    claimed.add(idx)
+                    resolved[row_id] = idx
 
-            if matched_idx is not None:
-                if matched_idx not in claimed:
-                    claimed.add(matched_idx)
-                    resolved[int(row["id"])] = matched_idx
-            else:
-                deferred.append(row)
+        # Pass 2: track_num (no entity_id contradiction)
+        for row in rows:
+            row_id = int(row["id"])
+            if row_id in resolved:
+                continue
+            tnum = int(row["track_num"] or 0)
+            if tnum > 0 and tnum in by_num:
+                idx = by_num[tnum]
+                if idx not in claimed and not _has_entity_conflict(row, idx):
+                    claimed.add(idx)
+                    resolved[row_id] = idx
 
-        for row in deferred:
+        # Pass 3: case-insensitive track_title (no entity_id contradiction)
+        for row in rows:
+            row_id = int(row["id"])
+            if row_id in resolved:
+                continue
+            title_key = str(row["track_title"] or "").strip().casefold()
+            if title_key and title_key in by_title:
+                idx = by_title[title_key]
+                if idx not in claimed and not _has_entity_conflict(row, idx):
+                    claimed.add(idx)
+                    resolved[row_id] = idx
+
+        # Pass 4: prior track_index fallback (in bounds, unclaimed, no entity_id contradiction)
+        for row in rows:
+            row_id = int(row["id"])
+            if row_id in resolved:
+                continue
             old_idx = int(row["track_index"])
-            if 0 <= old_idx < len(fresh_tracks) and old_idx not in claimed:
-                ft = fresh_tracks[old_idx] if isinstance(fresh_tracks[old_idx], dict) else {}
-                row_eid = str(row["track_entity_id"] or "").strip()
-                ft_eid = str(ft.get("entity_id") or "").strip()
-                if not (row_eid and ft_eid and row_eid != ft_eid):
-                    claimed.add(old_idx)
-                    resolved[int(row["id"])] = old_idx
+            if 0 <= old_idx < len(fresh_tracks) and old_idx not in claimed and not _has_entity_conflict(row, old_idx):
+                claimed.add(old_idx)
+                resolved[row_id] = old_idx
 
         deleted_any = False
         for row in rows:

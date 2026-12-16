@@ -448,24 +448,22 @@ def _attach_playlist_ids_to_tracks(
     return enriched
 
 
-def _build_playlist_summary_rows(conn) -> list[dict]:
-    playlist_rows = conn.execute(
-        "SELECT id, name, created_at, updated_at FROM playlists ORDER BY created_at DESC, id DESC;"
-    ).fetchall()
-    if not playlist_rows:
-        return []
-
-    item_rows = conn.execute(
-        """SELECT pt.playlist_id, pt.release_id, pt.track_index,
-                  r.title, r.stream_url, r.entity_id, r.tracks_json, r.is_starred
-           FROM playlist_tracks pt
-           JOIN releases r ON r.id = pt.release_id
-           ORDER BY pt.playlist_id ASC, pt.position ASC, pt.id ASC;"""
-    ).fetchall()
+def _compute_playlist_track_counts(conn, playlist_id: int | None = None) -> dict[int, tuple[int, int]]:
+    sql = """
+        SELECT pt.playlist_id, pt.release_id, pt.track_index,
+               r.title, r.stream_url, r.entity_id, r.tracks_json, r.is_starred
+        FROM playlist_tracks pt
+        JOIN releases r ON r.id = pt.release_id
+    """
+    params: list = []
+    if playlist_id is not None:
+        sql += " WHERE pt.playlist_id = ?"
+        params.append(playlist_id)
+    sql += " ORDER BY pt.playlist_id ASC, pt.position ASC, pt.id ASC;"
 
     release_tracks_cache: dict[int, list[dict]] = {}
     counts: dict[int, list[int]] = {}
-    for ir in item_rows:
+    for ir in conn.execute(sql, params).fetchall():
         pid = int(ir["playlist_id"])
         rid = int(ir["release_id"])
         tidx = int(ir["track_index"])
@@ -476,44 +474,38 @@ def _build_playlist_summary_rows(conn) -> list[dict]:
         pair[0] += 1
         if 0 <= tidx < len(tracks) and isinstance(tracks[tidx], dict) and tracks[tidx].get("stream_url"):
             pair[1] += 1
+    return {pid: (pair[0], pair[1]) for pid, pair in counts.items()}
 
-    summaries = []
-    for pr in playlist_rows:
-        pid = int(pr["id"])
-        total_cnt, playable_cnt = counts.get(pid, [0, 0])
-        summaries.append({
-            "id": pid,
+
+def _build_playlist_summary_rows(conn) -> list[dict]:
+    playlist_rows = conn.execute(
+        "SELECT id, name, created_at, updated_at FROM playlists ORDER BY created_at DESC, id DESC;"
+    ).fetchall()
+    if not playlist_rows:
+        return []
+    counts = _compute_playlist_track_counts(conn)
+    return [
+        {
+            "id": int(pr["id"]),
             "name": pr["name"],
-            "track_count": total_cnt,
-            "playable_track_count": playable_cnt,
+            "track_count": counts.get(int(pr["id"]), (0, 0))[0],
+            "playable_track_count": counts.get(int(pr["id"]), (0, 0))[1],
             "created_at": pr["created_at"],
             "updated_at": pr["updated_at"],
-        })
-    return summaries
+        }
+        for pr in playlist_rows
+    ]
 
 
 def _get_single_playlist_counts(conn, playlist_id: int) -> tuple[int, int]:
-    item_rows = conn.execute(
-        """SELECT pt.release_id, pt.track_index,
-                  r.title, r.stream_url, r.entity_id, r.tracks_json, r.is_starred
-           FROM playlist_tracks pt
-           JOIN releases r ON r.id = pt.release_id
-           WHERE pt.playlist_id = ?;""",
-        (playlist_id,),
+    return _compute_playlist_track_counts(conn, playlist_id).get(playlist_id, (0, 0))
+
+
+def _compute_total_starred_tracks_count(conn) -> int:
+    rows = conn.execute(
+        "SELECT title, stream_url, entity_id, tracks_json, is_starred FROM releases WHERE is_starred = 1;"
     ).fetchall()
-    cache: dict[int, list[dict]] = {}
-    total = 0
-    playable = 0
-    for ir in item_rows:
-        rid = int(ir["release_id"])
-        tidx = int(ir["track_index"])
-        if rid not in cache:
-            cache[rid] = parse_release_tracks(ir)
-        tracks = cache[rid]
-        total += 1
-        if 0 <= tidx < len(tracks) and isinstance(tracks[tidx], dict) and tracks[tidx].get("stream_url"):
-            playable += 1
-    return total, playable
+    return sum(compute_starred_track_count(parse_release_tracks(r)) for r in rows)
 
 
 def _fetch_release_for_star(conn, release_id: int):
@@ -595,7 +587,8 @@ def list_playlists(response: Response):
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     with get_db_connection() as conn:
         playlists = _build_playlist_summary_rows(conn)
-    return {"playlists": playlists}
+        total_starred_tracks = _compute_total_starred_tracks_count(conn)
+    return {"playlists": playlists, "total_starred_tracks": total_starred_tracks}
 
 
 @router.post("/playlists", status_code=201)
@@ -1226,7 +1219,7 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
         if track_index < 0 or track_index >= len(tracks):
             raise HTTPException(status_code=404, detail="Track not found")
 
-        track = dict(tracks[track_index])
+        track = {k: v for k, v in tracks[track_index].items() if k != "playlist_ids"} if isinstance(tracks[track_index], dict) else {}
         fields_set = payload.model_fields_set
         respect_locks = payload.is_auto and not payload.force_override
         _apply_guarded_track_fields(track, payload, fields_set, respect_locks)
@@ -1259,13 +1252,16 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
             (json.dumps(tracks, ensure_ascii=False), next_release_bpm, next_release_key, now_iso, release_id),
         )
         conn.commit()
+        playlist_map = get_track_playlist_map(conn, [release_id])
 
+    response_track = dict(track)
+    response_track["playlist_ids"] = list(playlist_map.get((release_id, track_index), []))
     completeness = compute_release_completeness(tracks, legacy_bpm=next_release_bpm, legacy_key=next_release_key)
     return {
         "status": "ok",
         "id": release_id,
         "track_index": track_index,
-        "track": track,
+        "track": response_track,
         "release_bpm": next_release_bpm,
         "release_key": next_release_key,
         "completeness": completeness,
@@ -1275,42 +1271,70 @@ def update_track_analysis(release_id: int, track_index: int, payload: TrackAnaly
 async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | None:
     with get_db_connection() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id, url, title, artist, tracks_json FROM releases WHERE id = ?;", (release_id,))
+        cur.execute(
+            "SELECT id, url, title, artist, stream_url, tracks_json, is_starred FROM releases WHERE id = ?;",
+            (release_id,),
+        )
         row = cur.fetchone()
         if not row:
             return None
         rel_url = row["url"]
+        existing_stream_url = row["stream_url"] or ""
         existing_tracks_json = row["tracks_json"]
 
     meta = await scrape_bandcamp_metadata(rel_url)
     if not meta:
         return None
 
-    stream_url = meta.get("stream_url", "")
+    fresh_raw_json = meta.get("tracks_json", "[]")
+    try:
+        fresh_parsed = json.loads(fresh_raw_json or "[]")
+    except Exception:
+        fresh_parsed = []
+
+    stream_url = meta.get("stream_url", "") or existing_stream_url
     cover_image_url = meta.get("cover_image_url", "")
-    merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
-        existing_tracks_json,
-        meta.get("tracks_json", "[]"),
-    )
     now_iso = get_now_iso()
 
-    with get_db_connection() as conn:
-        conn.execute("""
-            UPDATE releases
-            SET stream_url = ?,
-                tracks_json = ?,
-                is_starred = ?,
-                cover_image_url = CASE WHEN ? != '' THEN ? ELSE cover_image_url END,
-                updated_at = ?
-            WHERE id = ?;
-        """, (stream_url, merged_tracks_json, derived_starred, cover_image_url, cover_image_url, now_iso, release_id))
-        reconcile_playlist_tracks_for_release(conn, release_id, merged_tracks)
-        conn.commit()
+    if isinstance(fresh_parsed, list) and len(fresh_parsed) > 0:
+        merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+            existing_tracks_json,
+            fresh_raw_json,
+        )
+        with get_db_connection() as conn:
+            conn.execute("""
+                UPDATE releases
+                SET stream_url = ?,
+                    tracks_json = ?,
+                    is_starred = ?,
+                    cover_image_url = CASE WHEN ? != '' THEN ? ELSE cover_image_url END,
+                    updated_at = ?
+                WHERE id = ?;
+            """, (stream_url, merged_tracks_json, derived_starred, cover_image_url, cover_image_url, now_iso, release_id))
+            reconcile_playlist_tracks_for_release(conn, release_id, merged_tracks)
+            conn.commit()
+            playlist_map = get_track_playlist_map(conn, [release_id])
+        enriched_tracks = _attach_playlist_ids_to_tracks(merged_tracks, release_id, playlist_map)
+        return {
+            "stream_url": stream_url,
+            "tracks": enriched_tracks,
+            "tracks_json": merged_tracks_json,
+        }
 
+    # Guard against fallback/empty scrapes wiping existing tracks, stars, analysis, or playlist references
+    try:
+        existing_tracks = json.loads(existing_tracks_json or "[]")
+    except Exception:
+        existing_tracks = []
+    if not isinstance(existing_tracks, list):
+        existing_tracks = []
+    with get_db_connection() as conn:
+        playlist_map = get_track_playlist_map(conn, [release_id])
+    enriched_tracks = _attach_playlist_ids_to_tracks(existing_tracks, release_id, playlist_map)
     return {
         "stream_url": stream_url,
-        "tracks": merged_tracks,
-        "tracks_json": merged_tracks_json,
+        "tracks": enriched_tracks,
+        "tracks_json": existing_tracks_json or "[]",
     }
 
 
