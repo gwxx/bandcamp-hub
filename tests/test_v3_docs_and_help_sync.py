@@ -96,8 +96,22 @@ class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
         self.assertIn("綠=完整 · 琥珀=部分 · 灰=未分析 · 紅=失敗", modal_html)
         self.assertIn("青=Feed · 紫=Mail", modal_html)
 
-        # Strict terminology guardrail: #help-modal must never introduce '專輯'
+        # Strict terminology guardrail: #help-modal must never introduce '專輯'; UI template must never use '歌曲'
         self.assertNotIn("專輯", modal_html)
+        self.assertNotIn("歌曲", resp.text)
+
+    def test_playlist_glossary_avoids_barred_synonyms_across_docs_and_tests(self):
+        crate_re = re.compile(r"\bcrate\b", re.IGNORECASE)
+        for rel_path in (
+            "README.md",
+            "docs/UPGRADE.md",
+            "tests/test_starred_playlists_and_export.py",
+        ):
+            text = (REPO_ROOT / rel_path).read_text(encoding="utf-8")
+            self.assertIsNone(
+                crate_re.search(text),
+                f"Barred Playlist synonym 'Crate' found in {rel_path} (see CONTEXT.md)",
+            )
 
 
 class TestPrimaryUserGuideContract(_V3DocsContractTestCase):

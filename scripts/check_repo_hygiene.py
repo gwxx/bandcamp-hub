@@ -5,11 +5,15 @@ Checks mechanical rules that should never rely on human or agent memory:
 2. Issue tickets under `.scratch/*/issues/*.md` use documented Status values
    from `docs/agents/triage-labels.md` or wayfinder states (`claimed`, `resolved`).
 3. `tests/js_player_harness.js` `*_BY_ID_ACTIONS` maps target real `id="..."`
-   elements in `app/templates/index.html`, and every supported action is
-   indexed in the harness header comment.
-4. Live code and active docs never reference deleted or missing `ADR NNNN`
+   elements in `app/templates/index.html`, every supported action is indexed
+   in the harness header comment, and every declared action is exercised in
+   `tests/test_*.py`.
+4. `app/templates/index.html` `HTML Markup Map` DOM ids exist in markup and
+   top `Section Map` entries match inline `// === [SECTION N] ... ===` anchors
+   in exact number, order, and title.
+5. Live code and active docs never reference deleted or missing `ADR NNNN`
    records outside `docs/adr/` and `.scratch/`.
-5. Inline `<script>` blocks in `app/templates/index.html` pass `node --check`.
+6. Inline `<script>` blocks in `app/templates/index.html` pass `node --check`.
 
 Usage:
     python scripts/check_repo_hygiene.py            # Check all tracked/present files
@@ -154,6 +158,92 @@ def check_harness_hygiene() -> list[str]:
         if not re.search(rf"\b{re.escape(action_name)}\b", header_block):
             errors.append(
                 f"tests/js_player_harness.js: action '{action_name}' is not listed in the header 'Supported actions' comment"
+            )
+
+    # 4. Verify every declared harness action is exercised by at least one test file
+    tests_dir = REPO_ROOT / "tests"
+    if tests_dir.exists():
+        tests_corpus = "\n".join(
+            p.read_text(encoding="utf-8", errors="replace")
+            for p in sorted(tests_dir.glob("test_*.py"))
+            if p.is_file()
+        )
+        for action_name in sorted(declared_actions):
+            if not re.search(rf"\b{re.escape(action_name)}\b", tests_corpus):
+                errors.append(
+                    f"tests/js_player_harness.js: action '{action_name}' is never exercised in tests/test_*.py "
+                    "(add a test or remove dead action)"
+                )
+
+    return errors
+
+
+def check_index_section_anchors() -> list[str]:
+    """Verify index.html HTML Markup Map IDs and Section Map <-> inline // === [SECTION N] anchors stay in lockstep."""
+    if not INDEX_HTML_PATH.exists():
+        return []
+
+    html_text = INDEX_HTML_PATH.read_text(encoding="utf-8", errors="replace")
+    errors: list[str] = []
+
+    html_ids = set(re.findall(r'\bid=["\']([^"\']+)["\']', html_text))
+
+    # 1. Verify DOM IDs listed in HTML Markup Map exist in index.html
+    markup_map_match = re.search(r"HTML Markup Map[^\n]*\n([\s\S]*?)Section Map", html_text)
+    if not markup_map_match:
+        errors.append("app/templates/index.html: missing 'HTML Markup Map' header block")
+    else:
+        for dom_id in sorted(set(re.findall(r"#([a-zA-Z0-9_-]+)", markup_map_match.group(1)))):
+            if dom_id not in html_ids:
+                errors.append(
+                    f"app/templates/index.html: HTML Markup Map references missing DOM id '#{dom_id}'"
+                )
+
+    # 2. Parse Section Map entries vs inline // === [SECTION N] <Title> === anchors
+    section_map_match = re.search(r"Section Map[^\n]*\n([\s\S]*?)-->", html_text)
+    if not section_map_match:
+        errors.append("app/templates/index.html: missing 'Section Map' header block")
+        return errors
+
+    map_entries: list[tuple[int, str]] = []
+    for raw_line in section_map_match.group(1).splitlines():
+        m = re.match(r"^\s*\[SECTION\s+(\d+)\]\s+(.+?)\s*$", raw_line)
+        if m:
+            map_entries.append((int(m.group(1)), m.group(2).strip()))
+
+    inline_entries: list[tuple[int, str, int]] = []
+    for lineno, raw_line in enumerate(html_text.splitlines(), start=1):
+        m = re.match(r"^\s*//\s*===\s*\[SECTION\s+(\d+)\]\s+(.+?)\s*===\s*$", raw_line)
+        if m:
+            inline_entries.append((int(m.group(1)), m.group(2).strip(), lineno))
+
+    if not map_entries:
+        errors.append("app/templates/index.html: Section Map contains no '[SECTION N]' entries")
+        return errors
+    if not inline_entries:
+        errors.append("app/templates/index.html: no inline '// === [SECTION N] ... ===' anchors found")
+        return errors
+
+    expected_nums = list(range(1, len(map_entries) + 1))
+    map_nums = [n for n, _ in map_entries]
+    inline_nums = [n for n, _, _ in inline_entries]
+    if map_nums != expected_nums:
+        errors.append(
+            f"app/templates/index.html: Section Map numbers {map_nums} must be consecutive {expected_nums}"
+        )
+    if inline_nums != expected_nums:
+        errors.append(
+            f"app/templates/index.html: inline // === [SECTION N] anchor numbers {inline_nums} "
+            f"do not match Section Map {expected_nums}"
+        )
+
+    map_by_num = {n: title for n, title in map_entries}
+    for num, inline_title, lineno in inline_entries:
+        expected_title = map_by_num.get(num)
+        if expected_title is not None and inline_title != expected_title:
+            errors.append(
+                f"app/templates/index.html:{lineno}: inline anchor [SECTION {num}] title "
+                f"{inline_title!r} diverges from Section Map {expected_title!r}"
             )
 
     return errors
@@ -326,11 +416,20 @@ def main() -> int:
     staged_only = "--staged" in sys.argv[1:]
     files = collect_target_files(staged_only=staged_only)
     errors = check_files(files)
-    should_check_harness = (not staged_only) or any(p.resolve() in HARNESS_TRIGGER_PATHS for p in files)
+    tests_dir = (REPO_ROOT / "tests").resolve()
+    should_check_harness = (
+        (not staged_only)
+        or any(
+            p.resolve() in HARNESS_TRIGGER_PATHS
+            or (p.suffix == ".py" and p.name.startswith("test_") and p.resolve().parent == tests_dir)
+            for p in files
+        )
+    )
     if should_check_harness:
         errors.extend(check_harness_hygiene())
     should_check_inline_js = (not staged_only) or any(p.resolve() in INLINE_SCRIPT_TRIGGER_PATHS for p in files)
     if should_check_inline_js:
+        errors.extend(check_index_section_anchors())
         errors.extend(check_inline_script_syntax())
     errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())
@@ -340,7 +439,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    scope = "staged files" if staged_only else ".scratch/ + harness + imports + ADR + doc images + inline JS"
+    scope = "staged files" if staged_only else ".scratch/ + harness + section anchors + imports + ADR + doc images + inline JS"
     print(f"Repo hygiene check passed ({scope}).")
     return 0
 

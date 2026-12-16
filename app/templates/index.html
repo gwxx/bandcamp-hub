@@ -1012,7 +1012,7 @@
     <!-- JavaScript 核心控制邏輯
          HTML Markup Map (search by DOM id above):
          - Top Nav, Filters, Source Filter, Sync Popover & View Switcher: <header>, #source-filter-select, #sync-popover, #view-mode-switcher, #top-banners-stack
-         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #sidebar-playlists-panel, #main-content, #player-dock, #bpm-panel, #deck-key-editor
+         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #sidebar-playlists-panel, #mobile-playlists-bar, #starred-export-bar, #main-content, #player-dock, #bpm-panel, #deck-key-editor
          - Settings, Help & Playlist Popups: #settings-modal, #help-modal, #playlist-add-popup, #playlist-name-modal
 
          Section Map (search "// === [SECTION" for instant jump):
@@ -1023,7 +1023,8 @@
          [SECTION 5] Pure-JS Fallback BPM Engine, Tap Tempo & Stream Auto-Refresh
          [SECTION 6] DOMContentLoaded Init, Audio Events, Progress & Cross-Release Playback
          [SECTION 7] Browse View Switcher, Release Card View, Release List View & Player Drawer
-         [SECTION 8] Starred Playlists, Specific Playlist View, Add Popup, Targeted Export, Curation Actions, Keyboard Shortcuts & Sync Controls
+         [SECTION 8] Curation Actions, Starred Playlists, Specific Playlist View, Add Popup & Targeted Export
+         [SECTION 9] Filters, Search, Keyboard Shortcuts, Modals & Sync Controls
     -->
     <script>
         // === [SECTION 1] Global State, Audition History & Completeness Helpers ===
@@ -5496,7 +5497,7 @@
             updateCardHighlights();
         }
 
-        // === [SECTION 8] Starred Playlists, Specific Playlist View, Add Popup, Targeted Export, Curation Actions, Keyboard Shortcuts & Sync Controls ===
+        // === [SECTION 8] Curation Actions, Starred Playlists, Specific Playlist View, Add Popup & Targeted Export ===
         function syncReleaseCurationUI(id, isListened, isStarred, listenTitleOverride = null) {
             const checked = Boolean(isListened);
             const listenTitle = listenTitleOverride || (checked ? '已聽 (點擊標記未聽)' : '標記已聽 (L)');
@@ -6703,6 +6704,7 @@
             }
         }
 
+        // === [SECTION 9] Filters, Search, Keyboard Shortcuts, Modals & Sync Controls ===
         function setSourceFilter(src) {
             const norm = ['all', 'feed', 'mail'].includes(src) ? src : 'all';
             currentSourceFilter = norm;

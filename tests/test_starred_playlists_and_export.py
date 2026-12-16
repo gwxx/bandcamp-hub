@@ -473,6 +473,16 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             self.assertFalse(rel1_card["isChecked"])  # Multi-track Release does NOT promote Listened
             self.assertTrue(any(m.get("action") == "UPDATE_STATE" for m in st["broadcastMessages"]))
 
+            # Close button and backdrop click both dismiss the popup cleanly
+            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
+            self.assertTrue(st["playlistPopupOpen"])
+            st = s.act("click_playlist_popup_close")
+            self.assertFalse(st["playlistPopupOpen"])
+            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
+            self.assertTrue(st["playlistPopupOpen"])
+            st = s.act("click_outside_playlist_popup")
+            self.assertFalse(st["playlistPopupOpen"])
+
             # 2. Re-open popup on Release 1 Track 0 -> Warmup Set shows ✓ 已加入; clicking it keeps popup open & reminds
             st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
@@ -526,6 +536,14 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             self.assertTrue(st["dockChecked"])
             # Anchored in unlistened view while still Active Release
             self.assertTrue(any(c["id"] == 2 for c in st["cards"]))
+
+            # Clicking Deck drawer + button and submitting via Create button creates and adds cleanly
+            st = s.act("click_deck_track_playlist", trackIndex=0)
+            self.assertTrue(st["playlistPopupOpen"])
+            st = s.act("set_playlist_popup_create_input", value="Afterhours Set", submitEnter=False)
+            st = s.act("click_playlist_popup_create")
+            self.assertFalse(st["playlistPopupOpen"])
+            self.assertEqual(st["dockPlaylistCount"], 2)
         finally:
             s.close()
 
@@ -739,12 +757,22 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             st = s.act("click_mobile_playlist_delete", playlistId=p_empty["id"])
             self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [p_main["id"]])
 
-            # Recreate empty playlist to verify empty-state view
-            p_empty2 = self.client.post("/api/playlists", json={"name": "Empty Set"}).json()["playlist"]
-            st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
+            # Sidebar ＋ 新增 modal: cancel leaves list unchanged; submit creates Empty Set directly
+            st = s.act("click_sidebar_create_playlist")
+            self.assertTrue(st["playlistNameModalOpen"])
+            st = s.act("click_playlist_name_cancel")
+            self.assertFalse(st["playlistNameModalOpen"])
+            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [p_main["id"]])
+
+            st = s.act("click_sidebar_create_playlist")
+            self.assertTrue(st["playlistNameModalOpen"])
+            st = s.act("set_playlist_name_input", value="Empty Set", submitEnter=False)
+            st = s.act("click_playlist_name_submit")
+            self.assertFalse(st["playlistNameModalOpen"])
+            p_empty2_id = next(p["id"] for p in st["sidebarPlaylistItems"] if "Empty Set" in p["text"])
 
             # Open empty playlist -> hides view switcher & ISO weeks, shows empty-state guide
-            st = s.act("click_playlist_nav_item", playlistId=p_empty2["id"])
+            st = s.act("click_playlist_nav_item", playlistId=p_empty2_id)
             self.assertTrue(st["playlistViewActive"])
             self.assertFalse(st["viewModeSwitcherVisible"])
             self.assertFalse(st["timelineWeeksVisible"])
@@ -758,8 +786,12 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             self.assertTrue(st["playlistTrackRows"][0]["moveUpDisabled"])
             self.assertFalse(st["playlistTrackRows"][2]["moveUpDisabled"])
 
-            # Move 3rd track (Acid Runner) up -> becomes 2nd track and persists
+            # Move 3rd track (Acid Runner) up -> becomes 2nd track, then move down and back up to verify both directions
             third_item_id = st["playlistTrackRows"][2]["itemId"]
+            st = s.act("click_playlist_move_up", itemId=third_item_id)
+            self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 2, 1])
+            st = s.act("click_playlist_move_down", itemId=third_item_id)
+            self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 1, 2])
             st = s.act("click_playlist_move_up", itemId=third_item_id)
             self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 2, 1])
 

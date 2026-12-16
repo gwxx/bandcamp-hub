@@ -22,12 +22,12 @@
 //     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
-//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_unlock_bpm | click_dock_title | click_load_more | open_settings
+//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_dock_title | click_load_more | open_settings
 //     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days }
-//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | toggle_auto_preload | click_sync | click_sync_submit | click_sync_open_settings
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | click_sync | click_sync_submit | click_sync_open_settings
 //     toggle_sync_mail | toggle_sync_feed | set_sync_limit { limit } | click_outside_sync_popover | click_sync_toast_action
 //     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv
-//     click_deck_track { trackIndex } | click_track_retry { trackIndex } | click_sort_column { col }
+//     click_deck_track { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
 //     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
 //   Browser / Timing / Input:
@@ -37,7 +37,7 @@
 //     set_document_hidden { hidden } | clear_scroll_log | beforeunload
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
 // Browser-stub contracts:
-//   - matchesSelector supports comma-separated selector lists; ElementNode supports closest() and contains(); dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree (reaching document) and bubbles unstopped 'keydown' to window.
+//   - matchesSelector supports comma-separated selector lists and whitespace descendant combinators; ElementNode supports closest() and contains(); dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree (reaching document) and bubbles unstopped 'keydown' to window.
 //   - Standard Web globals exposed in the VM sandbox include URLSearchParams, URL, and encodeURIComponent.
 //   - parseHTMLInto preserves mixed leading/interleaved text alongside child elements in innerText order.
 //   - ElementNode.scrollIntoView() records scroll entries without mutating window.scrollY (preserving async real-browser smooth-scroll fidelity).
@@ -383,13 +383,49 @@ class ElementNode {
     }
 }
 
-function matchesSelector(el, selector) {
-    selector = selector.trim();
-    if (selector.includes(',')) {
-        return selector.split(',').some(part => matchesSelector(el, part));
+function splitSelectorTokensOutsideBrackets(str, delimiterChar) {
+    const parts = [];
+    let cur = '';
+    let bracketDepth = 0;
+    let quoteChar = null;
+    for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        if (quoteChar) {
+            cur += ch;
+            if (ch === quoteChar) quoteChar = null;
+            continue;
+        }
+        if (ch === '"' || ch === "'") {
+            quoteChar = ch;
+            cur += ch;
+            continue;
+        }
+        if (ch === '[') {
+            bracketDepth++;
+            cur += ch;
+            continue;
+        }
+        if (ch === ']') {
+            bracketDepth = Math.max(0, bracketDepth - 1);
+            cur += ch;
+            continue;
+        }
+        const isDelim = delimiterChar === ' ' ? /\s/.test(ch) : ch === delimiterChar;
+        if (isDelim && bracketDepth === 0) {
+            if (cur.trim()) parts.push(cur.trim());
+            cur = '';
+        } else {
+            cur += ch;
+        }
     }
+    if (cur.trim()) parts.push(cur.trim());
+    return parts;
+}
+
+function matchesSimpleSelector(el, selector) {
     // Support patterns used in index.html: #id, .cls, .cls[data-id="X"], tag[attr*="Y"]
-    let rest = selector;
+    let rest = selector.trim();
+    if (!rest) return false;
     let tagPart = null;
     const tagMatch = rest.match(/^([a-zA-Z0-9_-]+)/);
     if (tagMatch && !rest.startsWith('.') && !rest.startsWith('#') && !rest.startsWith('[')) {
@@ -425,6 +461,28 @@ function matchesSelector(el, selector) {
         if (op === '*=' && !actual.includes(expected)) return false;
     }
     return true;
+}
+
+function matchesSelector(el, selector) {
+    selector = String(selector || '').trim();
+    if (!selector) return false;
+    const branches = splitSelectorTokensOutsideBrackets(selector, ',');
+    if (branches.length > 1) {
+        return branches.some(part => matchesSelector(el, part));
+    }
+    const chain = splitSelectorTokensOutsideBrackets(branches[0], ' ');
+    if (chain.length === 0) return false;
+    if (!matchesSimpleSelector(el, chain[chain.length - 1])) return false;
+    if (chain.length === 1) return true;
+    let idx = chain.length - 2;
+    let ancestor = el.parentNode;
+    while (ancestor && ancestor.tagName && idx >= 0) {
+        if (matchesSimpleSelector(ancestor, chain[idx])) {
+            idx--;
+        }
+        ancestor = ancestor.parentNode;
+    }
+    return idx < 0;
 }
 
 function parseHTMLInto(html, rootEl, doc) {
@@ -1595,7 +1653,6 @@ rl.on('line', async (line) => {
                 toggle_deck_theme: 'deck-btn-theme-toggle',
                 click_ratelimit_retry: 'global-ratelimit-retry',
                 click_ratelimit_disable: 'global-ratelimit-disable',
-                toggle_auto_preload: 'deck-btn-preload-toggle',
                 click_reanalyze_track: 'deck-btn-reanalyze-track',
                 click_reanalyze_release: 'deck-btn-reanalyze-release',
                 toggle_key_notation: 'deck-btn-key-notation',
@@ -1604,7 +1661,6 @@ rl.on('line', async (line) => {
                 click_promote_key2: 'deck-btn-key2',
                 click_adopt_alt_key: 'btn-adopt-alt-key',
                 click_unlock_key: 'btn-unlock-key',
-                click_unlock_bpm: 'btn-unlock-bpm',
                 click_manual_analyze_btn: 'btn-analyze-bpm',
                 click_apply_custom_bpm: 'btn-apply-custom-bpm',
                 click_tap_tempo: 'btn-tap-tempo',
@@ -1692,8 +1748,7 @@ rl.on('line', async (line) => {
                 if (!btn) throw new Error('dock-btn-playlist not found');
                 btn.click();
             } else if (act === 'click_playlist_popup_item') {
-                const listEl = doc.getElementById('playlist-add-list');
-                const btn = listEl ? listEl.querySelector(`[data-playlist-id="${msg.playlistId}"]`) : null;
+                const btn = doc.querySelector(`#playlist-add-list [data-playlist-id="${msg.playlistId}"]`);
                 if (!btn) throw new Error(`Playlist popup item ${msg.playlistId} not found`);
                 btn.click();
             } else if (act === 'set_playlist_popup_create_input') {
@@ -1969,10 +2024,6 @@ rl.on('line', async (line) => {
                 const row = drawer ? drawer.querySelector(`[data-track-completeness][data-orig-track-idx="${msg.trackIndex}"]`) : null;
                 if (!row) throw new Error(`Deck track row ${msg.trackIndex} not found`);
                 row.click();
-            } else if (act === 'click_track_retry') {
-                const btn = doc.querySelector(`[data-retry-track-idx="${msg.trackIndex}"]`);
-                if (!btn) throw new Error(`Retry button for track ${msg.trackIndex} not found`);
-                btn.click();
             } else if (act === 'click_bpm_octave') {
                 const btn = doc.getElementById(msg.op === 'half' ? 'btn-bpm-half' : 'btn-bpm-double');
                 if (!btn) throw new Error(`BPM octave button ${msg.op} not found`);
