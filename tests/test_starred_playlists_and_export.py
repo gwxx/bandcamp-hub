@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,7 +13,7 @@ from tests.test_floating_deck_behavior import DeckHarnessSession
 
 
 class TestPlaylistPersistenceAndApi(unittest.TestCase):
-    """Ticket 01 backend seam: SQLite playlists schema, Starred superset API, reconciliation & RESET."""
+    """SQLite playlists schema, pre-ADR-0007 upgrade, Starred superset API, reconciliation & RESET."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -274,9 +275,91 @@ class TestPlaylistPersistenceAndApi(unittest.TestCase):
         self.assertTrue((self.data_dir / backup_name).exists())
         self.assertEqual(self.client.get("/api/playlists").json()["playlists"], [])
 
+    def test_legacy_pre_playlist_schema_upgrades_cleanly_without_data_loss(self):
+        legacy_db = self.data_dir / "legacy_pre_adr0007.db"
+        legacy_tracks = json.dumps([
+            {
+                "track_num": 1,
+                "title": "Legacy Starred Anthem",
+                "duration": 215,
+                "stream_url": "https://test.stream/legacy-1.mp3",
+                "entity_id": "9001",
+                "is_starred": True,
+                "bpm": 127.0,
+                "key1": "9A",
+            }
+        ], ensure_ascii=False)
+        conn = sqlite3.connect(legacy_db)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE releases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    url TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    cover_image_url TEXT,
+                    entity_type TEXT DEFAULT 'album',
+                    entity_id TEXT,
+                    stream_url TEXT,
+                    tracks_json TEXT,
+                    bpm REAL,
+                    key TEXT,
+                    iso_week TEXT NOT NULL,
+                    is_listened INTEGER DEFAULT 0,
+                    is_starred INTEGER DEFAULT 0,
+                    source TEXT NOT NULL DEFAULT 'Mail',
+                    first_synced_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE sync_watermark (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    last_synced_timestamp INTEGER
+                );
+                """
+            )
+            conn.execute(
+                """INSERT INTO releases
+                   (id, url, title, artist, iso_week, is_listened, is_starred, source, stream_url, tracks_json, bpm, key, first_synced_at, updated_at)
+                   VALUES
+                   (10, 'https://bc.test/track/legacy', 'Legacy Single', 'Legacy Artist', '2026-W48', 1, 1, 'Mail',
+                    'https://test.stream/legacy-1.mp3', ?, 127.0, '9A', '2026-11-26T00:00:00+00:00', '2026-11-26T00:00:00+00:00');""",
+                (legacy_tracks,),
+            )
+            conn.execute("INSERT INTO sync_watermark (id, last_synced_timestamp) VALUES (1, 1732579200);")
+            conn.commit()
+        finally:
+            conn.close()
 
-class TestTicket01AddToPlaylistPopupAndCoupling(unittest.TestCase):
-    """Ticket 01 full-stack seam: + buttons across Card/List/Deck, P/Esc shortcuts, popup add/create/duplicate warning, unstar confirm cascade."""
+        from app.database import init_db, get_db_connection
+        with patch("app.database.DB_PATH", legacy_db), patch("app.routers.api.DB_PATH", legacy_db):
+            # Idempotent repeated init_db() adds playlists + playlist_tracks and preserves legacy rows
+            init_db()
+            init_db()
+            with get_db_connection() as upgraded:
+                tables = {
+                    r["name"]
+                    for r in upgraded.execute("SELECT name FROM sqlite_master WHERE type='table';").fetchall()
+                }
+                self.assertIn("playlists", tables)
+                self.assertIn("playlist_tracks", tables)
+                rel_row = upgraded.execute("SELECT title, is_starred, tracks_json FROM releases WHERE id = 10;").fetchone()
+                self.assertIsNotNone(rel_row)
+                self.assertEqual(rel_row["title"], "Legacy Single")
+                self.assertEqual(rel_row["is_starred"], 1)
+                wm_row = upgraded.execute("SELECT last_synced_timestamp FROM sync_watermark WHERE id = 1;").fetchone()
+                self.assertEqual(wm_row["last_synced_timestamp"], 1732579200)
+
+            r_create = self.client.post("/api/playlists", json={"name": "Upgraded Set"})
+            self.assertEqual(r_create.status_code, 201)
+            pl_id = r_create.json()["playlist"]["id"]
+            r_add = self.client.post(f"/api/playlists/{pl_id}/tracks", json={"release_id": 10, "track_index": 0})
+            self.assertEqual(r_add.status_code, 201)
+            self.assertEqual(r_add.json()["tracks"][0]["playlist_ids"], [pl_id])
+
+
+class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
+    """Add-to-playlist popup across Card/List/Deck, P/Esc shortcuts, duplicate warning, and unstar confirm cascade."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -499,8 +582,8 @@ class TestTicket01AddToPlaylistPopupAndCoupling(unittest.TestCase):
             s.close()
 
 
-class TestTicket02PlaylistManagementViewReorderAndFilter(unittest.TestCase):
-    """Ticket 02 seam: rename/delete/get/remove/reorder APIs + ⭐ sidebar nav, specific playlist view, reorder & search/source filter."""
+class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
+    """Playlist rename/delete/get/remove/reorder APIs, ⭐ sidebar & mobile nav, specific playlist view, reorder & filter."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -636,16 +719,32 @@ class TestTicket02PlaylistManagementViewReorderAndFilter(unittest.TestCase):
             self.assertFalse(s.state["sidebarPlaylistsPanelVisible"])
             self.assertTrue(s.state["viewModeSwitcherVisible"])
 
-            # Switch to ⭐ filter: sidebar playlists panel visible, newest-first order, view switcher still visible in All Starred
+            # Switch to ⭐ filter: sidebar playlists panel & mobile bar visible, newest-first order, view switcher still visible in All Starred
             st = s.act("click_filter", filter="starred")
             self.assertTrue(st["sidebarPlaylistsPanelVisible"])
             self.assertTrue(st["mobilePlaylistsBarVisible"])
             self.assertTrue(st["viewModeSwitcherVisible"])
             self.assertTrue(st["timelineWeeksVisible"])
             self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [p_main["id"], p_empty["id"]])
+            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [p_main["id"], p_empty["id"]])
+            self.assertTrue(all(p["hasRenameBtn"] and p["hasDeleteBtn"] for p in st["mobilePlaylistItems"]))
+
+            # Mobile bar rename & delete controls work directly
+            st = s.act("click_mobile_playlist_rename", playlistId=p_empty["id"])
+            self.assertTrue(st["playlistNameModalOpen"])
+            st = s.act("set_playlist_name_input", value="Empty Set Mobile", submitEnter=True)
+            self.assertFalse(st["playlistNameModalOpen"])
+            self.assertTrue(any("Empty Set Mobile" in p["text"] for p in st["mobilePlaylistItems"]))
+            st = s.act("set_next_confirm", result=True)
+            st = s.act("click_mobile_playlist_delete", playlistId=p_empty["id"])
+            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [p_main["id"]])
+
+            # Recreate empty playlist to verify empty-state view
+            p_empty2 = self.client.post("/api/playlists", json={"name": "Empty Set"}).json()["playlist"]
+            st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
 
             # Open empty playlist -> hides view switcher & ISO weeks, shows empty-state guide
-            st = s.act("click_playlist_nav_item", playlistId=p_empty["id"])
+            st = s.act("click_playlist_nav_item", playlistId=p_empty2["id"])
             self.assertTrue(st["playlistViewActive"])
             self.assertFalse(st["viewModeSwitcherVisible"])
             self.assertFalse(st["timelineWeeksVisible"])
@@ -706,8 +805,8 @@ class TestTicket02PlaylistManagementViewReorderAndFilter(unittest.TestCase):
             s.close()
 
 
-class TestTicket03FloatingDeckPlaylistQueuePlayback(unittest.TestCase):
-    """Ticket 03 seam: Floating Deck playlist queue mode, cross-release [/] & ended progression skipping unplayable tracks, drawer queue sync, mid-playback resilience & auto-exit."""
+class TestFloatingDeckPlaylistQueuePlayback(unittest.TestCase):
+    """Floating Deck playlist queue mode, cross-release [/] & ended progression skipping unplayable tracks, drawer queue sync & auto-exit."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -832,8 +931,8 @@ class TestTicket03FloatingDeckPlaylistQueuePlayback(unittest.TestCase):
             s.close()
 
 
-class TestTicket04TargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
-    """Ticket 04 seam: single CSV export entry in ⭐ view (Settings button removed), target dropdown sync, playlist-ordered 13-col CSV, UTF-8 filename, search non-truncation & empty playlist guard."""
+class TestTargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
+    """Single CSV export entry in ⭐ view, target dropdown sync, playlist-ordered 13-col CSV, UTF-8 filename, search non-truncation & empty guard."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -968,8 +1067,8 @@ class TestTicket04TargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
             s.close()
 
 
-class TestCodeReviewRegressions(unittest.TestCase):
-    """Regression coverage for Standards & Spec code-review findings."""
+class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
+    """Playlist mini waveforms in card mode, row click playback, live Deck queue sync, track reconciliation & cross-tab deletion resilience."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -1099,6 +1198,13 @@ class TestCodeReviewRegressions(unittest.TestCase):
             st = s.act("click_playlist_row", itemId=i2)
             self.assertIn("未開放試聽", st["hudText"])
 
+            # Clicking playable playlist row body starts playback in Playlist Queue Mode directly
+            st = s.act("click_playlist_row", itemId=i3)
+            self.assertTrue(st["dockOpen"])
+            self.assertTrue(st["deckPlaylistBadgeVisible"])
+            self.assertEqual(st["audioSrc"], "https://test.stream/r2-1.mp3")
+            self.assertTrue(st["playlistTrackRows"][2]["isCurrent"])
+
             # Clicking mini waveform inside playlist row launches/seeks inside Playlist Queue Mode (does NOT exit queue!)
             st = s.act("click_list_waveform", releaseId=1, trackIndex=0, pct=0.5)
             self.assertTrue(st["deckPlaylistBadgeVisible"])
@@ -1123,6 +1229,68 @@ class TestCodeReviewRegressions(unittest.TestCase):
             st = s.act("click_dock_star")
             self.assertEqual(len(st["confirms"]), 1)
             self.assertTrue(st["dockStarred"])
+        finally:
+            s.close()
+
+    def test_deck_queue_drawer_count_sync_on_cross_playlist_add_and_cross_tab_delete_isolation(self):
+        p1 = self.client.post("/api/playlists", json={"name": "Playing Set"}).json()["playlist"]
+        p2 = self.client.post("/api/playlists", json={"name": "Viewing Set"}).json()["playlist"]
+        self.client.post(f"/api/playlists/{p1['id']}/tracks", json={"release_id": 1, "track_index": 0})
+        self.client.post(f"/api/playlists/{p1['id']}/tracks", json={"release_id": 2, "track_index": 0})
+        self.client.post(f"/api/playlists/{p2['id']}/tracks", json={"release_id": 1, "track_index": 0})
+
+        s = DeckHarnessSession(self.client)
+        try:
+            st = s.act("click_filter", filter="starred")
+            # Open P1 and start playing it in Playlist Queue Mode
+            st = s.act("click_playlist_nav_item", playlistId=p1["id"])
+            st = s.act("click_playlist_play_all")
+            self.assertTrue(st["deckPlaylistBadgeVisible"])
+            self.assertEqual(st["deckPlaylistBadgeText"], "📋 Playing Set")
+            self.assertEqual(st["audioSrc"], "https://test.stream/r1-1.mp3")
+            self.assertEqual(st["dockPlaylistCount"], 2)
+            self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 2)
+
+            # While playing P1, add the active track to a NEW third playlist P3 via Deck popup:
+            # Deck queue drawer + count and Dock + count MUST increment live from 2 -> 3!
+            st = s.act("click_dock_playlist")
+            self.assertTrue(st["playlistPopupOpen"])
+            st = s.act("set_playlist_popup_create_input", value="Third Set", submitEnter=True)
+            self.assertFalse(st["playlistPopupOpen"])
+            self.assertEqual(st["dockPlaylistCount"], 3)
+            self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 3)
+
+            # Switch main view to P2 while Deck is still playing P1
+            st = s.act("click_playlist_nav_item", playlistId=p2["id"])
+            self.assertTrue(st["playlistViewActive"])
+            self.assertEqual(st["playlistViewTitle"], "Viewing Set")
+            self.assertTrue(st["deckPlaylistBadgeVisible"])
+            self.assertFalse(st["audioPaused"])
+
+            # External tab deletes P1 (the playing playlist) and broadcasts UPDATE_STATE:
+            # 1. Main view MUST remain on P2 (never clobbered by P1's 404!)
+            # 2. Audio MUST keep playing uninterrupted
+            # 3. Deck MUST exit deleted P1 queue, hide badge, restore Release drawer, and prune P1 from dockPlaylistCount (3 -> 2)
+            r_del_p1 = self.client.delete(f"/api/playlists/{p1['id']}")
+            self.assertEqual(r_del_p1.status_code, 200)
+            st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
+            self.assertTrue(st["playlistViewActive"])
+            self.assertEqual(st["playlistViewTitle"], "Viewing Set")
+            self.assertEqual(st["audioSrc"], "https://test.stream/r1-1.mp3")
+            self.assertFalse(st["audioPaused"])
+            self.assertFalse(st["deckPlaylistBadgeVisible"])
+            self.assertEqual(st["deckQueueRows"], [])
+            self.assertEqual(len(st["deckTrackRows"]), 3)
+            self.assertEqual(st["dockPlaylistCount"], 2)
+
+            # External tab now deletes P2 (the viewed playlist) and broadcasts UPDATE_STATE:
+            # Main view MUST cleanly fall back to ⭐ All Starred, pruning P2 from dockPlaylistCount (2 -> 1)
+            r_del_p2 = self.client.delete(f"/api/playlists/{p2['id']}")
+            self.assertEqual(r_del_p2.status_code, 200)
+            st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
+            self.assertFalse(st["playlistViewActive"])
+            self.assertTrue(st["viewModeSwitcherVisible"])
+            self.assertEqual(st["dockPlaylistCount"], 1)
         finally:
             s.close()
 

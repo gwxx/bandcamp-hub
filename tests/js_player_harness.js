@@ -7,6 +7,7 @@
 //     click_card_track_playlist { releaseId, trackIndex } | click_list_track_playlist { releaseId, trackIndex } | click_deck_track_playlist { trackIndex } | click_dock_playlist
 //     click_playlist_popup_item { playlistId } | set_playlist_popup_create_input { value, submitEnter? } | click_playlist_popup_create | click_playlist_popup_close | click_outside_playlist_popup
 //     click_playlist_nav_all | click_playlist_nav_item { playlistId } | click_sidebar_create_playlist | click_playlist_rename { playlistId } | click_playlist_delete { playlistId }
+//     click_mobile_playlist_rename { playlistId } | click_mobile_playlist_delete { playlistId }
 //     set_playlist_name_input { value, submitEnter? } | click_playlist_name_submit | click_playlist_name_cancel
 //     click_playlist_move_up { itemId } | click_playlist_move_down { itemId } | click_playlist_remove_item { itemId }
 //     click_playlist_play_all | click_playlist_row_play { itemId } | click_playlist_row { itemId } | click_deck_queue_item { itemId } | set_starred_export_target { value }
@@ -1291,6 +1292,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             isActive: el.dataset.activePlaylist === 'true',
             text: el.innerText.trim()
         })) : [];
+        const mobilePlaylistsChips = doc.getElementById('mobile-playlists-chips');
+        const mobilePlaylistItems = mobilePlaylistsChips ? mobilePlaylistsChips.querySelectorAll('[data-mobile-playlist-id]').map(el => ({
+            id: Number(el.dataset.mobilePlaylistId),
+            hasRenameBtn: Boolean(el.querySelector('[data-mobile-rename-playlist-id]')),
+            hasDeleteBtn: Boolean(el.querySelector('[data-mobile-delete-playlist-id]')),
+            text: el.innerText.trim()
+        })) : [];
         const playlistNameModal = doc.getElementById('playlist-name-modal');
         const playlistNameFeedback = doc.getElementById('playlist-name-feedback');
         const playlistViewHeader = doc.getElementById('playlist-view-header');
@@ -1332,13 +1340,17 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             value: String(o.value || ''),
             text: o.innerText.trim()
         })) : [];
-        const deckQueueRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-queue-item-id]').map(row => ({
-            itemId: Number(row.dataset.queueItemId),
-            releaseId: Number(row.dataset.releaseId),
-            trackIndex: Number(row.dataset.origTrackIdx),
-            isCurrent: row.dataset.queueCurrent === 'true',
-            text: row.innerText.trim()
-        })) : [];
+        const deckQueueRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-queue-item-id]').map(row => {
+            const plBtn = row.querySelector('.deck-track-playlist-btn');
+            return {
+                itemId: Number(row.dataset.queueItemId),
+                releaseId: Number(row.dataset.releaseId),
+                trackIndex: Number(row.dataset.origTrackIdx),
+                isCurrent: row.dataset.queueCurrent === 'true',
+                playlistCount: plBtn ? Number(plBtn.dataset.playlistCount || 0) : 0,
+                text: row.innerText.trim()
+            };
+        }) : [];
 
         return {
             deckPlaylistBadgeVisible: Boolean(deckPlaylistBadgeEl && !deckPlaylistBadgeEl.classList.contains('hidden')),
@@ -1354,6 +1366,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             mobilePlaylistsBarVisible: Boolean(mobilePlaylistsBar && !mobilePlaylistsBar.classList.contains('hidden')),
             timelineWeeksVisible: Boolean(timelineWeeksScroll && !timelineWeeksScroll.classList.contains('hidden')),
             sidebarPlaylistItems,
+            mobilePlaylistItems,
             playlistNameModalOpen: Boolean(playlistNameModal && !playlistNameModal.classList.contains('hidden')),
             playlistNameFeedback: (playlistNameFeedback && !playlistNameFeedback.classList.contains('hidden')) ? playlistNameFeedback.innerText.trim() : '',
             playlistViewActive: Boolean(playlistViewHeader),
@@ -1362,6 +1375,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             playlistTrackRows,
             playlistEmptyStateText: playlistEmptyState ? playlistEmptyState.innerText.trim() : '',
             dockHasPlaylistBtn: Boolean(dockPlaylistBtn),
+            dockPlaylistCount: dockPlaylistBtn ? Number(dockPlaylistBtn.dataset.playlistCount || 0) : 0,
             playlistPopupOpen: Boolean(playlistPopup && !playlistPopup.classList.contains('hidden')),
             playlistPopupTrackLabel: playlistPopupTrackLabel ? playlistPopupTrackLabel.innerText.trim() : '',
             playlistPopupFeedback: (playlistPopupFeedback && !playlistPopupFeedback.classList.contains('hidden')) ? playlistPopupFeedback.innerText.trim() : '',
@@ -1723,6 +1737,14 @@ rl.on('line', async (line) => {
             } else if (act === 'click_playlist_delete') {
                 const btn = doc.querySelector(`[data-delete-playlist-id="${msg.playlistId}"]`);
                 if (!btn) throw new Error(`Delete playlist button ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'click_mobile_playlist_rename') {
+                const btn = doc.querySelector(`[data-mobile-rename-playlist-id="${msg.playlistId}"]`);
+                if (!btn) throw new Error(`Mobile rename playlist button ${msg.playlistId} not found`);
+                btn.click();
+            } else if (act === 'click_mobile_playlist_delete') {
+                const btn = doc.querySelector(`[data-mobile-delete-playlist-id="${msg.playlistId}"]`);
+                if (!btn) throw new Error(`Mobile delete playlist button ${msg.playlistId} not found`);
                 btn.click();
             } else if (act === 'set_playlist_name_input') {
                 const input = doc.getElementById('playlist-name-input');

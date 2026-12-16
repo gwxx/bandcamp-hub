@@ -20,6 +20,7 @@ from app.database import (
     compute_starred_track_count,
     normalize_playlist_name,
     normalize_release_source,
+    parse_tracks_list,
     reconcile_playlist_tracks_for_release,
     remove_track_from_all_playlists,
 )
@@ -1287,16 +1288,13 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
         return None
 
     fresh_raw_json = meta.get("tracks_json", "[]")
-    try:
-        fresh_parsed = json.loads(fresh_raw_json or "[]")
-    except Exception:
-        fresh_parsed = []
+    fresh_parsed = parse_tracks_list(fresh_raw_json)
 
     stream_url = meta.get("stream_url", "") or existing_stream_url
     cover_image_url = meta.get("cover_image_url", "")
     now_iso = get_now_iso()
 
-    if isinstance(fresh_parsed, list) and len(fresh_parsed) > 0:
+    if fresh_parsed:
         merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
             existing_tracks_json,
             fresh_raw_json,
@@ -1322,12 +1320,7 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
         }
 
     # Guard against fallback/empty scrapes wiping existing tracks, stars, analysis, or playlist references
-    try:
-        existing_tracks = json.loads(existing_tracks_json or "[]")
-    except Exception:
-        existing_tracks = []
-    if not isinstance(existing_tracks, list):
-        existing_tracks = []
+    existing_tracks = parse_tracks_list(existing_tracks_json)
     with get_db_connection() as conn:
         playlist_map = get_track_playlist_map(conn, [release_id])
     enriched_tracks = _attach_playlist_ids_to_tracks(existing_tracks, release_id, playlist_map)

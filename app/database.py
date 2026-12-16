@@ -24,7 +24,7 @@ def normalize_release_source(source: str | None) -> str:
     return source if source in ALLOWED_RELEASE_SOURCES else "Mail"
 
 
-def _parse_tracks_list(tracks_json: str | None) -> list[dict]:
+def parse_tracks_list(tracks_json: str | None) -> list[dict]:
     try:
         parsed = json.loads(tracks_json or "[]")
     except Exception:
@@ -112,8 +112,8 @@ def merge_tracks_json_preserving_metadata(
     existing_tracks_json: str | None,
     fresh_tracks_json: str | None,
 ) -> tuple[list[dict], str, int]:
-    prev_tracks = _parse_tracks_list(existing_tracks_json)
-    fresh_tracks = _parse_tracks_list(fresh_tracks_json)
+    prev_tracks = parse_tracks_list(existing_tracks_json)
+    fresh_tracks = parse_tracks_list(fresh_tracks_json)
     merged_tracks = merge_tracks_preserving_metadata(prev_tracks, fresh_tracks)
     merged_json = json.dumps(merged_tracks, ensure_ascii=False)
     derived_starred = 1 if compute_starred_track_count(merged_tracks) > 0 else 0
@@ -128,12 +128,7 @@ def migrate_legacy_release_stars(conn):
     ).fetchall()
     migrated_count = 0
     for r in rows:
-        try:
-            tracks = json.loads(r["tracks_json"] or "[]")
-        except Exception:
-            tracks = []
-        if not isinstance(tracks, list):
-            tracks = []
+        tracks = parse_tracks_list(r["tracks_json"])
 
         if not tracks:
             if r["stream_url"]:
@@ -486,7 +481,7 @@ def upsert_release_preserving_state(
             if (prev_source == "Bandcamp Feed" or norm_source == "Bandcamp Feed")
             else "Mail"
         )
-        fresh_parsed = _parse_tracks_list(fresh_tracks_json)
+        fresh_parsed = parse_tracks_list(fresh_tracks_json)
 
         if fresh_parsed:
             merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
@@ -496,7 +491,7 @@ def upsert_release_preserving_state(
             reconcile_playlist_tracks_for_release(conn, int(existing["id"]), merged_tracks)
         else:
             # Guard against transient fallback/degraded scrapes wiping existing tracks, stars, and locked analysis
-            existing_parsed = _parse_tracks_list(existing["tracks_json"])
+            existing_parsed = parse_tracks_list(existing["tracks_json"])
             merged_tracks_json = existing["tracks_json"] or "[]"
             derived_starred = 1 if compute_starred_track_count(existing_parsed) > 0 else int(existing["is_starred"] or 0)
 
@@ -549,7 +544,7 @@ def upsert_release_preserving_state(
         )
         return {"id": existing["id"], "created": False, "source": merged_source}
 
-    parsed_tracks = _parse_tracks_list(fresh_tracks_json)
+    parsed_tracks = parse_tracks_list(fresh_tracks_json)
     normalized_tracks_json = json.dumps(parsed_tracks, ensure_ascii=False)
     derived_starred = 1 if compute_starred_track_count(parsed_tracks) > 0 else 0
 
