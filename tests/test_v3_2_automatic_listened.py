@@ -106,6 +106,15 @@ class TestAutomaticListenedPersistence(unittest.TestCase):
             session.act("click_dock_listen")
             unlistened_reset = [r["id"] for w in self.client.get("/api/releases?filter=unlistened").json()["weeks"] for r in w["releases"]]
             self.assertIn(2, unlistened_reset)
+
+            # Natural ended on single-track release 1 persists auto-listened BEFORE deferred fetchReleases() runs
+            session.act("click_filter", filter="unlistened")
+            session.act("click_card", releaseId=1)
+            session.act("advance_time", ms=10000, duration=120)
+            session.act("audio_ended")
+            self.assertNotIn(1, [c["id"] for c in session.state["cards"]])
+            unlistened_final = [r["id"] for w in self.client.get("/api/releases?filter=unlistened").json()["weeks"] for r in w["releases"]]
+            self.assertNotIn(1, unlistened_final)
         finally:
             session.close()
 

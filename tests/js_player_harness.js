@@ -1351,6 +1351,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const bcAuthFeedback = doc.getElementById('bc-auth-feedback');
         const backfillDatesFeedback = doc.getElementById('backfill-dates-feedback');
         const backfillDatesBtn = doc.getElementById('btn-backfill-release-dates');
+        const backfillDatesProgressWrap = doc.getElementById('backfill-dates-progress-wrap');
+        const backfillDatesProgressBar = doc.getElementById('backfill-dates-progress-bar');
         const bcCookieInput = doc.getElementById('bc-cookie-input');
         const bcConnectForm = doc.getElementById('bc-connect-form');
         const bcDisconnectRow = doc.getElementById('bc-disconnect-row');
@@ -1534,6 +1536,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             bcAuthBadgeText: bcAuthBadge ? bcAuthBadge.innerText.trim() : '',
             bcAuthFeedbackText: bcAuthFeedback ? bcAuthFeedback.innerText.trim() : '',
             backfillDatesFeedbackText: (backfillDatesFeedback && !backfillDatesFeedback.classList.contains('hidden')) ? backfillDatesFeedback.innerText.trim() : '',
+            backfillDatesProgressVisible: Boolean(backfillDatesProgressWrap && !backfillDatesProgressWrap.classList.contains('hidden')),
+            backfillDatesProgressWidth: backfillDatesProgressBar ? String(backfillDatesProgressBar.style.width || '') : '',
             backfillDatesBtnDisabled: Boolean(backfillDatesBtn && backfillDatesBtn.disabled),
             bcCookieInputValue: bcCookieInput ? String(bcCookieInput.value || '') : '',
             bcCookieInputType: bcCookieInput ? String(bcCookieInput.attributes.type || '') : '',

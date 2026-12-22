@@ -915,6 +915,9 @@
                         📅 補齊歷史發行日期
                     </button>
                 </div>
+                <div id="backfill-dates-progress-wrap" class="hidden w-full h-1.5 rounded-full bg-studio-950 border border-studio-border overflow-hidden">
+                    <div id="backfill-dates-progress-bar" class="h-full bg-bc-500 transition-all duration-200" style="width: 0%;"></div>
+                </div>
                 <div id="backfill-dates-feedback" class="hidden text-[11px] font-mono text-zinc-400"></div>
             </div>
 
@@ -1342,12 +1345,13 @@
         }
 
         const autoListenedInFlightIds = new Set();
+        const autoListenedInFlightPromises = new Set();
 
-        async function persistReleaseAutoListened(rel) {
-            if (!rel) return;
+        function persistReleaseAutoListened(rel) {
+            if (!rel) return Promise.resolve();
             const relId = rel.id;
             const currentRel = findReleaseById(relId) || rel;
-            if (currentRel.is_listened || autoListenedInFlightIds.has(relId)) return;
+            if (currentRel.is_listened || autoListenedInFlightIds.has(relId)) return Promise.resolve();
 
             autoListenedInFlightIds.add(relId);
             if (pendingListenedReleaseId === relId) {
@@ -1361,26 +1365,31 @@
             triggerHUD('✓', '已自動標記已聽');
             syncReleaseCurationUI(relId, true, currentRel.is_starred, '已聽 (點擊標記未聽)');
 
-            try {
-                const res = await fetch(`/api/releases/${relId}/listened`, {
-                    method: 'PATCH',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ is_listened: true })
-                });
-                if (!res.ok) {
-                    throw new Error(`HTTP ${res.status}`);
+            const task = (async () => {
+                try {
+                    const res = await fetch(`/api/releases/${relId}/listened`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ is_listened: true })
+                    });
+                    if (!res.ok) {
+                        throw new Error(`HTTP ${res.status}`);
+                    }
+                    hubChannel.postMessage({ action: 'UPDATE_STATE' });
+                } catch (err) {
+                    console.error('persistReleaseAutoListened error:', err);
+                    currentRel.is_listened = 0;
+                    if (activeRelease && activeRelease.id === relId) {
+                        activeRelease.is_listened = 0;
+                    }
+                    pendingListenedReleaseId = relId;
+                } finally {
+                    autoListenedInFlightIds.delete(relId);
                 }
-                hubChannel.postMessage({ action: 'UPDATE_STATE' });
-            } catch (err) {
-                console.error('persistReleaseAutoListened error:', err);
-                currentRel.is_listened = 0;
-                if (activeRelease && activeRelease.id === relId) {
-                    activeRelease.is_listened = 0;
-                }
-                pendingListenedReleaseId = relId;
-            } finally {
-                autoListenedInFlightIds.delete(relId);
-            }
+            })();
+            autoListenedInFlightPromises.add(task);
+            task.finally(() => autoListenedInFlightPromises.delete(task));
+            return task;
         }
 
         function evaluateTrackAuditionThreshold(isNaturalEnd = false) {
@@ -4761,6 +4770,9 @@
                     cache: 'no-store'
                 });
                 const data = await res.json();
+                if (data.uncategorized_playlist_id !== undefined && data.uncategorized_playlist_id !== null) {
+                    uncategorizedPlaylistId = Number(data.uncategorized_playlist_id);
+                }
                 releasesData = data.weeks || [];
                 totalWeeksCount = data.total_weeks || 0;
                 if (
@@ -5571,7 +5583,12 @@
                 (currentFilter === 'unlistened' && activeRelease && activeRelease.is_listened) ||
                 (currentFilter === 'starred' && activeRelease && getReleaseStarredCount(activeRelease) === 0)
             ) {
-                fetchReleases();
+                if (autoListenedInFlightPromises.size > 0) {
+                    const pendingBatch = Array.from(autoListenedInFlightPromises);
+                    Promise.allSettled(pendingBatch).then(() => fetchReleases());
+                } else {
+                    fetchReleases();
+                }
                 return true;
             }
             return false;
@@ -6070,12 +6087,25 @@
 
         function pruneDeletedPlaylistIdFromMemory(playlistId) {
             const targetId = Number(playlistId);
+            const fallbackUncatId = (uncategorizedPlaylistId !== null && Number(uncategorizedPlaylistId) !== targetId)
+                ? Number(uncategorizedPlaylistId)
+                : null;
+            const pruneTrackPlaylistIds = (tr) => {
+                if (!tr || !Array.isArray(tr.playlist_ids) || !tr.playlist_ids.some(id => Number(id) === targetId)) {
+                    return false;
+                }
+                const nextIds = tr.playlist_ids.filter(id => Number(id) !== targetId);
+                if (Boolean(tr.is_starred) && nextIds.length === 0 && fallbackUncatId !== null) {
+                    nextIds.push(fallbackUncatId);
+                }
+                tr.playlist_ids = nextIds;
+                return true;
+            };
             const stripFromTracks = (tracks) => {
                 if (!Array.isArray(tracks)) return false;
                 let changed = false;
                 for (const tr of tracks) {
-                    if (tr && Array.isArray(tr.playlist_ids) && tr.playlist_ids.some(id => Number(id) === targetId)) {
-                        tr.playlist_ids = tr.playlist_ids.filter(id => Number(id) !== targetId);
+                    if (pruneTrackPlaylistIds(tr)) {
                         changed = true;
                     }
                 }
@@ -6095,8 +6125,7 @@
                 let changed = false;
                 for (const it of items) {
                     if (!it) continue;
-                    if (it.track && Array.isArray(it.track.playlist_ids) && it.track.playlist_ids.some(id => Number(id) === targetId)) {
-                        it.track.playlist_ids = it.track.playlist_ids.filter(id => Number(id) !== targetId);
+                    if (pruneTrackPlaylistIds(it.track)) {
                         changed = true;
                     }
                     if (it.release && stripFromTracks(it.release.tracks)) {
@@ -6184,6 +6213,7 @@
                 const res = await fetch('/api/playlists', { cache: 'no-store' });
                 if (!res.ok) return playlistsData;
                 const data = await res.json();
+                const prevUncatId = uncategorizedPlaylistId;
                 const prevPlaylistIds = (playlistsData || []).map(p => Number(p.id));
                 playlistsData = Array.isArray(data.playlists) ? data.playlists : [];
                 if (data.uncategorized_playlist_id !== undefined && data.uncategorized_playlist_id !== null) {
@@ -6191,6 +6221,11 @@
                 } else {
                     const sysPl = playlistsData.find(p => Boolean(p && p.is_system));
                     uncategorizedPlaylistId = sysPl ? Number(sysPl.id) : null;
+                }
+                if (prevUncatId === null && uncategorizedPlaylistId !== null) {
+                    for (const c of flatCards) {
+                        syncReleaseCurationUI(c.data.id, c.data.is_listened, c.data.is_starred);
+                    }
                 }
                 if (typeof data.total_starred_tracks === 'number') {
                     totalStarredTracksCount = data.total_starred_tracks;
@@ -6686,9 +6721,7 @@
                 }
                 applyPlaylistAddSuccessState(releaseId, body);
                 await fetchPlaylists();
-                if (currentFilter === 'starred') {
-                    await fetchCurrentStarredView();
-                }
+                await syncActivePlaylistContexts();
                 triggerHUD('📋', `已加入「${targetPl.name}」`);
                 return;
             }
@@ -6915,9 +6948,8 @@
             }
             handleDeletedPlaylistLocally(playlistId);
             await fetchPlaylists();
-            if (currentFilter === 'starred') {
-                await fetchCurrentStarredView();
-            } else {
+            await syncActivePlaylistContexts();
+            if (currentFilter !== 'starred') {
                 await fetchReleases({ preserveAnchor: false });
             }
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
@@ -7091,10 +7123,6 @@
             return true;
         }
 
-        async function addTrackToPlaylist(playlistId, { createdNew = false } = {}) {
-            return toggleTrackCustomPlaylistMembership(playlistId, { createdNew });
-        }
-
         function validatePlaylistNameClient(rawName, excludeId = null) {
             const cleaned = String(rawName || '').trim();
             if (!cleaned) return { ok: false, error: '播放清單名稱不可為空白' };
@@ -7131,7 +7159,7 @@
             const created = body.playlist;
             await fetchPlaylists();
             if (created && created.id) {
-                await addTrackToPlaylist(created.id, { createdNew: true });
+                await toggleTrackCustomPlaylistMembership(created.id, { createdNew: true });
             }
         }
 
@@ -8318,17 +8346,25 @@
             if (isBackfillingDates) return;
             const btn = document.getElementById('btn-backfill-release-dates');
             const fb = document.getElementById('backfill-dates-feedback');
+            const progWrap = document.getElementById('backfill-dates-progress-wrap');
+            const progBar = document.getElementById('backfill-dates-progress-bar');
+            const setProgress = (pct, visible = true) => {
+                if (progWrap) progWrap.classList.toggle('hidden', !visible);
+                if (progBar) progBar.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+            };
             isBackfillingDates = true;
             if (btn) btn.disabled = true;
+            setProgress(0, true);
             if (fb) {
                 fb.innerText = '正在掃描缺少發行日期的歷史發行...';
                 fb.className = 'text-[11px] font-mono text-bc-400';
                 fb.classList.remove('hidden');
             }
             const evtSource = new EventSource('/api/releases/backfill-dates/stream');
-            const finish = (msg, isWarn = false) => {
+            const finish = (msg, isWarn = false, finalPct = null) => {
                 isBackfillingDates = false;
                 if (btn) btn.disabled = false;
+                if (finalPct !== null) setProgress(finalPct, true);
                 if (fb && msg) {
                     fb.innerText = msg;
                     fb.className = isWarn ? 'text-[11px] font-mono text-amber-300' : 'text-[11px] font-mono text-emerald-400';
@@ -8338,16 +8374,20 @@
             evtSource.onmessage = async (e) => {
                 try {
                     const data = JSON.parse(e.data);
+                    const total = Number(data.total || 0);
+                    const current = Number(data.current || 0);
+                    const pct = total > 0 ? (current / total) * 100 : (data.status === 'complete' ? 100 : 0);
                     if (data.status === 'start' || data.status === 'progress') {
-                        if (fb) fb.innerText = data.message || `正在補齊 (${data.current}/${data.total})...`;
+                        setProgress(pct, true);
+                        if (fb) fb.innerText = data.message || `正在補齊 (${current}/${total})...`;
                     } else if (data.status === 'complete') {
                         evtSource.close();
-                        finish(data.message || '歷史發行日期補齊完成！', false);
+                        finish(data.message || '歷史發行日期補齊完成！', false, 100);
                         await fetchReleases();
                         hubChannel.postMessage({ action: 'UPDATE_STATE' });
                     } else if (data.status === 'rate_limited' || data.status === 'conflict') {
                         evtSource.close();
-                        finish(data.message || '已暫停回填', true);
+                        finish(data.message || '已暫停回填', true, pct);
                         await fetchReleases();
                     }
                 } catch (err) {

@@ -181,12 +181,27 @@ class TestUnifiedCurationAndUncategorizedPlaylist(unittest.TestCase):
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")
 
+            # GET /api/releases must include uncategorized_playlist_id to avoid initial load-order race
+            rel_payload = client.get("/api/releases?filter=unlistened").json()
+            self.assertEqual(rel_payload.get("uncategorized_playlist_id"), uncat_id)
+
             # Direct POST to system 未分類 playlist must be rejected (HTTP 400, never 500 or invariant violation)
             res_sys_post = client.post(
                 f"/api/playlists/{uncat_id}/tracks",
                 json={"release_id": 1, "track_index": 0},
             )
             self.assertEqual(res_sys_post.status_code, 400)
+
+            # Assign to a new custom playlist, view it in ⭐, delete it via UI confirm ->
+            # in-memory track must immediately fall back to 未分類 so dock ✓ unstars cleanly without confirm()
+            p3 = client.post("/api/playlists", json={"name": "Ephemeral Set"}).json()["playlist"]
+            client.put("/api/releases/1/tracks/0/playlists", json={"playlist_ids": [p3["id"]]})
+            session.act("click_filter", filter="starred")
+            session.act("click_playlist_nav_item", playlistId=p3["id"])
+            session.act("set_next_confirm", result=True)
+            session.act("click_playlist_delete", playlistId=p3["id"])
+            # Active track is now back in 未分類 -> dockPlaylistCount == 0 and confirm is not needed to unstar
+            self.assertEqual(session.state["dockPlaylistCount"], 0)
 
             session.act("contextmenu_dock_star")
             self.assertTrue(session.state["playlistPopupOpen"])

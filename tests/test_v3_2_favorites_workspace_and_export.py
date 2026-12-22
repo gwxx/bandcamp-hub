@@ -129,6 +129,8 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
         self.assertEqual(ord_resp.status_code, 200)
         listed = self.client.get("/api/playlists").json()["playlists"]
         self.assertEqual([p["name"] for p in listed], ["未分類", "HiTech", "PSYTECH"])
+        # 0-based position invariant for custom playlists (spec.md L96)
+        self.assertEqual([p["position"] for p in listed if not p["is_system"]], [0, 1])
 
         # 3. 14-col CSV export with multi-playlist selection expands Track A1 into 2 rows
         csv_resp = self.client.get(
@@ -201,15 +203,22 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
             state = session.act("toggle_key_notation")
             self.assertIn("8A", {r["k1Text"] for r in state["playlistTrackRows"]})
 
-            # Click 未分類: header hides rename/delete; drag Track B1 onto PSYTECH in sidebar
+            # Click 未分類: header hides rename/delete; start playing 未分類 queue, switch view to 全部收藏,
+            # then drag Track B1 onto PSYTECH in sidebar -> activePlaylistQueue (未分類) must sync immediately!
             state = session.act("click_playlist_nav_item", playlistId=uncat_id)
             self.assertFalse(state["playlistHeaderHasRenameBtn"])
             self.assertFalse(state["playlistHeaderHasDeleteBtn"])
             self.assertEqual(len(state["playlistTrackRows"]), 1)
             uncat_item_id = state["playlistTrackRows"][0]["itemId"]
+            session.act("click_playlist_row_play", itemId=uncat_item_id)
+            self.assertEqual(len(session.state["deckQueueRows"]), 1)
 
-            state = session.act("drag_playlist_row_to_sidebar", itemId=uncat_item_id, targetPlaylistId=pl_psy["id"])
-            # Track B1 evicted from 未分類 and appended to PSYTECH
+            state = session.act("click_playlist_nav_all")
+            b1_all_row = next(r for r in state["playlistTrackRows"] if r["releaseId"] == r2)
+            state = session.act("drag_playlist_row_to_sidebar", itemId=b1_all_row["itemId"], targetPlaylistId=pl_psy["id"])
+            # Track B1 evicted from 未分類 (and its playing queue) and appended to PSYTECH
+            self.assertEqual(len(state["deckQueueRows"]), 0)
+            state = session.act("click_playlist_nav_item", playlistId=uncat_id)
             self.assertEqual(len(state["playlistTrackRows"]), 0)
 
             # Click PSYTECH: header SHOWS rename/delete; rows have ⠿ drag handle; drag reorder last -> first

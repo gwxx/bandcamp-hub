@@ -379,6 +379,7 @@ def get_releases(
         sql += " ORDER BY iso_week DESC, CASE WHEN release_date IS NULL OR release_date = '' THEN 1 ELSE 0 END ASC, release_date DESC, id DESC"
         cur.execute(sql, params)
         rows = [dict(r) for r in cur.fetchall()]
+        uncat_id = ensure_uncategorized_playlist(conn)
         playlist_map = get_track_playlist_map(conn, [int(r["id"]) for r in rows])
 
     weeks_map = {}
@@ -406,7 +407,8 @@ def get_releases(
     return {
         "weeks": result,
         "total_weeks": total_weeks,
-        "displayed_weeks": len(result)
+        "displayed_weeks": len(result),
+        "uncategorized_playlist_id": uncat_id,
     }
 
 class ListenedUpdateRequest(BaseModel):
@@ -903,7 +905,7 @@ def reorder_custom_playlists(payload: PlaylistsOrderRequest):
         if len(requested) != len(existing_ids) or len(set(requested)) != len(existing_ids) or set(requested) != existing_ids:
             raise HTTPException(status_code=400, detail="排序清單必須完整包含所有自訂播放清單且不可重複或包含系統清單")
 
-        for pos, pid in enumerate(requested, start=1):
+        for pos, pid in enumerate(requested, start=0):
             conn.execute(
                 "UPDATE playlists SET position = ?, updated_at = ? WHERE id = ? AND is_system = 0;",
                 (pos, now_iso, pid),
@@ -1432,20 +1434,25 @@ def export_csv(
     writer.writerow(CSV_EXPORT_HEADERS)
     date_str = datetime.now().strftime("%Y%m%d")
 
-    if playlist_ids is not None:
-        raw_parts = [p.strip() for p in str(playlist_ids).split(",") if p.strip()]
-        if not raw_parts:
-            raise HTTPException(status_code=400, detail="請至少勾選一份播放清單")
+    if playlist_ids is not None or playlist_id is not None:
         ordered_pids: list[int] = []
-        seen_pids: set[int] = set()
-        for part in raw_parts:
-            try:
-                pid = int(part)
-            except ValueError:
-                raise HTTPException(status_code=400, detail=f"無效的播放清單 ID: {part}")
-            if pid not in seen_pids:
-                seen_pids.add(pid)
-                ordered_pids.append(pid)
+        if playlist_ids is not None:
+            raw_parts = [p.strip() for p in str(playlist_ids).split(",") if p.strip()]
+            if not raw_parts:
+                raise HTTPException(status_code=400, detail="請至少勾選一份播放清單")
+            seen_pids: set[int] = set()
+            for part in raw_parts:
+                try:
+                    pid = int(part)
+                except ValueError:
+                    raise HTTPException(status_code=400, detail=f"無效的播放清單 ID: {part}")
+                if pid not in seen_pids:
+                    seen_pids.add(pid)
+                    ordered_pids.append(pid)
+            empty_msg = "勾選的播放清單尚無單曲可匯出"
+        else:
+            ordered_pids = [int(playlist_id)]
+            empty_msg = "此播放清單尚無單曲可匯出"
 
         total_rows = 0
         single_detail = None
@@ -1464,36 +1471,13 @@ def export_csv(
                     total_rows += 1
 
         if total_rows == 0:
-            raise HTTPException(status_code=400, detail="勾選的播放清單尚無單曲可匯出")
+            raise HTTPException(status_code=400, detail=empty_msg)
 
         output.seek(0)
         if single_detail is not None:
             cd_header = _build_playlist_csv_content_disposition(single_detail["playlist"]["name"], ordered_pids[0], date_str)
         else:
             cd_header = f"attachment; filename=bandcamp_playlists_{len(ordered_pids)}lists_{date_str}.csv"
-        return StreamingResponse(
-            io.BytesIO(output.getvalue().encode("utf-8-sig")),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": cd_header},
-        )
-
-    if playlist_id is not None:
-        with get_db_connection() as conn:
-            detail = _build_playlist_detail_payload(conn, playlist_id)
-        items = detail["items"]
-        if not items:
-            raise HTTPException(status_code=400, detail="此播放清單尚無單曲可匯出")
-
-        pl_name = detail["playlist"]["name"]
-        for item in items:
-            rel_dict = item["release"]
-            tr = item["track"] if isinstance(item.get("track"), dict) else {}
-            tidx = int(item["track_index"])
-            single_track = len(rel_dict.get("tracks") or []) == 1
-            writer.writerow(_build_csv_track_row(rel_dict, tr, tidx, single_track, notation, playlist_name=pl_name))
-
-        output.seek(0)
-        cd_header = _build_playlist_csv_content_disposition(pl_name, playlist_id, date_str)
         return StreamingResponse(
             io.BytesIO(output.getvalue().encode("utf-8-sig")),
             media_type="text/csv; charset=utf-8",
@@ -1848,13 +1832,6 @@ async def backfill_release_dates_stream():
                             rel_row.get("tracks_json"),
                             fresh_raw_json,
                         )
-                        # Merge track_url from fresh_parsed if missing on existing track
-                        for m_idx, mt in enumerate(merged_tracks):
-                            if isinstance(mt, dict) and not mt.get("track_url") and m_idx < len(fresh_parsed):
-                                ft_url = (fresh_parsed[m_idx] or {}).get("track_url")
-                                if ft_url:
-                                    mt["track_url"] = ft_url
-                        merged_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
                         conn.execute(
                             """UPDATE releases
                                SET release_date = ?, tracks_json = ?, is_starred = ?, updated_at = ?

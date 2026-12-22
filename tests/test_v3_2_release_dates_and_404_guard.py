@@ -226,6 +226,8 @@ class TestReleaseDateScrapingSortingAnd404Guard(unittest.TestCase):
                 session.act("open_settings")
                 session.act("click_backfill_release_dates")
                 self.assertIn("完成", session.state.get("backfillDatesFeedbackText", ""))
+                self.assertTrue(session.state.get("backfillDatesProgressVisible"))
+                self.assertEqual(session.state.get("backfillDatesProgressWidth"), "100%")
         finally:
             session.close()
 
