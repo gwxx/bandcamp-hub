@@ -5,6 +5,7 @@ import random
 import re
 from datetime import date, datetime, time, timedelta, timezone
 import httpx
+from bs4 import BeautifulSoup
 from app.config import logger
 from app.database import (
     find_existing_release,
@@ -45,10 +46,46 @@ EXCLUDED_STORY_TYPES = {
     "comment",
     "fan_comment",
     "merch",
+    "receipt",
+    "self_purchase",
+    "fan_receipt",
+    "also_bought",
+    "also_purchased",
 }
 RELEASE_STORY_TYPES = {"nr", "np", "new_release", "new_track"}
-ANNOUNCEMENT_STORY_TYPES = {"", "post", "community", "msg", "announcement", "ba", "b"}
+ANNOUNCEMENT_STORY_TYPES = {"post", "community", "msg", "announcement", "ba", "b"}
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>'\"]+", re.IGNORECASE)
+GATE2_INSPECTED_FIELDS = (
+    "action_text",
+    "story_header",
+    "story_action",
+    "story_label",
+    "header_text",
+    "comment",
+    "fan_comment",
+    "body",
+    "message",
+    "story_text",
+    "caption",
+    "rendered_html",
+)
+GATE2_NOISE_PHRASE_RE = re.compile(
+    r"\b(?:also\s+bought|also\s+purchased|bought\s+a\s+track|bought\s+an\s+album|supported\s+by|purchase\s+receipt)\b",
+    re.IGNORECASE,
+)
+GATE2_FAN_DOM_CLASS_TOKENS = (
+    "supported-by",
+    "supported_by",
+    "fan-card",
+    "fan_card",
+    "fan-comment",
+    "buyer-comment",
+    "also-bought",
+    "also-purchased",
+    "fan-purchase",
+    "purchase-receipt",
+)
+FAN_ACTOR_TYPES = {"fan", "buyer", "purchaser", "supporter"}
 
 
 class FeedWindowValidationError(ValueError):
@@ -120,25 +157,72 @@ def parse_bandcamp_story_timestamp(raw_val) -> float | None:
         return None
 
 
-def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict | None:
+def _has_gate2_noise_signal(entry: dict) -> bool:
+    """Gate 2 (R3-safe): inspect only action/header/body/comment metadata fields, never release/track/artist titles."""
+    for field in GATE2_INSPECTED_FIELDS:
+        raw_val = entry.get(field)
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            continue
+        text_to_check = raw_val
+        if "<" in raw_val and ">" in raw_val:
+            soup = BeautifulSoup(raw_val, "html.parser")
+            for el in soup.find_all(True):
+                data_actor = str(el.get("data-actor") or el.get("data-actor-type") or "").strip().lower()
+                if data_actor in FAN_ACTOR_TYPES:
+                    return True
+                classes = el.get("class") or []
+                if isinstance(classes, str):
+                    classes = classes.split()
+                for cls in classes:
+                    cls_norm = str(cls).strip().lower()
+                    if any(tok in cls_norm for tok in GATE2_FAN_DOM_CLASS_TOKENS):
+                        return True
+            text_to_check = soup.get_text(" ", strip=True)
+        if GATE2_NOISE_PHRASE_RE.search(text_to_check):
+            return True
+    return False
+
+
+def classify_feed_story(entry: dict, authenticated_fan_id: str) -> tuple[dict | None, str | None]:
+    """Four-gate Fail-Closed Story-level classifier returning (candidate_dict, reject_reason)."""
     if not isinstance(entry, dict):
-        return None
+        return (None, "malformed_entry")
+
+    # Gate 1: Whitelist & publisher/actor verification
     story_type = str(entry.get("story_type") or "").strip().lower()
-    if story_type in EXCLUDED_STORY_TYPES or entry.get("is_purchaser") is True:
-        return None
-    if story_type not in RELEASE_STORY_TYPES and story_type not in ANNOUNCEMENT_STORY_TYPES:
-        return None
+    if not story_type:
+        return (None, "missing_story_type")
+    if story_type in EXCLUDED_STORY_TYPES:
+        return (None, f"excluded_type:{story_type}")
+    if entry.get("is_purchaser") is True or str(entry.get("purchaser_fan_id") or "").strip():
+        return (None, "purchaser_marker")
 
-    # Exclude stories explicitly authored as the authenticated fan's own purchase/activity
-    auth_fan_str = str(authenticated_fan_id)
-    purchaser_fan = str(entry.get("purchaser_fan_id") or "").strip()
-    if purchaser_fan and purchaser_fan == auth_fan_str:
-        return None
-    if story_type not in RELEASE_STORY_TYPES:
-        actor_fan = str(entry.get("fan_id") or "").strip()
-        if actor_fan and actor_fan == auth_fan_str:
-            return None
+    for actor_key in ("actor_type", "story_actor", "author_type"):
+        actor_val = str(entry.get(actor_key) or "").strip().lower()
+        if actor_val in FAN_ACTOR_TYPES:
+            return (None, "fan_actor")
 
+    is_release_story = story_type in RELEASE_STORY_TYPES
+    is_announcement_story = story_type in ANNOUNCEMENT_STORY_TYPES
+    if not is_release_story and not is_announcement_story:
+        return (None, f"unknown_type:{story_type}")
+
+    if is_announcement_story:
+        for fan_key in ("fan_id", "fan_handle", "fan_username"):
+            if str(entry.get(fan_key) or "").strip():
+                return (None, "announcement_fan_actor")
+        has_publisher = any(
+            str(entry.get(pub_key) or "").strip()
+            for pub_key in ("band_id", "band_name", "artist")
+        )
+        if not has_publisher:
+            return (None, "missing_publisher")
+
+    # Gate 2: Action/header/embedded-HTML noise defense (R3: never checks title/track/artist fields)
+    if _has_gate2_noise_signal(entry):
+        return (None, "gate2_noise_pattern")
+
+    # Gate 3: Required valid music Release URL (Fail-Closed)
     candidate_url = ""
     for key in ("item_url", "tralbum_url", "url", "album_url"):
         raw = entry.get(key)
@@ -149,7 +233,7 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
                 break
 
     if not candidate_url:
-        for text_key in ("body", "message", "story_text", "caption"):
+        for text_key in ("body", "message", "story_text", "caption", "rendered_html"):
             raw_text = entry.get(text_key)
             if isinstance(raw_text, str) and "http" in raw_text:
                 for found in URL_IN_TEXT_RE.findall(raw_text):
@@ -161,7 +245,7 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
                 break
 
     if not candidate_url:
-        return None
+        return (None, "no_release_url")
 
     raw_ttype = str(entry.get("tralbum_type") or entry.get("item_type") or "").strip().lower()
     if raw_ttype in ("a", "album"):
@@ -172,13 +256,21 @@ def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict
         entity_type = "album" if "/album/" in candidate_url else "track"
 
     entity_id = str(entry.get("tralbum_id") or entry.get("item_id") or "").strip()
-    return {
-        "url": candidate_url,
-        "entity_type": entity_type,
-        "entity_id": entity_id,
-        "title": str(entry.get("item_title") or entry.get("album_title") or "").strip(),
-        "artist": str(entry.get("band_name") or entry.get("artist") or "").strip(),
-    }
+    return (
+        {
+            "url": candidate_url,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "title": str(entry.get("item_title") or entry.get("album_title") or "").strip(),
+            "artist": str(entry.get("band_name") or entry.get("artist") or "").strip(),
+        },
+        None,
+    )
+
+
+def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict | None:
+    cand, _reason = classify_feed_story(entry, authenticated_fan_id=authenticated_fan_id)
+    return cand
 
 
 def _row_has_playable_stream(row) -> bool:
@@ -212,7 +304,7 @@ def _unpack_feed_response_payload(payload: dict) -> tuple[list[dict], float | No
     if not isinstance(payload, dict):
         return ([], None, False)
     if payload.get("error"):
-        err_msg = str(payload.get("error_message") or "").strip()
+        err_msg = str(payload.get("error_message") or payload.get("message") or "").strip()
         err_lower = err_msg.lower()
         auth_tokens = ("auth", "login", "logged", "session", "permission", "sign", "unauth", "expired", "forbidden")
         if not err_lower or any(tok in err_lower for tok in auth_tokens):
@@ -259,6 +351,9 @@ async def scan_bandcamp_feed_stream(
     seen_keys: set[str] = set()
     added_count = 0
     updated_count = 0
+    scanned_count = 0
+    filtered_out_count = 0
+    unknown_story_types: dict[str, int] = {}
     reached_start_boundary = False
     has_more = True
     page_num = 0
@@ -341,8 +436,13 @@ async def scan_bandcamp_feed_stream(
                         reached_start_boundary = True
                         break
 
-                    cand = extract_valid_feed_candidate(entry, authenticated_fan_id=fan_id)
+                    scanned_count += 1
+                    cand, reject_reason = classify_feed_story(entry, authenticated_fan_id=fan_id)
                     if not cand:
+                        filtered_out_count += 1
+                        if reject_reason and reject_reason.startswith("unknown_type:"):
+                            u_code = reject_reason.split(":", 1)[1][:32]
+                            unknown_story_types[u_code] = unknown_story_types.get(u_code, 0) + 1
                         continue
 
                     dedup_token = (
@@ -412,13 +512,27 @@ async def scan_bandcamp_feed_stream(
     if not aborted and page_num >= MAX_FEED_CURSOR_PAGES and has_more and not reached_start_boundary:
         warning_codes.append("bandcamp_page_cap_reached")
         warnings.append(
-            f"Feed 已達單次安全翻頁上限 ({MAX_FEED_CURSOR_PAGES} 頁)，已保存目前已擷取之作品。"
+            f"Feed 已達單次安全翻頁上限 ({MAX_FEED_CURSOR_PAGES} 頁)，已保存目前已擷取之發行。"
         )
+
+    logger.info(
+        "Bandcamp Feed 掃描摘要: pages=%d, scanned=%d, added=%d, updated=%d, filtered_out=%d, unknown_story_types=%s",
+        page_num,
+        scanned_count,
+        added_count,
+        updated_count,
+        filtered_out_count,
+        unknown_story_types,
+    )
 
     yield {
         "type": "done",
         "added": added_count,
         "updated": updated_count,
+        "scanned": scanned_count,
+        "filtered_out": filtered_out_count,
+        "unknown_story_types": unknown_story_types,
+        "aborted": aborted,
         "pages": page_num,
         "warnings": warnings,
         "warning_codes": warning_codes,

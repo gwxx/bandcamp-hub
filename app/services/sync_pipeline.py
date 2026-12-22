@@ -80,6 +80,9 @@ async def run_sync_pipeline(
 
         total_added = 0
         total_updated = 0
+        feed_scanned = 0
+        feed_filtered_out = 0
+        feed_unknown_story_types: dict[str, int] = {}
         warnings: list[str] = []
         warning_codes: list[str] = []
         gmail_hit_cap = False
@@ -201,6 +204,10 @@ async def run_sync_pipeline(
                     elif evt["type"] == "done":
                         total_added += int(evt.get("added") or 0)
                         total_updated += int(evt.get("updated") or 0)
+                        feed_scanned += int(evt.get("scanned") or 0)
+                        feed_filtered_out += int(evt.get("filtered_out") or 0)
+                        for code, cnt in (evt.get("unknown_story_types") or {}).items():
+                            feed_unknown_story_types[code] = feed_unknown_story_types.get(code, 0) + int(cnt)
                         warnings.extend(evt.get("warnings") or [])
                         warning_codes.extend(evt.get("warning_codes") or [])
             except bandcamp_feed_service.FeedWindowValidationError as exc:
@@ -212,15 +219,18 @@ async def run_sync_pipeline(
                 warnings.append(f"Feed 同步失敗: {exc}")
 
         total_touched = total_added + total_updated
-        if total_touched == 0 and not warnings and not gmail_hit_cap:
+        if total_touched == 0 and warnings and not gmail_hit_cap:
+            complete_msg = f"同步中止：{'；'.join(warnings)}"
+        elif total_touched == 0 and not warnings and not gmail_hit_cap:
             complete_msg = "已是最新狀態，無新發行"
         elif gmail_hit_cap:
-            complete_msg = f"同步完成！已收納/更新 {total_touched} 部作品（已達單次上限 {effective_limit} 封；若需補齊更早歷史可至設定執行強制重掃）"
+            complete_msg = f"同步完成！已收納/更新 {total_touched} 部發行（已達單次上限 {effective_limit} 封；若需補齊更早歷史可至設定執行強制重掃）"
+            if warnings:
+                complete_msg = f"{complete_msg}（注意：{'；'.join(warnings)}）"
         else:
-            complete_msg = f"同步完成！已收納/更新 {total_touched} 部作品"
+            complete_msg = f"同步完成！已收納/更新 {total_touched} 部發行"
+            if warnings:
+                complete_msg = f"{complete_msg}（注意：{'；'.join(warnings)}）"
 
-        if warnings:
-            complete_msg = f"{complete_msg}（注意：{'；'.join(warnings)}）"
-
-        yield f"data: {json.dumps({'status': 'complete', 'added': total_added, 'updated': total_updated, 'warnings': warnings, 'warning_codes': warning_codes, 'message': complete_msg})}\n\n"
+        yield f"data: {json.dumps({'status': 'complete', 'added': total_added, 'updated': total_updated, 'scanned': feed_scanned, 'filtered_out': feed_filtered_out, 'unknown_story_types': feed_unknown_story_types, 'warnings': warnings, 'warning_codes': warning_codes, 'message': complete_msg})}\n\n"
 

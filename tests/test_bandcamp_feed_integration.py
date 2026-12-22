@@ -761,6 +761,7 @@ class TestTicket03RoutineFeedSyncAndDualSourceIsolation(unittest.TestCase):
                     {
                         "story_type": "post",
                         "story_date": three_days_ago_ts - 120,
+                        "band_name": "Delsin",
                         "body": "Out now! Listen to our new EP at https://delsin.bandcamp.com/album/announcement-ep?from=post",
                     },
                     {

@@ -39,7 +39,7 @@ A binary status indicating whether the user has audited/reviewed a **Release**; 
 _Avoid_: Played, Read, Seen, Completed
 
 **Starred**:
-A **Track**-level favorite marker and master collection (`+` to add, `✓` to remove) indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference, acting as the superset of all **Playlist** memberships; newly **Starred** **Tracks** enter the **Uncategorized Playlist** until assigned to a custom **Playlist**, starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, and unstarring removes the **Track** from all **Playlists** while retaining **Listened**.
+A **Track**-level favorite marker and master collection (`+` / `✓` opening **Playlist** curation, with **Release**-level tri-state batch curation on the **Floating Deck** header) indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference, acting as the superset of all **Playlist** memberships; every **Starred** **Track** belongs either to the **Uncategorized Playlist** or to one or more custom **Playlists**, starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, and unstarring removes the **Track** from all **Playlists** while retaining **Listened**.
 _Avoid_: Favorited, Bookmarked, Liked, Saved, Release Star
 
 **Uncategorized Playlist**:
@@ -81,7 +81,7 @@ The four-state analysis status shown on **Release** headers (dot and analyzed **
 _Avoid_: Cache Status, Scan Flag, Error State
 
 **Floating Deck**:
-The translucent, draggable floating player supporting three collapse modes (Full Deck, Compact Deck, and Mini Pill—all supporting interactive playback time scrubbing), Dark/Light frosted-glass themes, 3-band frequency waveform scrubbing, a unified Tempo & BPM panel (separating **Effective BPM** playback pitch with `Key Lock` from **Base BPM** calibration), and sortable **Track** tables.
+The translucent, draggable floating player supporting three collapse modes (Full Deck, Compact Deck, and Mini Pill—all supporting interactive playback time scrubbing), Dark/Light frosted-glass themes, 3-band frequency waveform scrubbing, a unified Tempo & BPM panel (separating **Effective BPM** playback pitch with `Key Lock` from **Base BPM** calibration), **Release**-level header actions (analysis retry, tri-state batch **Playlist** curation, **Listened**, and Bandcamp link), and **Track**-level sortable tables (or ordered **Playlist** queue rows).
 _Avoid_: Bottom Bar, Mini Player, Overlay Popup
 
 **Audition History**:
