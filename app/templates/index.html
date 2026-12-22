@@ -1522,24 +1522,6 @@
             return playableCount > 0;
         }
 
-        function hasAuditedAllPlayableTracks(rel) {
-            if (!rel) return false;
-            const tracks = rel.tracks || [];
-            if (tracks.length === 0) {
-                return Boolean(rel.stream_url) && isTrackPlayed(rel.id, 0);
-            }
-            let playableCount = 0;
-            for (let idx = 0; idx < tracks.length; idx++) {
-                if (tracks[idx] && tracks[idx].stream_url) {
-                    playableCount++;
-                    if (!isTrackPlayed(rel.id, idx)) {
-                        return false;
-                    }
-                }
-            }
-            return playableCount > 0;
-        }
-
         function resolveReleaseById(relId) {
             const found = findReleaseById(relId) || (activeRelease && activeRelease.id === relId ? activeRelease : null);
             if (found) return found;
@@ -2141,11 +2123,12 @@
             syncKeyNotationControlsUI();
             syncStarredExportUI();
             updateDeckAnalysisReadout();
+            syncKeyEditorUI();
             if (activeRelease) renderMultiTrackDrawer(activeRelease, activeTrackIndex);
             for (const c of flatCards) {
                 syncReleaseCardCompletenessUI(c.data.id);
             }
-            if (isViewingSpecificPlaylist()) {
+            if (currentFilter === 'starred' && activePlaylistDetail) {
                 renderSpecificPlaylistView();
             }
         }
@@ -4377,6 +4360,7 @@
             container.addEventListener('mousedown', (e) => {
                 if (e.button !== undefined && e.button !== 0) return;
                 if (stopMouseDownPropagation && e.stopPropagation) e.stopPropagation();
+                setDeckFocused(true);
                 if (!hasValidDuration()) return;
                 isDragging = true;
                 if (thumb) thumb.classList.add('opacity-100');
@@ -4561,7 +4545,11 @@
 
         function syncActivePlaylistQueueFromDetail(detail) {
             if (!activePlaylistQueue || !detail || !detail.playlist) return;
-            if (Number(activePlaylistQueue.playlistId) !== Number(detail.playlist.id)) return;
+            const qId = activePlaylistQueue.playlistId;
+            const dId = detail.playlist.id;
+            const sameId = (qId === null && dId === null)
+                || (qId !== null && qId !== undefined && dId !== null && dId !== undefined && Number(qId) === Number(dId));
+            if (!sameId) return;
             const prevIdx = Number(activePlaylistQueue.currentIndex || 0);
             const prevItemId = activePlaylistQueue.currentItemId;
             const nextItems = Array.isArray(detail.items) ? detail.items.slice() : [];
@@ -6167,17 +6155,27 @@
 
         async function syncActivePlaylistContexts(targetIds = null) {
             const idsToRefresh = new Set();
+            let shouldRefreshAllStarred = false;
             if (isViewingSpecificPlaylist()) {
                 idsToRefresh.add(Number(activeStarredPlaylistId));
+            } else if (currentFilter === 'starred') {
+                shouldRefreshAllStarred = true;
             }
-            if (activePlaylistQueue && activePlaylistQueue.playlistId !== null && activePlaylistQueue.playlistId !== undefined) {
-                idsToRefresh.add(Number(activePlaylistQueue.playlistId));
+            if (activePlaylistQueue) {
+                if (activePlaylistQueue.playlistId !== null && activePlaylistQueue.playlistId !== undefined) {
+                    idsToRefresh.add(Number(activePlaylistQueue.playlistId));
+                } else {
+                    shouldRefreshAllStarred = true;
+                }
             }
             const filterSet = Array.isArray(targetIds) ? new Set(targetIds.map(Number)) : null;
             for (const pid of idsToRefresh) {
                 if (!filterSet || filterSet.has(pid)) {
                     await fetchActivePlaylistDetail(pid);
                 }
+            }
+            if (shouldRefreshAllStarred && !filterSet) {
+                await fetchAllStarredDetail();
             }
         }
 
@@ -6326,6 +6324,7 @@
                 const res = await fetch('/api/playlists/all-starred', { cache: 'no-store' });
                 if (!res.ok) return null;
                 const data = await res.json();
+                syncActivePlaylistQueueFromDetail(data);
                 if (currentFilter === 'starred' && activeStarredPlaylistId === null) {
                     activePlaylistDetail = data;
                     renderSpecificPlaylistView();
@@ -6505,12 +6504,17 @@
                 const rowClickAttr = isPlayable
                     ? `onclick="playSpecificPlaylist(${headerPlayArg}, ${item.item_id})"`
                     : `onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"`;
-                const removeActionAttr = (isAllStarred || isSystemPl)
-                    ? `onclick="event.stopPropagation(); toggleTrackStar(${rel.id}, ${tidx})"`
+                const isUnifiedStarAction = isAllStarred || isSystemPl;
+                const removeActionAttr = isUnifiedStarAction
+                    ? `onclick="event.stopPropagation(); toggleTrackStar(${rel.id}, ${tidx})" oncontextmenu="event.preventDefault(); event.stopPropagation(); openAddToPlaylistPopup(${rel.id}, ${tidx})"`
                     : `onclick="event.stopPropagation(); removePlaylistItem(${item.item_id})"`;
-                const removeTitle = (isAllStarred || isSystemPl)
-                    ? '取消收藏此單曲'
+                const removeTitle = isUnifiedStarAction
+                    ? '已收藏（點擊取消收藏；右鍵調整清單）'
                     : '自此播放清單移除（無其他自訂清單時自動退回未分類）';
+                const removeBtnIcon = isUnifiedStarAction ? '✓' : '✕';
+                const removeBtnTone = isUnifiedStarAction
+                    ? 'text-emerald-400 hover:text-rose-300 font-bold'
+                    : 'text-zinc-400 hover:text-rose-300';
 
                 return `
                     <div class="playlist-track-row grid ${PLAYLIST_ROW_GRID_CLS} gap-2.5 items-center px-3 py-2.5 rounded-2xl border transition ${rowTone}"
@@ -6557,8 +6561,8 @@
                         <div class="flex items-center justify-end gap-1" onclick="event.stopPropagation()">
                             <button type="button" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" onclick="event.stopPropagation(); openAddToPlaylistPopup(${rel.id}, ${tidx})"
                                     class="playlist-assign-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-amber-300 hover:text-amber-200 transition" title="指派至自訂播放清單">📋</button>
-                            <button type="button" data-item-id="${item.item_id}" ${removeActionAttr}
-                                    class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-zinc-400 hover:text-rose-300 transition" title="${removeTitle}">✕</button>
+                            <button type="button" data-item-id="${item.item_id}" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" ${removeActionAttr}
+                                    class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono ${removeBtnTone} transition" title="${removeTitle}">${removeBtnIcon}</button>
                         </div>
                     </div>
                 `;
@@ -7401,25 +7405,6 @@
             );
         }
 
-        function dispatchKeyboardTrackAction(onTargetTrack, multiTrackIcon, multiTrackMsg, emptyTracksMsg) {
-            if (activeRelease) {
-                onTargetTrack(activeRelease.id, activeTrackIndex);
-                return;
-            }
-            const curIdx = getSelectedCardIndex();
-            if (curIdx >= 0 && curIdx < flatCards.length) {
-                const chosen = flatCards[curIdx].data;
-                const tracks = chosen.tracks || [];
-                if (tracks.length === 1) {
-                    onTargetTrack(chosen.id, 0);
-                } else if (tracks.length > 1) {
-                    triggerHUD(multiTrackIcon, multiTrackMsg);
-                } else {
-                    triggerHUD('⚠️', emptyTracksMsg);
-                }
-            }
-        }
-
         // 鍵盤操作監聽
         function setupKeyboard() {
             window.addEventListener('keydown', (e) => {
@@ -7435,12 +7420,16 @@
                         const inKeyEditor = Boolean(activeId === 'deck-key-select' || (activeEl && activeEl.closest && activeEl.closest('#deck-key-editor')));
                         const inPlaylistPopup = Boolean(activeEl && activeEl.closest && activeEl.closest('#playlist-add-popup'));
                         const inPlaylistNameModal = Boolean(activeEl && activeEl.closest && activeEl.closest('#playlist-name-modal'));
+                        const inPlaylistExportModal = Boolean(activeEl && activeEl.closest && activeEl.closest('#playlist-export-modal'));
                         if (activeEl && activeEl.blur) activeEl.blur();
                         if (activeId === 'search-input') {
                             document.getElementById('search-input').value = '';
                             currentQuery = '';
                             document.getElementById('clear-search').classList.add('hidden');
                             refreshCurrentBrowseView();
+                        } else if (inPlaylistExportModal) {
+                            e.preventDefault();
+                            closePlaylistExportModal();
                         } else if (inPlaylistNameModal) {
                             e.preventDefault();
                             closePlaylistNameModal();
@@ -7465,7 +7454,7 @@
                     return;
                 }
 
-                if (e.key !== 'Escape' && (isPlaylistAddPopupOpen() || isPlaylistNameModalOpen())) {
+                if (e.key !== 'Escape' && (isPlaylistAddPopupOpen() || isPlaylistNameModalOpen() || isPlaylistExportModalOpen())) {
                     return;
                 }
 
@@ -7770,10 +7759,19 @@
             closeFeedCalendar();
         }
 
+        function previewFeedCalendarHover(iso) {
+            if (!feedCalPendingStart) return;
+            const nextHover = iso || '';
+            if (feedCalHoverIso === nextHover) return;
+            feedCalHoverIso = nextHover;
+            renderFeedCalendar();
+        }
+
         function renderFeedCalendar() {
             const labelEl = document.getElementById('bc-cal-month-label');
             const gridEl = document.getElementById('bc-cal-days-grid');
             if (!gridEl) return;
+            gridEl.onmouseleave = () => previewFeedCalendarHover('');
             const monthNum = String(feedCalViewMonth + 1).padStart(2, '0');
             if (labelEl) labelEl.innerText = `${feedCalViewYear} 年 ${monthNum} 月`;
 
@@ -7817,7 +7815,7 @@
                     cls += 'text-zinc-300 hover:bg-studio-800 cursor-pointer';
                 }
                 cells.push(
-                    `<button type="button" data-cal-date="${iso}" ${isDisabled ? 'disabled' : ''} onclick="onFeedCalendarDayClick('${iso}')" class="${cls}">${day}</button>`
+                    `<button type="button" data-cal-date="${iso}" ${isDisabled ? 'disabled' : ''} onclick="onFeedCalendarDayClick('${iso}')" ${isDisabled ? '' : `onmouseenter="previewFeedCalendarHover('${iso}')"`} class="${cls}">${day}</button>`
                 );
             }
             gridEl.innerHTML = cells.join('');
@@ -8298,7 +8296,7 @@
                 activeStarredPlaylistId = null;
                 activePlaylistDetail = null;
                 activePlaylistQueue = null;
-                selectedExportPlaylistId = null;
+                selectedExportPlaylistIds.clear();
                 totalStarredTracksCount = 0;
                 if (activeRelease) {
                     closePlayer();
@@ -8323,7 +8321,7 @@
             isBackfillingDates = true;
             if (btn) btn.disabled = true;
             if (fb) {
-                fb.innerText = '正在掃描缺少發行日期的歷史作品...';
+                fb.innerText = '正在掃描缺少發行日期的歷史發行...';
                 fb.className = 'text-[11px] font-mono text-bc-400';
                 fb.classList.remove('hidden');
             }

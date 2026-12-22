@@ -1093,11 +1093,13 @@ def reorder_playlist_tracks(playlist_id: int, payload: PlaylistReorderRequest):
 def add_track_to_playlist(playlist_id: int, payload: PlaylistTrackAddRequest):
     with get_db_connection() as conn:
         pl_row = conn.execute(
-            "SELECT id, name FROM playlists WHERE id = ?;",
+            "SELECT id, name, is_system FROM playlists WHERE id = ?;",
             (playlist_id,),
         ).fetchone()
         if not pl_row:
             raise HTTPException(status_code=404, detail="找不到指定的播放清單")
+        if bool(pl_row["is_system"]):
+            raise HTTPException(status_code=400, detail="系統預設「未分類」清單由系統自動管理，請直接收藏單曲或指派至自訂清單")
 
         rel_row = _fetch_release_for_star(conn, payload.release_id)
         tracks = parse_release_tracks(rel_row)
@@ -1816,7 +1818,7 @@ async def backfill_release_dates_stream():
 
             updated = 0
             skipped = 0
-            yield f"data: {json.dumps({'status': 'start', 'current': 0, 'total': total, 'updated': 0, 'skipped': 0, 'message': f'準備補齊 {total} 部歷史作品之發行日期...'})}\n\n"
+            yield f"data: {json.dumps({'status': 'start', 'current': 0, 'total': total, 'updated': 0, 'skipped': 0, 'message': f'準備補齊 {total} 部歷史發行之發行日期...'})}\n\n"
 
             for idx, rel_row in enumerate(candidates, start=1):
                 if idx > 1:

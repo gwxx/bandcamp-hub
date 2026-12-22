@@ -181,6 +181,13 @@ class TestUnifiedCurationAndUncategorizedPlaylist(unittest.TestCase):
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")
 
+            # Direct POST to system 未分類 playlist must be rejected (HTTP 400, never 500 or invariant violation)
+            res_sys_post = client.post(
+                f"/api/playlists/{uncat_id}/tracks",
+                json={"release_id": 1, "track_index": 0},
+            )
+            self.assertEqual(res_sys_post.status_code, 400)
+
             session.act("contextmenu_dock_star")
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")

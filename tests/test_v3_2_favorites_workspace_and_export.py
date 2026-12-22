@@ -195,6 +195,12 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
                 self.assertFalse(row["hasMoveUpBtn"])
                 self.assertFalse(row["hasMoveDownBtn"])
 
+            # SYS-03: Key notation toggle must refresh 全部收藏 flat table live (8A -> Am -> 8A)
+            state_mus = session.act("toggle_key_notation")
+            self.assertIn("Am", {r["k1Text"] for r in state_mus["playlistTrackRows"]})
+            state = session.act("toggle_key_notation")
+            self.assertIn("8A", {r["k1Text"] for r in state["playlistTrackRows"]})
+
             # Click 未分類: header hides rename/delete; drag Track B1 onto PSYTECH in sidebar
             state = session.act("click_playlist_nav_item", playlistId=uncat_id)
             self.assertFalse(state["playlistHeaderHasRenameBtn"])
@@ -225,6 +231,11 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
             # FAV-06: Open export checklist modal from sidebar icon
             state = session.act("click_sidebar_export_playlists")
             self.assertTrue(state["exportModalOpen"])
+            # Focus isolation: global shortcut '1' must not switch filter while export modal is open
+            state = session.act("press_key", key="1")
+            self.assertTrue(state["exportModalOpen"])
+            self.assertTrue(state["sidebarPlaylistsPanelVisible"])
+            self.assertTrue(state["playlistViewActive"])
             # Lists 未分類 + custom playlists only (NO 全部收藏)
             self.assertEqual([p["id"] for p in state["exportModalItems"]], [uncat_id, pl_hi["id"], pl_psy["id"]])
 
