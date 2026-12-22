@@ -1,3 +1,12 @@
+"""Bandcamp Hub REST & SSE API router.
+
+API Response Shapes (Quick Reference):
+- GET /api/releases -> {weeks: [{week, releases: [{id, url, title, artist, release_date, iso_week, is_listened, is_starred, starred_track_count, source, analysis_completeness, tracks: [{track_num, title, duration, stream_url, track_url, is_starred, playlist_ids, bpm, bpm_locked, key1, key2, key_locked, waveform}]}]}], total_weeks, displayed_weeks, uncategorized_playlist_id}
+- GET /api/playlists -> {playlists: [{id, name, is_system, position, track_count, playable_track_count}], uncategorized_playlist_id, total_starred_tracks}
+- GET /api/playlists/all-starred | GET /api/playlists/{id} -> {playlist: {id, name, is_system, is_all_starred?, position, track_count, playable_track_count}, items: [{item_id, position, added_at, release_id, track_index, track, release}]}
+- PATCH /api/releases/{id}/tracks/{idx}/star | PUT /api/releases/{id}/tracks/{idx}/playlists -> {release_id, track_index, is_starred, is_listened, starred_track_count, tracks, playlist_ids, uncategorized_playlist_id}
+"""
+
 import asyncio
 import io
 import random

@@ -147,6 +147,13 @@ class DeckHarnessSession:
     def act(self, action: str, **kwargs) -> dict:
         return self._send_cmd({"type": "action", "action": action, **kwargs})
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
+        return False
+
     def close(self):
         if self._closed:
             return

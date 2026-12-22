@@ -38,6 +38,36 @@
 //     advance_time { ms, duration? } | set_duration { duration } | dispatch_loadedmetadata { duration? } | audio_ended
 //     set_document_hidden { hidden } | clear_scroll_log | beforeunload
 //     set_mock_week_layout { weeks, scrollHeight?, sidebarHeight? } | scroll_window { scrollY } | wheel_window | click_sidebar_week { week } | set_search { query }
+// State keys (inspectState() return fields):
+//   deckPlaylistBadgeVisible | deckPlaylistBadgeText | hasSettingsExportBtn | starredExportTargetValue | starredExportTargetOptions
+//   starredExportBtnDisabled | drawerTitleText | hasDrawerReleaseTitle | dockCoverHref | deckFocused | reanalyzeKeyBtnDisabled
+//   keyReanalyzeFeedback | deckQueueRows | viewModeSwitcherVisible | sidebarPlaylistsPanelVisible | mobilePlaylistsBarVisible
+//   timelineWeeksVisible | sidebarPlaylistItems | mobilePlaylistItems | playlistNameModalOpen | playlistNameFeedback
+//   playlistViewActive | playlistViewTitle | playlistHeaderHasRenameBtn | playlistHeaderHasDeleteBtn | hasStarredExportBar
+//   favoritesHasListenedToggle | exportModalOpen | exportModalItems | exportConfirmDisabled | sidebarAllStarredCount | playlistTrackRows
+//   playlistEmptyStateText | dockHasPlaylistBtn | dockPlaylistCount | playlistPopupOpen | playlistPopupTrackLabel
+//   playlistPopupFeedback | playlistPopupEmptyText | playlistPopupItems | playlistPopupCreateInputValue | confirms | broadcastMessages
+//   hudText | sourceFilterValue | sourceFilterFeedOptionText | settingsModalOpen | bcAuthBadgeText | bcAuthFeedbackText
+//   backfillDatesFeedbackText | backfillDatesProgressVisible | backfillDatesProgressWidth | backfillDatesBtnDisabled
+//   bcCookieInputValue | bcCookieInputType | bcConnectFormVisible | bcDisconnectVisible | syncPopoverOpen | syncBtnDisabled
+//   syncMailChecked | syncMailDisabled | syncMailStatusText | syncFeedChecked | syncFeedDisabled | syncFeedStatusText | syncLimitValue
+//   syncLimitDisabled | syncSubmitDisabled | syncUnconnectedNoticeVisible | bcFeedStartDate | bcFeedEndDate | bcFeedStartDisabled
+//   bcFeedEndDisabled | bcFeedRangeFeedbackText | feedCalendarOpen | hasProgressOverviewCard | syncToastVisible | syncToastText
+//   syncToastActionText | syncBtnText | alerts | viewCardBtnText | viewCardBtnTitle | audioSrc | audioPaused | audioCurrentTime
+//   audioPlaybackRate | audioPreservesPitch | dockOpen | dockClasses | deckMode | deckTheme | deckPosition | deckTracklistVisible
+//   deckMiniPillVisible | miniTimeText | miniMetaText | miniProgressFillWidth | miniProgressNoDrag | miniHoverTooltipVisible
+//   miniHoverTooltipText | miniHoverTooltipPlacement | deckSettingsOpen | bpmPanelOpen | bpmPanelActiveTab | bpmTempoTabVisible
+//   bpmCalibrateTabVisible | hasStandaloneTempoBtn | hasLegacyTempoDrawer | hasLegacySaveStagedBtn | bpmToggleChevron | bpmToggleTooltip
+//   dockBpmPitched | customBpmInputValue | tapTempoLabel | keyEditorOpen | keyLock | tempoRange | pitchSliderMin | pitchSliderMax
+//   dockBpmText | analyzeBtnText | analyzeBtnTooltip | baseBpmText | deckKey1Text | deckKey1Tooltip | deckKey2Text | deckKey2BtnText
+//   deckKey2Visible | deckKey2HasDot | deckKey2Tooltip | keyEditorAltVisible | keyEditorAltText | deckTrackHeaderText | deckBpmDotClass
+//   deckKey1DotClass | deckKey2DotClass | deckStageVisible | deckStageText | waveformCanvasVisible | waveformDrawOps
+//   waveformFillStyles | waveformPathFills | waveformRects | deckWaveformTooltip | fallbackProgressVisible | rateLimitBannerVisible
+//   hasDeckInternalRateLimitBanner | rateLimitBannerText | deckSummaryCompletenessState | deckSummaryCompletenessTitle | deckTrackRows
+//   fetchLog | dockTitle | dockTitleTooltip | dockArtistTooltip | dockChecked | dockStarred | cards | scrollLog | openedUrls
+//   locationHref | starredExportBarVisible | workspaceClasses | sidebarClasses | firstGridClasses | browseViewMode | listReleases
+//   weekExpandButtons | sidebarWeekItems | activeSidebarWeek | activeSidebarWeeks | weekHeaders | topHeaderClasses
+//   topBannersStackClasses | lastKeyDefaultPrevented | auditionHistory | localStorageSnapshot
 // Browser-stub contracts:
 //   - matchesSelector supports comma-separated selector lists and whitespace descendant combinators; ElementNode supports closest() and contains(); dispatchEvent bubbles 'click' and 'mousedown' up the DOM tree (reaching document) and bubbles unstopped 'keydown' to window.
 //   - Standard Web globals exposed in the VM sandbox include URLSearchParams, URL, and encodeURIComponent.

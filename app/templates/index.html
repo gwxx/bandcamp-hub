@@ -242,7 +242,7 @@
 
             <!-- 搜尋框 -->
             <div class="relative w-76">
-                <input id="search-input" type="text" placeholder="搜尋藝人、作品 (Esc 清除)..." 
+                <input id="search-input" type="text" placeholder="搜尋藝人、發行 (Esc 清除)..." 
                        class="w-full bg-studio-850 border border-studio-border rounded-xl pl-9 pr-8 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-bc-500 focus:ring-1 focus:ring-bc-500 transition shadow-inner font-sans">
                 <span class="absolute left-3 top-2.5 text-zinc-500 text-sm font-mono">⌕</span>
                 <span class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded bg-studio-800 border border-studio-border text-[10px] font-mono text-zinc-400">Esc</span>
@@ -3918,7 +3918,7 @@
         // 手動觸發目前播放曲目分析 (統一委派至 Web Worker 佇列管線，避免阻塞主執行緒)
         async function startBpmAnalysis() {
             if (!activeRelease) {
-                triggerHUD('⚠️', '請先播放選定作品');
+                triggerHUD('⚠️', '請先播放選定發行');
                 return;
             }
             if (isAnalyzingBpm) return;
@@ -4535,7 +4535,7 @@
                 }
                 triggerHUD(stepDirection > 0 ? '⏭' : '⏮', `${stepDirection > 0 ? 'NEXT' : 'PREV'}: ${targetRel.title}`);
             } else {
-                triggerHUD('⚠️', '無其他可播放之作品');
+                triggerHUD('⚠️', '無其他可播放之發行');
             }
         }
 
@@ -5739,11 +5739,6 @@
             }
             syncMiniPillUI();
             enqueueReleaseAnalysis(rel, trackIdx, { forceCurrent: false, forceAll: false });
-        }
-
-        // 多軌清單抽屜 (相容性切換：收折／展開 Compact 模式)
-        function toggleMultiTrackDrawer() {
-            toggleDeckCompactMode();
         }
 
         function getCompletenessDotHtml(state, titleText = '') {
@@ -7647,7 +7642,7 @@
             if (banner) banner.classList.add('hidden');
             if (syncToastTimer) clearTimeout(syncToastTimer);
         }
-        function closeToast() {
+        function closeToast() { // @compat-alias
             closeSyncToast();
         }
 

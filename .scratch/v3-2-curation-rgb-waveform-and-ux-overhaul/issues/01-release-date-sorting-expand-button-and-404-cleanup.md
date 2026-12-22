@@ -15,3 +15,8 @@
 - [x] Bandcamp 擷取服務遇到明確 HTTP `404` 或 `410` 回應時直接回傳空結果並略過入庫，不再建立標題為 `Bandcamp Release` 的降級佔位紀錄；對於資料庫既有的有效 **Release** 仍維持非破壞性合併保護。
 - [x] 確認外鍵關聯為 0 後，安全刪除本機資料庫中 `2026-W51`（`id = 2125`，`seeds-of-tomorrow-part-2`）與 `2026-W48`（`id = 1916`，`sea-level`）兩筆 `Bandcamp Release` 異常空殼紀錄。
 - [x] 以既有全端 Node VM 瀏覽器測試座、FastAPI 契約測試與爬蟲／SQLite 測試驗證日期解析、週內排序、空值退回、背景回填與 `429`／`404` 防護及展開熱區行為全數通過。
+
+
+## 本機資料庫清理與遷移驗證紀錄（2026-12-22）
+- 參數化維護腳本：`scripts/cleanup_404_shells.py`（預設 `--dry-run`，需確認 `playlist_tracks` 關聯數為 0 且符合 `Bandcamp Release` 空殼特徵始可 `--execute` 刪除）。
+- 本機 `data/bandcamp.db` 實測確認：已刪除 `2026-W51`（`id = 2125`，`seeds-of-tomorrow-part-2`）與 `2026-W48`（`id = 1916`，`sea-level`）兩筆異常空殼紀錄，後續複查 `SELECT id FROM releases WHERE id IN (2125, 1916)` 筆數為 `0`。

@@ -13,7 +13,13 @@ Checks mechanical rules that should never rely on human or agent memory:
    in exact number, order, and title.
 5. Live code and active docs never reference deleted or missing `ADR NNNN`
    records outside `docs/adr/` and `.scratch/`.
-6. Inline `<script>` blocks in `app/templates/index.html` pass `node --check`.
+6. Inline `<script>` blocks in `app/templates/index.html` pass `node --check`,
+   contain no undeclared bare identifier assignments, and have no dead top-level
+   functions (unless annotated with `// @compat-alias`).
+7. User-facing copy in `app/templates/index.html` and `app/routers/api.py` avoids
+   non-canonical domain terms (`歌曲`, `作品`).
+8. Version surfaces (`APP_VERSION`, `app/main.py`, `README.md`, `CHANGELOG.md`)
+   stay in lockstep.
 
 Usage:
     python scripts/check_repo_hygiene.py            # Check all tracked/present files
@@ -174,6 +180,25 @@ def check_harness_hygiene() -> list[str]:
                     f"tests/js_player_harness.js: action '{action_name}' is never exercised in tests/test_*.py "
                     "(add a test or remove dead action)"
                 )
+
+    # 5. Verify every key returned by inspectState() is listed in the header 'State keys' block
+    if "function inspectState()" in harness_text and "function dispose()" in harness_text:
+        st_start = harness_text.index("function inspectState()")
+        st_end = harness_text.index("function dispose()", st_start)
+        fn_slice = harness_text[st_start:st_end]
+        ret_idx = fn_slice.rfind("\n        return {")
+        if ret_idx != -1:
+            ret_end = fn_slice.find("\n        };", ret_idx)
+            if ret_end != -1:
+                ret_body = fn_slice[ret_idx:ret_end]
+                for line in ret_body.splitlines():
+                    km = re.match(r"^ {12}([a-zA-Z0-9_]+)\s*(?::|,|$)", line)
+                    if km:
+                        state_key = km.group(1)
+                        if not re.search(rf"\b{re.escape(state_key)}\b", header_block):
+                            errors.append(
+                                f"tests/js_player_harness.js: inspectState() key '{state_key}' is not listed in the header 'State keys' comment"
+                            )
 
     return errors
 
@@ -357,6 +382,147 @@ def check_inline_script_syntax() -> list[str]:
     return errors
 
 
+def _strip_js_comments_and_strings(src: str) -> str:
+    """Replace JS comments and quoted/template literals with whitespace/quotes while preserving line numbers."""
+    out: list[str] = []
+    i, n = 0, len(src)
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            while i < n and src[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and not (src[i] == "*" and src[i + 1] == "/"):
+                if src[i] == "\n":
+                    out.append("\n")
+                i += 1
+            i += 2
+            continue
+        if ch in ("'", '"', "`"):
+            quote = ch
+            out.append(quote)
+            i += 1
+            while i < n and src[i] != quote:
+                if src[i] == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if src[i] == "\n":
+                    out.append("\n")
+                i += 1
+            out.append(quote)
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+JS_KNOWN_GLOBALS = {
+    "window", "document", "console", "location", "history", "navigator",
+    "localStorage", "sessionStorage", "audio", "event", "onerror", "onmessage",
+}
+
+
+def check_inline_script_semantics(html_text: str | None = None, harness_text: str | None = None) -> list[str]:
+    """Catch undeclared bare identifier assignments and dead top-level functions in index.html inline <script>."""
+    if html_text is None:
+        if not INDEX_HTML_PATH.exists():
+            return []
+        html_text = INDEX_HTML_PATH.read_text(encoding="utf-8", errors="replace")
+    if harness_text is None:
+        harness_text = HARNESS_JS_PATH.read_text(encoding="utf-8", errors="replace") if HARNESS_JS_PATH.exists() else ""
+
+    bodies: list[tuple[int, str]] = []
+    for m in INLINE_SCRIPT_RE.finditer(html_text):
+        attrs = m.group("attrs") or ""
+        if re.search(r"\bsrc\s*=", attrs, re.IGNORECASE):
+            continue
+        body = m.group("body") or ""
+        if not body.strip():
+            continue
+        start_line = html_text[: m.start("body")].count("\n") + 1
+        bodies.append((start_line, body))
+
+    if not bodies:
+        return []
+
+    errors: list[str] = []
+    corpus = html_text + "\n" + harness_text
+    declared: set[str] = set()
+
+    cleaned_blocks: list[tuple[int, str, str]] = []
+    for start_line, body in bodies:
+        cleaned = _strip_js_comments_and_strings(body)
+        cleaned_blocks.append((start_line, body, cleaned))
+        for m in re.finditer(r"^\s*(?:async\s+)?function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(", body, re.MULTILINE):
+            declared.add(m.group(1))
+        for m in re.finditer(r"\b(?:let|const|var)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)", cleaned):
+            declared.add(m.group(1))
+        for m in re.finditer(r"\b(?:let|const|var)\s*[\{\[]([^\}\]]+)[\}\]]", cleaned):
+            for tok in re.findall(r"[a-zA-Z_$][a-zA-Z0-9_$]*", m.group(1)):
+                declared.add(tok)
+        for m in re.finditer(r"(?:function(?:\s+[a-zA-Z_$][a-zA-Z0-9_$]*)?|catch)\s*\(([^)]*)\)", cleaned):
+            for tok in re.findall(r"[a-zA-Z_$][a-zA-Z0-9_$]*", m.group(1)):
+                declared.add(tok)
+        for m in re.finditer(r"\(([^()\n]*)\)\s*=>", cleaned):
+            for tok in re.findall(r"[a-zA-Z_$][a-zA-Z0-9_$]*", m.group(1)):
+                declared.add(tok)
+        for m in re.finditer(r"\b([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=>", cleaned):
+            declared.add(m.group(1))
+
+    for start_line, body, cleaned in cleaned_blocks:
+        body_lines = body.splitlines()
+        for idx, raw_line in enumerate(body_lines):
+            fn_m = re.match(r"^\s*(?:async\s+)?function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(", raw_line)
+            if fn_m and "@compat-alias" not in raw_line:
+                fn_name = fn_m.group(1)
+                if len(re.findall(rf"\b{re.escape(fn_name)}\b", corpus)) <= 1:
+                    errors.append(
+                        f"app/templates/index.html:{start_line + idx}: unused inline function '{fn_name}' "
+                        "(remove dead code or mark intentional alias with '// @compat-alias')"
+                    )
+        for idx, clean_line in enumerate(cleaned.splitlines()):
+            assign_m = re.match(r"^\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:\+|-|\*|\/)?=(?!=|>)", clean_line)
+            if assign_m:
+                ident = assign_m.group(1)
+                if ident not in declared and ident not in JS_KNOWN_GLOBALS:
+                    errors.append(
+                        f"app/templates/index.html:{start_line + idx}: assignment to undeclared identifier '{ident}'"
+                    )
+    return errors
+
+
+BANNED_GLOSSARY_TERMS = ("歌曲", "作品")
+
+
+def check_domain_glossary_copy(target_sources: list[tuple[str, str]] | None = None) -> list[str]:
+    """Ensure UI/API copy in index.html and api.py uses canonical '發行'/'單曲' instead of '歌曲'/'作品'."""
+    if target_sources is None:
+        sources: list[tuple[str, str]] = []
+        for path in (INDEX_HTML_PATH, REPO_ROOT / "app" / "routers" / "api.py"):
+            if path.exists():
+                sources.append((str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8", errors="replace")))
+    else:
+        sources = target_sources
+
+    errors: list[str] = []
+    for label, text in sources:
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("//", "#", "<!--")) or "noqa-glossary" in line:
+                continue
+            for term in BANNED_GLOSSARY_TERMS:
+                if term in line:
+                    errors.append(
+                        f"{label}:{lineno}: non-canonical domain term '{term}' in UI/API copy "
+                        "(use canonical '發行' or '單曲' per CONTEXT.md)"
+                    )
+    return errors
+
+
 def check_unused_app_imports(target_files: list[Path] | None = None) -> list[str]:
     """Flag unused top-level imports in app/**/*.py (skipping __init__.py and explicit '# noqa' re-exports)."""
     app_dir = REPO_ROOT / "app"
@@ -464,6 +630,8 @@ def main() -> int:
     if should_check_inline_js:
         errors.extend(check_index_section_anchors())
         errors.extend(check_inline_script_syntax())
+        errors.extend(check_inline_script_semantics())
+    errors.extend(check_domain_glossary_copy())
     errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())
     errors.extend(check_markdown_image_links())
@@ -473,7 +641,7 @@ def main() -> int:
         for err in errors:
             print(f"  - {err}")
         return 1
-    scope = "staged files" if staged_only else ".scratch/ + harness + section anchors + imports + ADR + doc images + inline JS"
+    scope = "staged files" if staged_only else ".scratch/ + harness + section anchors + imports + ADR + doc images + inline JS + glossary + version"
     print(f"Repo hygiene check passed ({scope}).")
     return 0
 
