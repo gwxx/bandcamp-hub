@@ -53,6 +53,18 @@
         }
     </script>
     <style>
+        /* 雙主題匯出圖示漸層變數 (紫羅蘭 Mail → 亮青 Feed) */
+        :root {
+            --icon-export-start: #8b5cf6;
+            --icon-export-end: #22d3ee;
+            --icon-export-fold-fill: rgba(139, 92, 246, 0.28);
+        }
+        [data-deck-theme="light"] {
+            --icon-export-start: #6d28d9;
+            --icon-export-end: #0891b2;
+            --icon-export-fold-fill: rgba(109, 40, 217, 0.22);
+        }
+
         /* 自定義捲軸 */
         .custom-scrollbar::-webkit-scrollbar { width: 5px; height: 5px; }
         .custom-scrollbar::-webkit-scrollbar-track { background: #0d0d12; }
@@ -200,6 +212,77 @@
             background: linear-gradient(90deg, rgba(6,182,212,0.06) 25%, rgba(6,182,212,0.22) 50%, rgba(6,182,212,0.06) 75%);
             background-size: 200% 100%;
             animation: deck-shimmer 1.6s linear infinite;
+        }
+
+        /* Release List View (☰ 清單) 三區固定欄寬與 Container Queries 響應式降級 */
+        .release-list-container {
+            container-type: inline-size;
+            container-name: release-list;
+        }
+        .release-list-col-header,
+        .release-list-header-grid {
+            display: grid;
+            grid-template-columns: 32px 42px minmax(220px, 1fr) 96px 60px 48px 88px 1px 36px 36px;
+            column-gap: 10px;
+            align-items: center;
+        }
+        .release-list-divider {
+            width: 1px;
+            height: 22px;
+            background: rgba(255, 255, 255, 0.12);
+            justify-self: center;
+        }
+        .release-list-meta-mid,
+        .release-list-meta-narrow {
+            display: none;
+        }
+        @container release-list (max-width: 819px) and (min-width: 560px) {
+            .release-list-col-header,
+            .release-list-col-date,
+            .release-list-col-source {
+                display: none !important;
+            }
+            .release-list-header-grid {
+                grid-template-columns: 32px 42px minmax(140px, 1fr) 48px 88px 1px 36px 36px;
+                column-gap: 8px;
+            }
+            .release-list-meta-mid {
+                display: inline-flex;
+            }
+        }
+        @container release-list (max-width: 559px) {
+            .release-list-col-header,
+            .release-list-col-date,
+            .release-list-col-source,
+            .release-list-col-count,
+            .release-list-col-progress,
+            .release-list-divider {
+                display: none !important;
+            }
+            .release-list-header-grid {
+                grid-template-columns: 32px 40px minmax(0, 1fr) 36px 36px;
+                column-gap: 8px;
+            }
+            .release-list-meta-narrow {
+                display: flex;
+            }
+        }
+        @media (max-width: 767px) {
+            .release-list-col-header,
+            .release-list-col-date,
+            .release-list-col-source,
+            .release-list-col-count,
+            .release-list-col-progress,
+            .release-list-divider {
+                display: none !important;
+            }
+            .release-list-header-grid {
+                grid-template-columns: 32px 40px minmax(0, 1fr) 36px 36px;
+                column-gap: 8px;
+            }
+            .release-list-meta-narrow {
+                display: flex;
+            }
         }
     </style>
 </head>
@@ -430,15 +513,29 @@
 
                 <!-- ⭐ 收藏播放清單導覽面板 (僅於 ⭐ 檢視顯示) -->
                 <div id="sidebar-playlists-panel" class="hidden p-3.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel space-y-2.5 shadow-lg">
-                    <div class="flex items-center justify-between gap-2 px-1">
-                        <span class="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-                            <span>📋</span> 播放清單
-                        </span>
-                        <div class="flex items-center gap-1">
-                            <button id="btn-sidebar-export-playlists" type="button" onclick="openPlaylistExportModal()" class="p-1.5 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-amber-300 hover:text-amber-200 transition" title="勾選匯出播放清單 CSV">
-                                📥
+                    <div class="px-1 space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                                <span>📋</span> 播放清單
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button id="btn-sidebar-export-playlists" type="button" onclick="openPlaylistExportModal()" class="inline-flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-[11px] font-mono font-semibold text-zinc-200 hover:text-white transition" title="匯出播放清單 CSV" aria-label="匯出播放清單 CSV">
+                                <svg class="icon-export-svg w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                                    <defs>
+                                        <linearGradient id="export-grad-sidebar" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">
+                                            <stop offset="0%" stop-color="var(--icon-export-start)"/>
+                                            <stop offset="100%" stop-color="var(--icon-export-end)"/>
+                                        </linearGradient>
+                                    </defs>
+                                    <path d="M12.5 3.5V8a1.5 1.5 0 0 0 1.5 1.5h4.5z" fill="var(--icon-export-fold-fill)"/>
+                                    <path d="M18.5 10.5V9.5L13 3.5H6.5A2.5 2.5 0 0 0 4 6v12a2.5 2.5 0 0 0 2.5 2.5H16A2.5 2.5 0 0 0 18.5 18v-1.2" stroke="url(#export-grad-sidebar)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M12.5 3.5V7.5a2 2 0 0 0 2 2h4" stroke="url(#export-grad-sidebar)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                    <path d="M12.5 13.5H21.5M18 10l3.5 3.5L18 17" stroke="url(#export-grad-sidebar)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                                <span>匯出</span>
                             </button>
-                            <button id="btn-sidebar-create-playlist" type="button" onclick="openCreatePlaylistModal()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">
+                            <button id="btn-sidebar-create-playlist" type="button" onclick="openCreatePlaylistModal()" class="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">
                                 ＋ 新增
                             </button>
                         </div>
@@ -472,7 +569,21 @@
             <div id="mobile-playlists-bar" class="hidden lg:hidden flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
                 <span class="text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1">📋 清單</span>
                 <div id="mobile-playlists-chips" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0"></div>
-                <button id="btn-mobile-export-playlists" type="button" onclick="openPlaylistExportModal()" class="px-2.5 py-1 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-[11px] font-mono text-amber-300 transition" title="勾選匯出播放清單 CSV">📥 匯出</button>
+                <button id="btn-mobile-export-playlists" type="button" onclick="openPlaylistExportModal()" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-[11px] font-mono font-semibold text-zinc-200 hover:text-white transition" title="匯出播放清單 CSV" aria-label="匯出播放清單 CSV">
+                    <svg class="icon-export-svg w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="export-grad-mobile" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="var(--icon-export-start)"/>
+                                <stop offset="100%" stop-color="var(--icon-export-end)"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M12.5 3.5V8a1.5 1.5 0 0 0 1.5 1.5h4.5z" fill="var(--icon-export-fold-fill)"/>
+                        <path d="M18.5 10.5V9.5L13 3.5H6.5A2.5 2.5 0 0 0 4 6v12a2.5 2.5 0 0 0 2.5 2.5H16A2.5 2.5 0 0 0 18.5 18v-1.2" stroke="url(#export-grad-mobile)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M12.5 3.5V7.5a2 2 0 0 0 2 2h4" stroke="url(#export-grad-mobile)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M12.5 13.5H21.5M18 10l3.5 3.5L18 17" stroke="url(#export-grad-mobile)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    <span>匯出</span>
+                </button>
                 <button type="button" onclick="openCreatePlaylistModal()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">＋ 新增</button>
             </div>
             <main id="main-content" class="space-y-8">
@@ -1029,7 +1140,21 @@
         <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-md w-full p-5 space-y-3.5 shadow-2xl">
             <div class="flex items-center justify-between border-b border-studio-border pb-2.5">
                 <div class="space-y-0.5">
-                    <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">📥 勾選匯出播放清單 CSV</h3>
+                    <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">
+                        <svg class="icon-export-svg w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <defs>
+                                <linearGradient id="export-grad-modal-title" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="var(--icon-export-start)"/>
+                                    <stop offset="100%" stop-color="var(--icon-export-end)"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M12.5 3.5V8a1.5 1.5 0 0 0 1.5 1.5h4.5z" fill="var(--icon-export-fold-fill)"/>
+                            <path d="M18.5 10.5V9.5L13 3.5H6.5A2.5 2.5 0 0 0 4 6v12a2.5 2.5 0 0 0 2.5 2.5H16A2.5 2.5 0 0 0 18.5 18v-1.2" stroke="url(#export-grad-modal-title)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M12.5 3.5V7.5a2 2 0 0 0 2 2h4" stroke="url(#export-grad-modal-title)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M12.5 13.5H21.5M18 10l3.5 3.5L18 17" stroke="url(#export-grad-modal-title)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span>勾選匯出播放清單 CSV</span>
+                    </h3>
                     <div class="text-[11px] font-mono text-zinc-400">調性記譜：<strong id="playlist-export-notation" class="text-zinc-200">Camelot</strong> · 14 欄含清單名稱</div>
                 </div>
                 <button type="button" onclick="closePlaylistExportModal()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
@@ -1048,7 +1173,14 @@
                 <span id="playlist-export-summary" class="text-[11px] font-mono text-zinc-400">已選 0 份清單 · 共 0 筆單曲列</span>
                 <div class="flex items-center gap-2">
                     <button type="button" onclick="closePlaylistExportModal()" class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition">取消</button>
-                    <button id="btn-export-confirm" type="button" onclick="confirmPlaylistExportCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-studio-950 font-bold text-xs font-mono transition">確認匯出</button>
+                    <button id="btn-export-confirm" type="button" onclick="confirmPlaylistExportCsv()" class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-studio-950 font-bold text-xs font-mono transition">
+                        <svg class="icon-export-svg w-3.5 h-3.5 flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                            <path d="M18.5 10.5V9.5L13 3.5H6.5A2.5 2.5 0 0 0 4 6v12a2.5 2.5 0 0 0 2.5 2.5H16A2.5 2.5 0 0 0 18.5 18v-1.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M12.5 3.5V7.5a2 2 0 0 0 2 2h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M12.5 13.5H21.5M18 10l3.5 3.5L18 17" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <span>確認匯出</span>
+                    </button>
                 </div>
             </div>
         </div>
@@ -5076,9 +5208,9 @@
         function renderReleaseSourceBadgeHtml(rel) {
             const source = (rel && rel.source === 'Bandcamp Feed') ? 'Bandcamp Feed' : 'Mail';
             if (source === 'Bandcamp Feed') {
-                return `<span class="release-source-badge inline-flex items-center px-1.5 py-0.5 rounded-md bg-bc-500/15 text-bc-300 border border-bc-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Bandcamp Feed" title="Release Source: Feed">Feed</span>`;
+                return `<span class="release-source-badge inline-flex items-center justify-center min-w-[48px] px-1.5 py-0.5 rounded-md bg-bc-500/15 text-bc-300 border border-bc-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Bandcamp Feed" title="Release Source: Feed">Feed</span>`;
             }
-            return `<span class="release-source-badge inline-flex items-center px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Mail" title="Release Source: Mail">Mail</span>`;
+            return `<span class="release-source-badge inline-flex items-center justify-center min-w-[48px] px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-mono font-semibold flex-shrink-0" data-release-source="Mail" title="Release Source: Mail">Mail</span>`;
         }
 
         const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_60px]';
@@ -5136,6 +5268,15 @@
                 ? rawTracks
                 : (rel.stream_url ? [{ track_num: 1, title: rel.title, duration: 0, stream_url: rel.stream_url, bpm: rel.bpm, key1: rel.key, is_starred: Boolean(rel.is_starred) }] : []);
             const playableCount = effectiveTracks.filter(t => t && t.stream_url).length;
+            const totalTrackCount = effectiveTracks.length;
+            const trackCountDisplay = totalTrackCount > 0 ? String(totalTrackCount) : '—';
+            const trackCountTooltip = totalTrackCount > 0 ? `共 ${totalTrackCount} 首曲目（含無試聽軌）` : '無曲目資料';
+            const releaseDateDisplay = formatReleaseDateDisplay(rel.release_date);
+            const sourceBadgeHtml = renderReleaseSourceBadgeHtml(rel);
+            const progressCellHtml = playable
+                ? renderReleaseCompletenessBadgeHtml(rel)
+                : `<span class="release-completeness-badge list-degraded-badge inline-flex items-center gap-1 text-[11px] font-mono text-zinc-400 whitespace-nowrap" data-completeness-state="unanalyzed" title="此發行無可試聽曲目（共 ${totalTrackCount} 首）"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500/70 inline-block flex-shrink-0"></span><span>無試聽</span></span>`;
+            const narrowCountPart = totalTrackCount > 0 ? `${totalTrackCount} 曲` : '— 曲';
             const starredCount = getReleaseStarredCount(rel);
             const starBadgeText = formatReleaseStarBadgeText(starredCount);
             const canExpand = hasExpandableTracks(rel);
@@ -5220,40 +5361,57 @@
             }
 
             row.innerHTML = `
-                <div class="release-list-header px-4 py-2.5 flex items-center gap-3 ${canExpand ? 'cursor-pointer hover:bg-studio-850/70' : 'cursor-default'} transition select-none"
+                <div class="release-list-header release-list-header-grid px-4 py-2.5 ${canExpand ? 'cursor-pointer hover:bg-studio-850/70' : 'cursor-default'} transition select-none"
                      data-release-header="${rel.id}" data-expandable="${canExpand ? 'true' : 'false'}" data-expanded="${isExpanded ? 'true' : 'false'}">
                     ${canExpand
                         ? `<button type="button" class="list-expand-btn w-8 h-8 min-w-[32px] min-h-[32px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition flex-shrink-0" data-expand-toggle="${rel.id}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目' : '展開曲目'}"><svg class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform ${isExpanded ? 'rotate-90 text-bc-400' : ''}" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></button>`
                         : `<span class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center text-zinc-700 font-mono text-sm flex-shrink-0" aria-hidden="true">·</span>`
                     }
                     ${playable
-                        ? `<button type="button" class="list-cover-play relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
+                        ? `<button type="button" class="list-cover-play relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
                                <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                                <span class="list-cover-play-icon absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition">${isActive && !audio.paused ? '⏸' : '▶'}</span>
                            </button>`
-                        : `<a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
+                        : `<a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
                                <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                            </a>`
                     }
-                    <div class="flex-1 min-w-0">
+                    <div class="min-w-0">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="text-sm font-bold text-zinc-100 truncate" title="${rel.title}">${rel.title}</span>
+                            <span class="text-sm font-bold text-zinc-100 truncate" title="${escapeHtml(rel.title)}">${escapeHtml(rel.title)}</span>
                             <span class="card-star-badge ${starredCount > 0 ? '' : 'hidden'} text-[10px] bg-amber-500/90 text-studio-950 px-1.5 py-0.2 rounded-full font-black flex-shrink-0" title="此發行已收藏單曲數">${starBadgeText}</span>
                         </div>
-                        <div class="text-xs text-zinc-400 truncate" title="藝人: ${rel.artist}">${rel.artist}</div>
+                        <div class="flex items-center gap-1.5 text-xs text-zinc-400 min-w-0">
+                            <span class="truncate" title="藝人: ${escapeHtml(rel.artist)}">${escapeHtml(rel.artist)}</span>
+                            <span class="release-list-meta-mid items-center gap-1.5 text-[11px] font-mono text-zinc-500 flex-shrink-0">
+                                <span>·</span>
+                                <span class="tabular-nums">${releaseDateDisplay}</span>
+                                <span>·</span>
+                                ${sourceBadgeHtml}
+                            </span>
+                        </div>
+                        <div class="release-list-meta-narrow flex-wrap items-center gap-1.5 mt-1 text-[11px] font-mono text-zinc-400">
+                            <span class="tabular-nums">${releaseDateDisplay}</span>
+                            <span>·</span>
+                            ${sourceBadgeHtml}
+                            <span>·</span>
+                            <span class="tabular-nums">${narrowCountPart}</span>
+                            <span>·</span>
+                            ${progressCellHtml}
+                        </div>
                     </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">
-                        <span class="release-date-label text-[11px] font-mono text-zinc-400 whitespace-nowrap" title="發行日期">${formatReleaseDateDisplay(rel.release_date)}</span>
-                        ${renderReleaseSourceBadgeHtml(rel)}
-                        ${playable
-                            ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-studio-800 text-bc-400 border border-studio-border font-mono">${playableCount} 首</span>`
-                            : `<span class="list-degraded-badge text-[11px] px-2 py-0.5 rounded-md bg-zinc-800/90 text-zinc-400 border border-studio-border font-mono">無試聽軌</span>`
-                        }
-                        ${renderReleaseCompletenessBadgeHtml(rel)}
-                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
+                    <span class="release-list-col-date release-date-label text-[11px] font-mono tabular-nums text-zinc-400 whitespace-nowrap" title="官方發行日期">${releaseDateDisplay}</span>
+                    <div class="release-list-col-source flex items-center justify-center">${sourceBadgeHtml}</div>
+                    <span class="release-list-col-count release-list-track-count text-right text-xs font-mono tabular-nums text-zinc-300 whitespace-nowrap" title="${trackCountTooltip}">${trackCountDisplay}</span>
+                    <div class="release-list-col-progress flex items-center justify-start min-w-0">${progressCellHtml}</div>
+                    <span class="release-list-divider" aria-hidden="true"></span>
+                    <div class="flex items-center justify-center">
+                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
                             ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
                         </button>
-                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
+                    </div>
+                    <div class="flex items-center justify-center">
+                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="release-list-bc-link w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-zinc-500 hover:text-bc-400 hover:bg-studio-800/60 transition" title="在 Bandcamp 開啟">
                             ${BC_LOGO_SVG}
                         </a>
                     </div>
@@ -5337,6 +5495,21 @@
                 if (browseViewMode === 'list') {
                     const listContainer = document.createElement('div');
                     listContainer.className = "release-list-container space-y-2.5";
+                    const colHeader = document.createElement('div');
+                    colHeader.className = "release-list-col-header px-4 py-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 select-none";
+                    colHeader.innerHTML = `
+                        <span aria-hidden="true"></span>
+                        <span aria-hidden="true"></span>
+                        <span>發行標題 / 藝人</span>
+                        <span>發行日期</span>
+                        <span class="text-center">來源</span>
+                        <span class="text-right">曲數</span>
+                        <span>分析進度</span>
+                        <span aria-hidden="true"></span>
+                        <span class="text-center">已聽</span>
+                        <span class="text-center">原站</span>
+                    `;
+                    listContainer.appendChild(colHeader);
                     group.releases.forEach(rel => {
                         const rowEl = buildReleaseListElement(rel);
                         listContainer.appendChild(rowEl);
@@ -5939,11 +6112,13 @@
                 card.classList.toggle('opacity-55', checked && !isActive);
                 const cardListenBtn = card.querySelector('button[title*="聽"]');
                 if (cardListenBtn) {
+                    const isListRow = card.classList.contains('release-list-row');
+                    const sizeCls = isListRow ? 'w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center' : 'p-1.5';
                     cardListenBtn.innerHTML = checked ? ICON_CHECKED : ICON_UNCHECKED;
                     cardListenBtn.title = listenTitle;
                     cardListenBtn.className = checked
-                        ? 'p-1.5 rounded-lg border transition bg-studio-800/80 text-bc-400 border-bc-500/30'
-                        : 'p-1.5 rounded-lg border transition bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600';
+                        ? `${sizeCls} rounded-lg border transition bg-studio-800/80 text-bc-400 border-bc-500/30`
+                        : `${sizeCls} rounded-lg border transition bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600`;
                 }
                 const coverBadge = card.querySelector('.card-star-badge');
                 if (coverBadge) {
@@ -6308,15 +6483,16 @@
                         const dragAttrs = isSys
                             ? ''
                             : `draggable="true" ondragstart="onSidebarPlaylistDragStart(event, ${pl.id})" ondragover="onSidebarPlaylistDragOver(event, ${pl.id})" ondragleave="onSidebarPlaylistDragLeave(event)" ondrop="onSidebarPlaylistDrop(event, ${pl.id})"`;
+                        const sysLabelAttr = isSys ? 'title="未分類（預設清單）" aria-label="未分類（預設清單）"' : `title="${escapeHtml(pl.name)}" aria-label="${escapeHtml(pl.name)}"`;
                         const iconPrefix = isSys ? `<span class="text-xs flex-shrink-0" aria-hidden="true">📥</span>` : `<span class="text-zinc-500 cursor-grab select-none text-xs flex-shrink-0" aria-hidden="true" title="拖曳調整清單順序">⠿</span>`;
                         return `
                             <div class="sidebar-playlist-row group flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-mono transition ${rowCls}"
                                  data-sidebar-playlist-id="${pl.id}" data-is-system="${isSys ? 'true' : 'false'}" ${dragAttrs}>
                                 ${iconPrefix}
-                                <button type="button" data-nav-playlist-id="${pl.id}" data-active-playlist="${isActive ? 'true' : 'false'}"
+                                <button type="button" data-nav-playlist-id="${pl.id}" data-active-playlist="${isActive ? 'true' : 'false'}" ${sysLabelAttr}
                                         onclick="selectStarredPlaylist(${pl.id})"
                                         class="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-left">
-                                    <span class="truncate" title="${escapeHtml(pl.name)}">${escapeHtml(pl.name)}</span>
+                                    <span class="truncate">${escapeHtml(pl.name)}</span>
                                     <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-studio-950/70 text-zinc-400 flex-shrink-0">${pl.track_count}</span>
                                 </button>
                             </div>
@@ -6337,9 +6513,10 @@
                     const groupCls = active
                         ? 'bg-bc-500/20 border-bc-500/50 text-bc-200 font-bold'
                         : 'bg-studio-850 border-studio-border text-zinc-300 hover:border-zinc-600';
+                    const chipLabelAttr = isSys ? 'title="未分類（預設清單）" aria-label="未分類（預設清單）"' : `title="${escapeHtml(pl.name)}" aria-label="${escapeHtml(pl.name)}"`;
                     return `
                         <div class="inline-flex items-center gap-0.5 rounded-lg border px-1 py-0.5 text-xs font-mono transition ${groupCls}" data-mobile-playlist-id="${pl.id}">
-                            <button type="button" data-mobile-nav-playlist-id="${pl.id}" data-active-playlist="${active ? 'true' : 'false'}"
+                            <button type="button" data-mobile-nav-playlist-id="${pl.id}" data-active-playlist="${active ? 'true' : 'false'}" ${chipLabelAttr}
                                     onclick="selectStarredPlaylist(${pl.id})"
                                     class="px-1.5 py-0.5 text-left truncate max-w-[140px]">${isSys ? '📥 ' : ''}${escapeHtml(pl.name)} (${pl.track_count})</button>
                         </div>
@@ -7301,8 +7478,9 @@
                         const pid = Number(pl.id);
                         const checked = selectedExportPlaylistIds.has(pid);
                         const isSys = Boolean(pl.is_system);
+                        const itemTitleAttr = isSys ? 'title="未分類（預設清單）" aria-label="未分類（預設清單）"' : '';
                         return `
-                            <label data-export-playlist-id="${pid}" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer text-xs font-mono transition ${checked ? 'bg-amber-500/10 border-amber-500/45 text-zinc-100' : 'bg-studio-950/70 border-studio-border text-zinc-400 hover:text-zinc-200'}">
+                            <label data-export-playlist-id="${pid}" ${itemTitleAttr} class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer text-xs font-mono transition ${checked ? 'bg-amber-500/10 border-amber-500/45 text-zinc-100' : 'bg-studio-950/70 border-studio-border text-zinc-400 hover:text-zinc-200'}">
                                 <span class="flex items-center gap-2 min-w-0">
                                     <input type="checkbox" data-export-checkbox-id="${pid}" ${checked ? 'checked' : ''} onchange="toggleExportPlaylistSelection(${pid})" class="rounded border-studio-border bg-studio-900 text-amber-500 focus:ring-amber-500 cursor-pointer">
                                     <span class="truncate">${isSys ? '📥 ' : '📋 '}${escapeHtml(pl.name)}</span>

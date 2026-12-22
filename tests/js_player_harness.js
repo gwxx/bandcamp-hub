@@ -46,6 +46,7 @@
 //   playlistViewActive | playlistViewTitle | playlistHeaderHasRenameBtn | playlistHeaderHasDeleteBtn | hasStarredExportBar
 //   favoritesHasListenedToggle | exportModalOpen | exportModalItems | exportConfirmDisabled | sidebarAllStarredCount | playlistTrackRows
 //   playlistEmptyStateText | dockHasPlaylistBtn | dockPlaylistCount | playlistPopupOpen | playlistPopupTrackLabel
+//   sidebarExportBtn | mobileExportBtn | exportModalHeading | exportModalConfirmHasSvg | listColumnHeaders
 //   playlistPopupFeedback | playlistPopupEmptyText | playlistPopupItems | playlistPopupCreateInputValue | confirms | broadcastMessages
 //   hudText | sourceFilterValue | sourceFilterFeedOptionText | settingsModalOpen | bcAuthBadgeText | bcAuthFeedbackText
 //   backfillDatesFeedbackText | backfillDatesProgressVisible | backfillDatesProgressWidth | backfillDatesBtnDisabled
@@ -1252,6 +1253,10 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     isDimmed: row.classList.contains('opacity-60')
                 };
             });
+            const trackCountEl = header ? header.querySelector('.release-list-track-count') : null;
+            const dividerEl = header ? header.querySelector('.release-list-divider') : null;
+            const bcLinkEl = header ? header.querySelector('.release-list-bc-link') : null;
+            const narrowMetaEl = header ? header.querySelector('.release-list-meta-narrow') : null;
             return {
                 id: Number(rowEl.dataset.id),
                 releaseDateText: listDateEl ? listDateEl.innerText.trim() : '',
@@ -1259,6 +1264,11 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 releaseSource: listSourceBadge ? (listSourceBadge.dataset.releaseSource || listSourceBadge.innerText.trim()) : '',
                 sourceBadgeText: listSourceBadge ? listSourceBadge.innerText.trim() : '',
                 sourceBadgeClasses: listSourceBadge ? listSourceBadge.className : '',
+                trackCountText: trackCountEl ? trackCountEl.innerText.trim() : '',
+                hasVerticalDivider: Boolean(dividerEl),
+                bandcampHref: bcLinkEl ? String(bcLinkEl.href || '') : '',
+                bandcampHasLogoSvg: Boolean(bcLinkEl && bcLinkEl.querySelector('svg')),
+                narrowMetaText: narrowMetaEl ? narrowMetaEl.innerText.trim() : '',
                 isActiveHighlight: rowEl.classList.contains('active-release-card'),
                 isSelectedHighlight: rowEl.classList.contains('selected-card'),
                 isExpandable: Boolean(header && header.dataset.expandable === 'true'),
@@ -1425,12 +1435,42 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const container = el.closest('.sidebar-playlist-row') || el.parentNode;
             return {
                 id: Number(el.dataset.navPlaylistId),
+                isSystem: Boolean(container && container.dataset.isSystem === 'true'),
                 isActive: el.dataset.activePlaylist === 'true',
                 hasRenameBtn: Boolean(container && container.querySelector('[data-rename-playlist-id]')),
                 hasDeleteBtn: Boolean(container && container.querySelector('[data-delete-playlist-id]')),
+                title: el.title || (container ? (container.title || '') : ''),
+                ariaLabel: el.getAttribute('aria-label') || (container ? (container.getAttribute('aria-label') || '') : ''),
+                hasInboxEmoji: Boolean(container && container.innerText.includes('📥')),
                 text: el.innerText.trim()
             };
         }) : [];
+        const sidebarExportBtnEl = doc.getElementById('btn-sidebar-export-playlists');
+        const mobileExportBtnEl = doc.getElementById('btn-mobile-export-playlists');
+        const exportModalHeadingEl = doc.querySelector('#playlist-export-modal h3');
+        const sidebarExportBtn = sidebarExportBtnEl ? {
+            hasSvg: Boolean(sidebarExportBtnEl.querySelector('svg')),
+            hasInboxEmoji: sidebarExportBtnEl.innerText.includes('📥'),
+            text: sidebarExportBtnEl.innerText.trim(),
+            title: sidebarExportBtnEl.title || '',
+            ariaLabel: sidebarExportBtnEl.getAttribute('aria-label') || ''
+        } : null;
+        const mobileExportBtn = mobileExportBtnEl ? {
+            hasSvg: Boolean(mobileExportBtnEl.querySelector('svg')),
+            hasInboxEmoji: mobileExportBtnEl.innerText.includes('📥'),
+            text: mobileExportBtnEl.innerText.trim(),
+            title: mobileExportBtnEl.title || '',
+            ariaLabel: mobileExportBtnEl.getAttribute('aria-label') || ''
+        } : null;
+        const exportModalHeading = exportModalHeadingEl ? {
+            hasSvg: Boolean(exportModalHeadingEl.querySelector('svg')),
+            hasInboxEmoji: exportModalHeadingEl.innerText.includes('📥'),
+            text: exportModalHeadingEl.innerText.trim()
+        } : null;
+        const listColumnHeaders = doc.querySelectorAll('.release-list-col-header').map(el => ({
+            classes: el.className,
+            text: el.innerText.trim()
+        }));
         const mobilePlaylistsChips = doc.getElementById('mobile-playlists-chips');
         const mobilePlaylistItems = mobilePlaylistsChips ? mobilePlaylistsChips.querySelectorAll('[data-mobile-playlist-id]').map(el => ({
             id: Number(el.dataset.mobilePlaylistId),
@@ -1546,6 +1586,11 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             exportModalOpen: Boolean(playlistExportModal && !playlistExportModal.classList.contains('hidden')),
             exportModalItems,
             exportConfirmDisabled: Boolean(playlistExportConfirmBtn && playlistExportConfirmBtn.disabled),
+            sidebarExportBtn,
+            mobileExportBtn,
+            exportModalHeading,
+            exportModalConfirmHasSvg: Boolean(playlistExportConfirmBtn && playlistExportConfirmBtn.querySelector('svg')),
+            listColumnHeaders,
             sidebarAllStarredCount: sidebarAllStarredCountEl ? Number(sidebarAllStarredCountEl.innerText.trim() || 0) : 0,
             playlistTrackRows,
             playlistEmptyStateText: playlistEmptyState ? playlistEmptyState.innerText.trim() : '',

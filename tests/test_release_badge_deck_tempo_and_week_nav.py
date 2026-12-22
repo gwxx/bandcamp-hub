@@ -200,7 +200,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertEqual(list_by_id[5]["completenessText"], "1/1")
         self.assertNotIn("140", list_by_id[5]["headerText"])
         self.assertEqual(list_by_id[6]["completenessState"], "unanalyzed")
-        self.assertEqual(list_by_id[6]["completenessText"], "")
+        self.assertEqual(list_by_id[6]["completenessText"], "無試聽")
         self.assertNotIn("0/0", list_by_id[6]["headerText"])
         self.assertNotIn("125", list_by_id[6]["headerText"])
 
