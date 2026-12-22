@@ -403,11 +403,11 @@ class TestTicket01ReleaseSourceAndLosslessUpsert(unittest.TestCase):
         st_mail_only = s.act("set_source_filter", source="mail")
         self.assertEqual([r["id"] for r in st_mail_only["listReleases"]], [2])
 
-        # Compose Source = All + Starred filter + Keyword search
+        # Compose Source = All + Starred filter (flat Favorites view in v3.2.0) + Keyword search
         s.act("set_source_filter", source="all")
         s.act("click_filter", filter="starred")
         st_composed = s.act("set_search", query="Hypnus")
-        self.assertEqual([r["id"] for r in st_composed["listReleases"]], [1])
+        self.assertEqual([r["releaseId"] for r in st_composed["playlistTrackRows"]], [1])
 
 
 class _InMemoryKeyringBackend:

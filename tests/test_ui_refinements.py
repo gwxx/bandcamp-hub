@@ -113,7 +113,8 @@ class TestUIRefinements(unittest.TestCase):
         if "專輯" in html_without_view_btn:
             self.fail("Unexpected '專輯' found in index.html outside #btn-view-card")
         self.assertHtmlIn("RELEASE:")
-        self.assertHtmlIn("drawer-release-title")
+        # PLY-02: duplicate #drawer-release-title removed in v3.2.0
+        self.assertHtmlNotIn("drawer-release-title")
 
     def test_bpm_normalization_and_state_machine_templates(self):
         """Verify 70-200 normalization loop, 40-300 BPM validation bounds, and unified single-step Base BPM save UI."""
@@ -344,15 +345,10 @@ class TestUIRefinements(unittest.TestCase):
         self.assertHtmlIn('(以 120 為基準)')
 
     def test_deferred_listened_commit_and_anchor_stabilization(self):
-        """Ticket 04: Verify deferred listened commit state, commit on release transition, and closePlayer/unload hooks."""
-        # 1. Pending listened state variable and helper
-        self.assertHtmlIn('pendingListenedReleaseId')
+        """Ticket 04 / SYS-02: Verify immediate idempotent auto-listened persistence, Active Release anchor, and closePlayer/unload hooks."""
+        self.assertHtmlIn('persistReleaseAutoListened')
         self.assertHtmlIn('commitPendingListened')
-        # 2. 30s timer sets pending state without calling toggleListen
-        self.assertHtmlIn('pendingListenedReleaseId = rel.id')
-        # 3. Release transition commits previous pending release
-        self.assertHtmlIn('commitPendingListened(activeRelease.id)')
-        # 4. Exit hooks (closePlayer and beforeunload) flush pending commit
+        self.assertHtmlIn('pendingTimelineRefresh = true')
         self.assertHtmlIn('beforeunload')
 
     def test_player_dock_header_truncation_and_dynamic_tooltips(self):
@@ -390,12 +386,15 @@ class TestUIRefinements(unittest.TestCase):
             self.assertIn(cls_token, star_classes)
 
         # 3. Runtime updates to starBtn.className must preserve w-8 h-8 flex items-center justify-center flex-shrink-0 and text-lg without reverting to p-1 text-base
-        star_class_assignments = re.findall(r'starBtn\.className\s*=\s*([^\n;]+)', self.html_content)
+        star_class_assignments = re.findall(r'starBtn\.className\s*=\s*([^;]+);', self.html_content)
         self.assertGreaterEqual(len(star_class_assignments), 1)
         for expr in star_class_assignments:
-            for cls_token in expected_star_classes:
-                self.assertIn(cls_token, expr)
-            self.assertNotIn("text-base", expr)
+            quoted_branches = re.findall(r'"([^"]+)"', expr)
+            self.assertGreaterEqual(len(quoted_branches), 1)
+            for branch in quoted_branches:
+                for cls_token in expected_star_classes:
+                    self.assertIn(cls_token, branch)
+                self.assertNotIn("text-base", branch)
 
 if __name__ == "__main__":
     unittest.main()

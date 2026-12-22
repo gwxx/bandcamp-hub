@@ -21,18 +21,18 @@
     };
 
     const CAMELOT_TO_MUSICAL = {
-        '1A': 'Ab minor',  '1B': 'B major',
-        '2A': 'Eb minor',  '2B': 'F# major',
-        '3A': 'Bb minor',  '3B': 'Db major',
-        '4A': 'F minor',   '4B': 'Ab major',
-        '5A': 'C minor',   '5B': 'Eb major',
-        '6A': 'G minor',   '6B': 'Bb major',
-        '7A': 'D minor',   '7B': 'F major',
-        '8A': 'A minor',   '8B': 'C major',
-        '9A': 'E minor',   '9B': 'G major',
-        '10A': 'B minor',  '10B': 'D major',
-        '11A': 'F# minor', '11B': 'A major',
-        '12A': 'C# minor', '12B': 'E major'
+        '1A': 'Abm',  '1B': 'B',
+        '2A': 'Ebm',  '2B': 'F#',
+        '3A': 'Bbm',  '3B': 'Db',
+        '4A': 'Fm',   '4B': 'Ab',
+        '5A': 'Cm',   '5B': 'Eb',
+        '6A': 'Gm',   '6B': 'Bb',
+        '7A': 'Dm',   '7B': 'F',
+        '8A': 'Am',   '8B': 'C',
+        '9A': 'Em',   '9B': 'G',
+        '10A': 'Bm',  '10B': 'D',
+        '11A': 'F#m', '11B': 'A',
+        '12A': 'C#m', '12B': 'E'
     };
 
     const RELATIVE_CAMELOT = {
@@ -76,30 +76,91 @@
         return 'low';
     }
 
-    function computeThreeBandWaveform(pcm, sampleRate, bucketCount = 180) {
-        const safeBuckets = Math.max(16, Math.min(360, Math.floor(bucketCount || 180)));
+    function createLowPassBiquad(cutoffHz, sampleRate) {
+        const sr = Math.max(1000, sampleRate || 44100);
+        const fc = Math.max(20, Math.min(sr * 0.45, cutoffHz));
+        const omega = (2.0 * Math.PI * fc) / sr;
+        const cosW = Math.cos(omega);
+        const sinW = Math.sin(omega);
+        const alpha = sinW / (2.0 * Math.SQRT1_2); // Butterworth Q = 0.7071 (12 dB/oct)
+        const a0 = 1.0 + alpha;
+        return {
+            b0: ((1.0 - cosW) * 0.5) / a0,
+            b1: (1.0 - cosW) / a0,
+            b2: ((1.0 - cosW) * 0.5) / a0,
+            a1: (-2.0 * cosW) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0
+        };
+    }
+
+    function createHighPassBiquad(cutoffHz, sampleRate) {
+        const sr = Math.max(1000, sampleRate || 44100);
+        const fc = Math.max(20, Math.min(sr * 0.45, cutoffHz));
+        const omega = (2.0 * Math.PI * fc) / sr;
+        const cosW = Math.cos(omega);
+        const sinW = Math.sin(omega);
+        const alpha = sinW / (2.0 * Math.SQRT1_2); // Butterworth Q = 0.7071 (12 dB/oct)
+        const a0 = 1.0 + alpha;
+        return {
+            b0: ((1.0 + cosW) * 0.5) / a0,
+            b1: (-(1.0 + cosW)) / a0,
+            b2: ((1.0 + cosW) * 0.5) / a0,
+            a1: (-2.0 * cosW) / a0,
+            a2: (1.0 - alpha) / a0,
+            z1: 0.0,
+            z2: 0.0
+        };
+    }
+
+    function stepBiquad(f, x) {
+        const y = f.b0 * x + f.z1;
+        f.z1 = f.b1 * x - f.a1 * y + f.z2;
+        f.z2 = f.b2 * x - f.a2 * y;
+        return y;
+    }
+
+    function normalizeBandEnvelopeP98(rawArr, outArr, noiseFloor = 0.004, gateThreshold = 0.001, gamma = 0.65) {
+        const len = rawArr.length;
+        if (len === 0) return;
+        const sorted = Float32Array.from(rawArr);
+        sorted.sort();
+        const p98Idx = Math.min(len - 1, Math.floor(0.98 * (len - 1)));
+        const ref = Math.max(sorted[p98Idx] || 0, noiseFloor);
+        for (let b = 0; b < len; b++) {
+            const v = rawArr[b];
+            if (v <= gateThreshold) {
+                outArr[b] = 0;
+                continue;
+            }
+            const ratio = Math.max(0, Math.min(1, v / ref));
+            outArr[b] = Math.max(0, Math.min(255, Math.round(Math.pow(ratio, gamma) * 255)));
+        }
+    }
+
+    function computeThreeBandWaveform(pcm, sampleRate, bucketCount = 256) {
+        const safeBuckets = Math.max(16, Math.min(512, Math.floor(bucketCount || 256)));
         const n = pcm ? pcm.length : 0;
         const sr = sampleRate || 44100;
         const lowOut = new Array(safeBuckets).fill(0);
         const midOut = new Array(safeBuckets).fill(0);
         const highOut = new Array(safeBuckets).fill(0);
-        if (n === 0) return { low: lowOut, mid: midOut, high: highOut };
+        if (n === 0) return { v: 2, low: lowOut, mid: midOut, high: highOut };
 
-        // 1-pole crossover filters: Low < 250 Hz, Mid 250-2500 Hz, High > 2500 Hz
-        const dt = 1.0 / sr;
-        const rcLow = 1.0 / (2.0 * Math.PI * 250.0);
-        const alphaLow = dt / (rcLow + dt);
-        const rcHigh = 1.0 / (2.0 * Math.PI * 2500.0);
-        const alphaHigh = dt / (rcHigh + dt);
+        // True 2nd-order 12 dB/oct Butterworth crossover (no phase-subtraction bleed):
+        //   Low  = LPF(250 Hz)
+        //   Mid  = HPF(250 Hz) -> LPF(2500 Hz)
+        //   High = HPF(2500 Hz)
+        const lowLpf = createLowPassBiquad(250.0, sr);
+        const midHpf = createHighPassBiquad(250.0, sr);
+        const midLpf = createLowPassBiquad(2500.0, sr);
+        const highHpf = createHighPassBiquad(2500.0, sr);
 
         const rawLow = new Float32Array(safeBuckets);
         const rawMid = new Float32Array(safeBuckets);
         const rawHigh = new Float32Array(safeBuckets);
         const samplesPerBucket = Math.max(1, Math.floor(n / safeBuckets));
-
-        let lpLow = 0;
-        let lpHigh = 0;
-        let maxPeak = 1e-6;
 
         for (let b = 0; b < safeBuckets; b++) {
             const start = b * samplesPerBucket;
@@ -107,34 +168,39 @@
             let sumLow = 0;
             let sumMid = 0;
             let sumHigh = 0;
+            let peakLow = 0;
+            let peakMid = 0;
+            let peakHigh = 0;
             let count = 0;
             for (let i = start; i < end; i++) {
                 const x = pcm[i];
-                lpLow = lpLow + alphaLow * (x - lpLow);
-                lpHigh = lpHigh + alphaHigh * (x - lpHigh);
-                const low = lpLow;
-                const mid = lpHigh - lpLow;
-                const high = x - lpHigh;
+                const low = stepBiquad(lowLpf, x);
+                const mid = stepBiquad(midLpf, stepBiquad(midHpf, x));
+                const high = stepBiquad(highHpf, x);
+
+                const absLow = low < 0 ? -low : low;
+                const absMid = mid < 0 ? -mid : mid;
+                const absHigh = high < 0 ? -high : high;
+                if (absLow > peakLow) peakLow = absLow;
+                if (absMid > peakMid) peakMid = absMid;
+                if (absHigh > peakHigh) peakHigh = absHigh;
+
                 sumLow += low * low;
                 sumMid += mid * mid;
                 sumHigh += high * high;
                 count++;
             }
             if (count > 0) {
-                rawLow[b] = Math.sqrt(sumLow / count);
-                rawMid[b] = Math.sqrt(sumMid / count);
-                rawHigh[b] = Math.sqrt(sumHigh / count);
-                const bucketMax = Math.max(rawLow[b], rawMid[b], rawHigh[b]);
-                if (bucketMax > maxPeak) maxPeak = bucketMax;
+                rawLow[b] = 0.55 * Math.sqrt(sumLow / count) + 0.45 * peakLow;
+                rawMid[b] = 0.55 * Math.sqrt(sumMid / count) + 0.45 * peakMid;
+                rawHigh[b] = 0.55 * Math.sqrt(sumHigh / count) + 0.45 * peakHigh;
             }
         }
 
-        for (let b = 0; b < safeBuckets; b++) {
-            lowOut[b] = Math.max(0, Math.min(255, Math.round((rawLow[b] / maxPeak) * 255)));
-            midOut[b] = Math.max(0, Math.min(255, Math.round((rawMid[b] / maxPeak) * 255)));
-            highOut[b] = Math.max(0, Math.min(255, Math.round((rawHigh[b] / maxPeak) * 255)));
-        }
-        return { low: lowOut, mid: midOut, high: highOut };
+        normalizeBandEnvelopeP98(rawLow, lowOut);
+        normalizeBandEnvelopeP98(rawMid, midOut);
+        normalizeBandEnvelopeP98(rawHigh, highOut);
+        return { v: 2, low: lowOut, mid: midOut, high: highOut };
     }
 
     function estimateBpmPureJs(pcm, sampleRate) {
@@ -262,7 +328,7 @@
     }
 
     async function analyzePcmWithFallback(pcm, sampleRate, options = {}) {
-        const buckets = options.buckets || 180;
+        const buckets = options.buckets || 256;
         const sr = sampleRate || 44100;
 
         try {
@@ -377,7 +443,7 @@
             const { jobId, pcm, sampleRate, buckets } = event.data || {};
             try {
                 const samples = pcm instanceof Float32Array ? pcm : new Float32Array(pcm || []);
-                const result = await analyzePcmWithFallback(samples, sampleRate || 44100, { buckets: buckets || 180 });
+                const result = await analyzePcmWithFallback(samples, sampleRate || 44100, { buckets: buckets || 256 });
                 self.postMessage({ jobId, ok: true, result });
             } catch (err) {
                 self.postMessage({ jobId, ok: false, error: String(err && err.message || err) });

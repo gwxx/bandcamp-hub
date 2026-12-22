@@ -74,14 +74,16 @@ class TestUpgradeGuideContract(unittest.TestCase):
 
     def test_upgrade_guide_glossary_and_active_adr_discipline(self):
         text = self._upgrade_text
-        self.assertIn("Studio Edition v3.1.0", text)
+        self.assertIn("Studio Edition v3.2.0", text)
         self.assertIn("ADR 0005", text)
         self.assertIn("ADR 0006", text)
-        self.assertIn("ADR 0007", text)
+        self.assertIn("ADR 0008", text)
         self.assertIn("播放清單", text)
         for forbidden in (
             "ADR 0004",
             "ADR-0004",
+            "ADR 0007",
+            "ADR-0007",
             "Studio Pro",
             "專輯名稱",
             "多軌專輯",

@@ -127,11 +127,11 @@ class TestPlaylistPersistenceAndApi(unittest.TestCase):
         self.assertEqual(resp2.status_code, 201)
         p2 = resp2.json()["playlist"]
 
-        # GET /api/playlists returns newest-first
+        # GET /api/playlists returns Uncategorized first, then custom playlists in position ASC order
         list_resp = self.client.get("/api/playlists")
         self.assertEqual(list_resp.status_code, 200)
         names = [p["name"] for p in list_resp.json()["playlists"]]
-        self.assertEqual(names, [name_60, "Warmup Techno"])
+        self.assertEqual(names, ["未分類", "Warmup Techno", name_60])
 
     def test_add_track_auto_stars_promotes_single_track_blocks_duplicate_and_allows_many_to_many(self):
         p1 = self.client.post("/api/playlists", json={"name": "Set A"}).json()["playlist"]
@@ -237,7 +237,7 @@ class TestPlaylistPersistenceAndApi(unittest.TestCase):
                 now_iso="2026-12-11T00:00:00+00:00",
             )
             conn.commit()
-        pl_after_fb = self.client.get("/api/playlists").json()["playlists"][0]
+        pl_after_fb = next(p for p in self.client.get("/api/playlists").json()["playlists"] if p["id"] == p1["id"])
         self.assertEqual(pl_after_fb["track_count"], 2)
 
         # 2. Stream refresh where Bandcamp reordered tracks (1002 moved to index 0, 1001 moved to index 2, new intro at index 1)
@@ -268,12 +268,14 @@ class TestPlaylistPersistenceAndApi(unittest.TestCase):
                 [(0, "1002", 0), (2, "1001", 1)],
             )
 
-        # 3. Database RESET backs up playlists and clears playlists + playlist_tracks
+        # 3. Database RESET backs up playlists, clears custom playlists, and recreates empty system 未分類
         r_reset = self.client.post("/api/database/reset", json={"confirmation": "RESET"})
         self.assertEqual(r_reset.status_code, 200)
         backup_name = r_reset.json()["backup"]
         self.assertTrue((self.data_dir / backup_name).exists())
-        self.assertEqual(self.client.get("/api/playlists").json()["playlists"], [])
+        reset_pls = self.client.get("/api/playlists").json()["playlists"]
+        self.assertEqual([p["name"] for p in reset_pls], ["未分類"])
+        self.assertEqual(reset_pls[0]["track_count"], 0)
 
     def test_legacy_pre_playlist_schema_upgrades_cleanly_without_data_loss(self):
         legacy_db = self.data_dir / "legacy_pre_adr0007.db"
@@ -447,14 +449,14 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
     def test_popup_create_add_duplicate_reminder_and_all_trigger_surfaces(self):
         s = DeckHarnessSession(self.client)
         try:
-            # All tracks on Release Card View (including unplayable track 2) have + button; Degraded Release 3 has 0 tracks
+            # SYS-04: Single + / ✓ button replaces separate playlist button across Card/List/Deck; right-click opens two-way checklist
             rel1_card = next(c for c in s.state["cards"] if c["id"] == 1)
-            self.assertTrue(all(t["hasPlaylistBtn"] for t in rel1_card["tracks"]))
+            self.assertTrue(all(t["hasStarBtn"] and not t["hasPlaylistBtn"] for t in rel1_card["tracks"]))
             rel3_card = next(c for c in s.state["cards"] if c["id"] == 3)
             self.assertEqual(rel3_card["tracks"], [])
 
-            # 1. Click + on Release 1 Track 0 (must NOT start audio playback); popup opens with empty-state guide
-            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
+            # 1. Right-click + on Release 1 Track 0 (must NOT start audio playback); popup opens with empty-state guide
+            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertFalse(st["dockOpen"])
             self.assertIn("Opening Pulse", st["playlistPopupTrackLabel"])
@@ -465,84 +467,75 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             self.assertTrue(st["playlistPopupOpen"])
             self.assertTrue(bool(st["playlistPopupFeedback"]))
 
-            # Inline create-and-add succeeds, auto-stars track 0, broadcasts state, and auto-closes popup
+            # Inline create-and-add succeeds, auto-stars track 0, broadcasts state, and keeps checklist open showing checked state
             st = s.act("set_playlist_popup_create_input", value="Warmup Set", submitEnter=True)
-            self.assertFalse(st["playlistPopupOpen"])
+            self.assertTrue(st["playlistPopupOpen"])
             rel1_card = next(c for c in st["cards"] if c["id"] == 1)
             self.assertTrue(rel1_card["tracks"][0]["isStarred"])
             self.assertFalse(rel1_card["isChecked"])  # Multi-track Release does NOT promote Listened
             self.assertTrue(any(m.get("action") == "UPDATE_STATE" for m in st["broadcastMessages"]))
-
-            # Close button and backdrop click both dismiss the popup cleanly
-            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
-            self.assertTrue(st["playlistPopupOpen"])
             st = s.act("click_playlist_popup_close")
             self.assertFalse(st["playlistPopupOpen"])
-            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
+
+            # Backdrop click dismisses popup cleanly
+            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("click_outside_playlist_popup")
             self.assertFalse(st["playlistPopupOpen"])
 
-            # 2. Re-open popup on Release 1 Track 0 -> Warmup Set shows ✓ 已加入; clicking it keeps popup open & reminds
-            st = s.act("click_card_track_playlist", releaseId=1, trackIndex=0)
+            # 2. Re-open popup on Release 1 Track 0 -> Warmup Set checked; duplicate name rejected; two-way uncheck & re-check works
+            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertEqual(len(st["playlistPopupItems"]), 1)
             pl_id = st["playlistPopupItems"][0]["id"]
             self.assertTrue(st["playlistPopupItems"][0]["alreadyAdded"])
 
-            # Duplicate name on create stays open with error
             st = s.act("set_playlist_popup_create_input", value="warmup set", submitEnter=True)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertIn("已存在", st["playlistPopupFeedback"])
 
-            # Clicking already-added playlist keeps popup open, reminds in popup + HUD, and does NOT remove track
+            # Two-way checklist: uncheck returns to Uncategorized, re-check restores membership
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            self.assertTrue(st["playlistPopupOpen"])
-            self.assertIn("Warmup Set", st["playlistPopupFeedback"])
-            self.assertIn("Warmup Set", st["hudText"])
+            self.assertFalse(st["playlistPopupItems"][0]["alreadyAdded"])
+            st = s.act("click_playlist_popup_item", playlistId=pl_id)
             self.assertTrue(st["playlistPopupItems"][0]["alreadyAdded"])
 
             # Esc closes popup cleanly
             st = s.act("press_key", key="Escape", code="Escape")
             self.assertFalse(st["playlistPopupOpen"])
 
-            # 3. Release List View expanded tracks also have + button; click unplayable track 2 + button and add to Warmup Set
+            # 3. Release List View expanded tracks: right-click unplayable track 2 + button and assign to Warmup Set
             st = s.act("click_view_list")
             st = s.act("click_list_expand", releaseId=1)
-            rel1_list = next(r for r in st["listReleases"] if r["id"] == 1)
-            self.assertTrue(all(t["hasPlaylistBtn"] for t in rel1_list["tracks"]))
-            st = s.act("click_list_track_playlist", releaseId=1, trackIndex=2)
+            st = s.act("contextmenu_list_track_star", releaseId=1, trackIndex=2)
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            self.assertFalse(st["playlistPopupOpen"])
+            st = s.act("click_playlist_popup_close")
             rel1_list = next(r for r in st["listReleases"] if r["id"] == 1)
             self.assertTrue(rel1_list["tracks"][2]["isStarred"])
 
-            # 4. Floating Deck header + drawer rows have + button; playing single-track Release 2 + pressing P opens popup
-            #    Adding Release 2 Track 0 promotes Listened=1 while anchoring Active Release in unlistened view!
+            # 4. Floating Deck header & drawer right-click opens checklist; adding single-track Release 2 promotes Listened=1
             st = s.act("click_view_card")
             st = s.act("click_card", releaseId=2)
             self.assertTrue(st["dockOpen"])
-            self.assertTrue(st["dockHasPlaylistBtn"])
-            self.assertTrue(all(t["hasPlaylistBtn"] for t in st["deckTrackRows"]))
+            self.assertFalse(st["dockHasPlaylistBtn"])
 
-            st = s.act("press_key", key="p", code="KeyP")
+            st = s.act("contextmenu_dock_star")
             self.assertTrue(st["playlistPopupOpen"])
             self.assertIn("Solo Acid", st["playlistPopupTrackLabel"])
 
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            self.assertFalse(st["playlistPopupOpen"])
+            st = s.act("click_playlist_popup_close")
             self.assertTrue(st["dockStarred"])
             self.assertTrue(st["dockChecked"])
-            # Anchored in unlistened view while still Active Release
             self.assertTrue(any(c["id"] == 2 for c in st["cards"]))
 
-            # Clicking Deck drawer + button and submitting via Create button creates and adds cleanly
-            st = s.act("click_deck_track_playlist", trackIndex=0)
+            # Right-clicking Deck drawer star and submitting via Create button creates and adds cleanly
+            st = s.act("contextmenu_deck_track_star", trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("set_playlist_popup_create_input", value="Afterhours Set", submitEnter=False)
             st = s.act("click_playlist_popup_create")
-            self.assertFalse(st["playlistPopupOpen"])
+            st = s.act("click_playlist_popup_close")
             self.assertEqual(st["dockPlaylistCount"], 2)
         finally:
             s.close()
@@ -550,40 +543,29 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
     def test_p_shortcut_without_deck_and_unstar_confirmation_cascade(self):
         s = DeckHarnessSession(self.client)
         try:
-            # flatCards order (ORDER BY id DESC): [Release 3 (Degraded), Release 2 (Single), Release 1 (Multi)]
-            # 1. Select Release 3 (Degraded) -> press P -> HUD warning
+            # SYS-05: P shortcut is removed (no-op)
             st = s.act("press_key", key="j", code="KeyJ")
             st = s.act("press_key", key="p", code="KeyP")
             self.assertFalse(st["playlistPopupOpen"])
-            self.assertIn("無曲目", st["hudText"])
 
-            # 2. Move cursor to Release 2 (single-track) -> press P -> popup opens for Solo Acid
-            st = s.act("press_key", key="j", code="KeyJ")
-            st = s.act("press_key", key="p", code="KeyP")
+            # Assign Release 2 Track 0 to a custom playlist via right-click checklist
+            st = s.act("contextmenu_card_track_star", releaseId=2, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
-            self.assertIn("Solo Acid", st["playlistPopupTrackLabel"])
             st = s.act("set_playlist_popup_create_input", value="Guardrail Set", submitEnter=True)
-            self.assertFalse(st["playlistPopupOpen"])
-
-            # 3. Switch to filter=all: order (is_listened ASC, id DESC) is [Release 3 (0), Release 1 (0), Release 2 (1)].
-            #    selectedReleaseId is Release 2 (idx 2); press K once to select Release 1 (multi-track) -> press P -> HUD guide!
+            st = s.act("click_playlist_popup_close")
             st = s.act("click_filter", filter="all")
-            st = s.act("press_key", key="k", code="KeyK")
-            st = s.act("press_key", key="p", code="KeyP")
-            self.assertFalse(st["playlistPopupOpen"])
-            self.assertIn("單曲", st["hudText"])
 
-            # Unstar a track belonging to 0 playlists -> 1-click immediate without confirm
+            # Star & unstar a track belonging ONLY to Uncategorized -> 1-click immediate without confirm
             st = s.act("click_card_track_star", releaseId=1, trackIndex=1)
             self.assertEqual(len(st["confirms"]), 0)
             st = s.act("click_card_track_star", releaseId=1, trackIndex=1)
             self.assertEqual(len(st["confirms"]), 0)
 
-            # Unstar Release 2 Track 0 (belongs to 1 playlist): user cancels confirm -> stays starred & in playlist
+            # Unstar Release 2 Track 0 (belongs to 1 custom playlist): user cancels confirm -> stays starred & in playlist
             st = s.act("set_next_confirm", result=False)
             st = s.act("click_card_track_star", releaseId=2, trackIndex=0)
             self.assertEqual(len(st["confirms"]), 1)
-            self.assertIn("1 份播放清單", st["confirms"][0])
+            self.assertIn("Guardrail Set", st["confirms"][0])
             rel2_card = next(c for c in st["cards"] if c["id"] == 2)
             self.assertTrue(rel2_card["tracks"][0]["isStarred"])
 
@@ -594,8 +576,8 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             rel2_card = next(c for c in st["cards"] if c["id"] == 2)
             self.assertFalse(rel2_card["tracks"][0]["isStarred"])
             self.assertTrue(rel2_card["isChecked"])
-            pl_summary = self.client.get("/api/playlists").json()["playlists"][0]
-            self.assertEqual(pl_summary["track_count"], 0)
+            guard_pl = next(p for p in self.client.get("/api/playlists").json()["playlists"] if p["name"] == "Guardrail Set")
+            self.assertEqual(guard_pl["track_count"], 0)
         finally:
             s.close()
 
@@ -737,32 +719,34 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             self.assertFalse(s.state["sidebarPlaylistsPanelVisible"])
             self.assertTrue(s.state["viewModeSwitcherVisible"])
 
-            # Switch to ⭐ filter: sidebar playlists panel & mobile bar visible, newest-first order, view switcher still visible in All Starred
+            # Switch to ⭐ filter: flat Favorites view hides view switcher & ISO weeks; sidebar & mobile have NO inline rename/delete buttons
+            uncat_id = self.client.get("/api/playlists").json()["uncategorized_playlist_id"]
             st = s.act("click_filter", filter="starred")
             self.assertTrue(st["sidebarPlaylistsPanelVisible"])
             self.assertTrue(st["mobilePlaylistsBarVisible"])
-            self.assertTrue(st["viewModeSwitcherVisible"])
-            self.assertTrue(st["timelineWeeksVisible"])
-            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [p_main["id"], p_empty["id"]])
-            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [p_main["id"], p_empty["id"]])
-            self.assertTrue(all(p["hasRenameBtn"] and p["hasDeleteBtn"] for p in st["mobilePlaylistItems"]))
+            self.assertFalse(st["viewModeSwitcherVisible"])
+            self.assertFalse(st["timelineWeeksVisible"])
+            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [uncat_id, p_empty["id"], p_main["id"]])
+            self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["sidebarPlaylistItems"]))
+            self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["mobilePlaylistItems"]))
 
-            # Mobile bar rename & delete controls work directly
-            st = s.act("click_mobile_playlist_rename", playlistId=p_empty["id"])
+            # Open p_empty -> rename & delete from detail header buttons (FAV-04)
+            st = s.act("click_playlist_nav_item", playlistId=p_empty["id"])
+            st = s.act("click_playlist_rename", playlistId=p_empty["id"])
             self.assertTrue(st["playlistNameModalOpen"])
             st = s.act("set_playlist_name_input", value="Empty Set Mobile", submitEnter=True)
             self.assertFalse(st["playlistNameModalOpen"])
             self.assertTrue(any("Empty Set Mobile" in p["text"] for p in st["mobilePlaylistItems"]))
             st = s.act("set_next_confirm", result=True)
-            st = s.act("click_mobile_playlist_delete", playlistId=p_empty["id"])
-            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [p_main["id"]])
+            st = s.act("click_playlist_delete", playlistId=p_empty["id"])
+            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [uncat_id, p_main["id"]])
 
             # Sidebar ＋ 新增 modal: cancel leaves list unchanged; submit creates Empty Set directly
             st = s.act("click_sidebar_create_playlist")
             self.assertTrue(st["playlistNameModalOpen"])
             st = s.act("click_playlist_name_cancel")
             self.assertFalse(st["playlistNameModalOpen"])
-            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [p_main["id"]])
+            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [uncat_id, p_main["id"]])
 
             st = s.act("click_sidebar_create_playlist")
             self.assertTrue(st["playlistNameModalOpen"])
@@ -778,60 +762,55 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             self.assertFalse(st["timelineWeeksVisible"])
             self.assertIn("尚無單曲", st["playlistEmptyStateText"])
 
-            # Open Club Warmup -> shows 3 ordered tracks across releases
+            # Open Club Warmup -> shows 3 ordered tracks across releases with drag handles (no ↑/↓)
             st = s.act("click_playlist_nav_item", playlistId=p_main["id"])
             self.assertEqual(st["playlistViewTitle"], "Club Warmup")
             self.assertEqual(len(st["playlistTrackRows"]), 3)
             self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 1, 2])
-            self.assertTrue(st["playlistTrackRows"][0]["moveUpDisabled"])
-            self.assertFalse(st["playlistTrackRows"][2]["moveUpDisabled"])
+            self.assertTrue(all(r["hasDragHandle"] and not r["hasMoveUpBtn"] and not r["hasMoveDownBtn"] for r in st["playlistTrackRows"]))
 
-            # Move 3rd track (Acid Runner) up -> becomes 2nd track, then move down and back up to verify both directions
+            # Drag 3rd track (Acid Runner) to 2nd position -> order becomes [1, 2, 1]
+            second_item_id = st["playlistTrackRows"][1]["itemId"]
             third_item_id = st["playlistTrackRows"][2]["itemId"]
-            st = s.act("click_playlist_move_up", itemId=third_item_id)
-            self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 2, 1])
-            st = s.act("click_playlist_move_down", itemId=third_item_id)
-            self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 1, 2])
-            st = s.act("click_playlist_move_up", itemId=third_item_id)
+            st = s.act("drag_playlist_row", sourceItemId=third_item_id, targetItemId=second_item_id)
             self.assertEqual([r["releaseId"] for r in st["playlistTrackRows"]], [1, 2, 1])
 
-            # Search by track title filters live and disables manual reorder
+            # Search by track title filters live and disables drag handle
             st = s.act("set_search", query="Acid Runner")
             self.assertEqual(len(st["playlistTrackRows"]), 1)
             self.assertEqual(st["playlistTrackRows"][0]["releaseId"], 2)
-            self.assertTrue(st["playlistTrackRows"][0]["moveUpDisabled"])
-            self.assertTrue(st["playlistTrackRows"][0]["moveDownDisabled"])
+            self.assertFalse(st["playlistTrackRows"][0]["hasDragHandle"])
 
             # Clear search, filter by Release Source = feed -> shows only Feed tracks & pauses reorder
             st = s.act("set_search", query="")
             st = s.act("set_source_filter", source="feed")
             self.assertEqual(len(st["playlistTrackRows"]), 2)
             self.assertTrue(all(r["source"] == "Bandcamp Feed" for r in st["playlistTrackRows"]))
-            self.assertTrue(all(r["moveUpDisabled"] and r["moveDownDisabled"] for r in st["playlistTrackRows"]))
+            self.assertTrue(all(not r["hasDragHandle"] for r in st["playlistTrackRows"]))
 
-            # Restore source=all -> reorder restored
+            # Restore source=all -> drag handle restored
             st = s.act("set_source_filter", source="all")
             self.assertEqual(len(st["playlistTrackRows"]), 3)
-            self.assertFalse(st["playlistTrackRows"][1]["moveUpDisabled"])
+            self.assertTrue(all(r["hasDragHandle"] for r in st["playlistTrackRows"]))
 
-            # Rename Club Warmup via modal
+            # Rename Club Warmup via header button
             st = s.act("click_playlist_rename", playlistId=p_main["id"])
             self.assertTrue(st["playlistNameModalOpen"])
             st = s.act("set_playlist_name_input", value="Club Warmup v2", submitEnter=True)
             self.assertFalse(st["playlistNameModalOpen"])
             self.assertEqual(st["playlistViewTitle"], "Club Warmup v2")
 
-            # Remove track from playlist -> retains Starred in ⭐ All Starred
+            # Remove track from playlist -> retains Starred in ⭐ All Starred (returns to 未分類 per ADR-0008)
             st = s.act("click_playlist_remove_item", itemId=third_item_id)
             self.assertEqual(len(st["playlistTrackRows"]), 2)
 
-            # Delete active playlist -> confirms, switches back to All Starred, restores view switcher & retains Starred tracks
+            # Delete active playlist -> confirms, switches back to flat ⭐ All Starred & retains Starred tracks
             st = s.act("set_next_confirm", result=True)
             st = s.act("click_playlist_delete", playlistId=p_main["id"])
-            self.assertFalse(st["playlistViewActive"])
-            self.assertTrue(st["viewModeSwitcherVisible"])
-            self.assertTrue(st["timelineWeeksVisible"])
-            self.assertTrue(any(c["id"] == 2 for c in st["cards"]))
+            self.assertEqual(st["playlistViewTitle"], "全部收藏")
+            self.assertFalse(st["viewModeSwitcherVisible"])
+            self.assertFalse(st["timelineWeeksVisible"])
+            self.assertTrue(any(r["releaseId"] == 2 for r in st["playlistTrackRows"]))
             self.assertTrue(any("Club Warmup v2" in c for c in st["confirms"]))
         finally:
             s.close()
@@ -958,7 +937,7 @@ class TestFloatingDeckPlaylistQueuePlayback(unittest.TestCase):
             self.assertFalse(st["deckPlaylistBadgeVisible"])
             self.assertEqual(st["deckQueueRows"], [])
             self.assertEqual(len(st["deckTrackRows"]), 3)
-            self.assertIn("Release One", st["drawerTitleText"])
+            self.assertIn("Release One", st["dockTitle"])
         finally:
             s.close()
 
@@ -1038,63 +1017,60 @@ class TestTargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
 
         rows = list(csv.reader(io.StringIO(r_cam.content.decode("utf-8-sig"))))
         expected_headers = [
-            "ISO Week", "Artist", "Release", "Track #", "Track Title",
+            "Playlist", "ISO Week", "Artist", "Release", "Track #", "Track Title",
             "BPM", "Primary Key", "Alt Key", "Duration", "Listened",
             "Bandcamp URL", "First Synced At", "Source",
         ]
         self.assertEqual(rows[0], expected_headers)
-        self.assertEqual([r[4] for r in rows[1:]], ["Locked Anthem", "Vinyl Hidden", "First Cut"])
+        self.assertEqual([r[0] for r in rows[1:]], ["深夜暖場 / Warmup:01"] * 3)
+        self.assertEqual([r[5] for r in rows[1:]], ["Locked Anthem", "Vinyl Hidden", "First Cut"])
         # Locked track omits Alt Key; unlocked track includes Alt Key; Source preserved
-        self.assertEqual((rows[1][6], rows[1][7], rows[1][12]), ("10A", "", "Mail"))
-        self.assertEqual((rows[3][6], rows[3][7], rows[3][12]), ("8A", "8B", "Bandcamp Feed"))
+        self.assertEqual((rows[1][7], rows[1][8], rows[1][13]), ("10A", "", "Mail"))
+        self.assertEqual((rows[3][7], rows[3][8], rows[3][13]), ("8A", "8B", "Bandcamp Feed"))
 
-        # Musical notation converts Primary Key & Alt Key cleanly
+        # Musical notation converts Primary Key & Alt Key cleanly to v3.2.0 shorthand (Bm, Am, C)
         r_mus = self.client.get(f"/api/export/csv?playlist_id={p_set['id']}&key_notation=musical")
         self.assertEqual(r_mus.status_code, 200)
         mrows = list(csv.reader(io.StringIO(r_mus.content.decode("utf-8-sig"))))
-        self.assertEqual((mrows[1][6], mrows[1][7]), ("B minor", ""))
-        self.assertEqual((mrows[3][6], mrows[3][7]), ("A minor", "C major"))
+        self.assertEqual((mrows[1][7], mrows[1][8]), ("Bm", ""))
+        self.assertEqual((mrows[3][7], mrows[3][8]), ("Am", "C"))
 
     def test_single_export_entry_dropdown_auto_sync_search_non_truncation_and_empty_guard_ui(self):
         p_empty = self.client.post("/api/playlists", json={"name": "Zero Tracks"}).json()["playlist"]
         p_set = self.client.post("/api/playlists", json={"name": "DJ Export Set"}).json()["playlist"]
+        uncat_id = self.client.get("/api/playlists").json()["uncategorized_playlist_id"]
         self.client.post(f"/api/playlists/{p_set['id']}/tracks", json={"release_id": 1, "track_index": 0})
         self.client.post(f"/api/playlists/{p_set['id']}/tracks", json={"release_id": 2, "track_index": 0})
 
         s = DeckHarnessSession(self.client)
         try:
-            # Settings modal no longer contains duplicate CSV export button
+            # Settings modal no longer contains duplicate CSV export button, and top export bar is replaced by sidebar modal
             self.assertFalse(s.state["hasSettingsExportBtn"])
-
-            # In ⭐ All Starred: export selector defaults to 'all' and lists all playlists newest-first
             st = s.act("click_filter", filter="starred")
-            self.assertTrue(st["starredExportBarVisible"])
-            self.assertEqual(st["starredExportTargetValue"], "all")
-            opt_values = [o["value"] for o in st["starredExportTargetOptions"]]
-            self.assertEqual(opt_values, ["all", f"playlist:{p_set['id']}", f"playlist:{p_empty['id']}"])
+            self.assertFalse(st["hasStarredExportBar"])
 
-            # Exporting All Starred preserves existing URL
-            st = s.act("click_starred_export_csv")
-            self.assertEqual(st["locationHref"], "/api/export/csv?filter=starred&key_notation=camelot")
+            # Opening sidebar export modal in 全部收藏 pre-selects all playlists (未分類 + custom)
+            st = s.act("click_sidebar_export_playlists")
+            self.assertTrue(st["exportModalOpen"])
+            self.assertEqual([p["id"] for p in st["exportModalItems"]], [uncat_id, p_empty["id"], p_set["id"]])
+            st = s.act("click_export_confirm")
+            self.assertIn(f"/api/export/csv?playlist_ids={uncat_id},{p_empty['id']},{p_set['id']}&key_notation=camelot", st["locationHref"])
 
-            # Switching to specific playlist auto-preselects that playlist; temporary search filter does NOT affect exported URL
+            # Switching to specific playlist pre-selects that playlist; search filter does NOT truncate export
             st = s.act("click_playlist_nav_item", playlistId=p_set["id"])
-            self.assertEqual(st["starredExportTargetValue"], f"playlist:{p_set['id']}")
             st = s.act("set_search", query="Locked Anthem")
             self.assertEqual(len(st["playlistTrackRows"]), 1)
-            st = s.act("click_starred_export_csv")
-            self.assertEqual(st["locationHref"], f"/api/export/csv?playlist_id={p_set['id']}&key_notation=camelot")
+            st = s.act("click_sidebar_export_playlists")
+            st = s.act("click_export_confirm")
+            self.assertEqual(st["locationHref"], f"/api/export/csv?playlist_ids={p_set['id']}&key_notation=camelot")
 
-            # User can manually pick the empty playlist -> clicking Export warns and does NOT navigate!
-            prev_href = st["locationHref"]
-            st = s.act("set_starred_export_target", value=f"playlist:{p_empty['id']}")
-            st = s.act("click_starred_export_csv")
-            self.assertEqual(st["locationHref"], prev_href)
-            self.assertIn("尚無單曲", st["hudText"])
-
-            # Switching back to All Starred resets selector back to 'all'
+            # Selecting only empty playlist disables Confirm button
+            st = s.act("click_playlist_nav_item", playlistId=p_empty["id"])
+            st = s.act("click_sidebar_export_playlists")
+            self.assertTrue(st["exportConfirmDisabled"])
+            s.act("press_key", key="Escape")
             st = s.act("click_playlist_nav_all")
-            self.assertEqual(st["starredExportTargetValue"], "all")
+            self.assertEqual(st["playlistViewTitle"], "全部收藏")
         finally:
             s.close()
 
@@ -1283,11 +1259,12 @@ class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
             self.assertEqual(st["dockPlaylistCount"], 2)
             self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 2)
 
-            # While playing P1, add the active track to a NEW third playlist P3 via Deck popup:
-            # Deck queue drawer + count and Dock + count MUST increment live from 2 -> 3!
-            st = s.act("click_dock_playlist")
+            # While playing P1, add the active track to a NEW third playlist P3 via right-click Deck checklist:
+            # Deck queue drawer custom count and Dock custom count MUST increment live from 2 -> 3!
+            st = s.act("contextmenu_dock_star")
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("set_playlist_popup_create_input", value="Third Set", submitEnter=True)
+            st = s.act("click_playlist_popup_close")
             self.assertFalse(st["playlistPopupOpen"])
             self.assertEqual(st["dockPlaylistCount"], 3)
             self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 3)
@@ -1300,9 +1277,6 @@ class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
             self.assertFalse(st["audioPaused"])
 
             # External tab deletes P1 (the playing playlist) and broadcasts UPDATE_STATE:
-            # 1. Main view MUST remain on P2 (never clobbered by P1's 404!)
-            # 2. Audio MUST keep playing uninterrupted
-            # 3. Deck MUST exit deleted P1 queue, hide badge, restore Release drawer, and prune P1 from dockPlaylistCount (3 -> 2)
             r_del_p1 = self.client.delete(f"/api/playlists/{p1['id']}")
             self.assertEqual(r_del_p1.status_code, 200)
             st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
@@ -1316,12 +1290,12 @@ class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
             self.assertEqual(st["dockPlaylistCount"], 2)
 
             # External tab now deletes P2 (the viewed playlist) and broadcasts UPDATE_STATE:
-            # Main view MUST cleanly fall back to ⭐ All Starred, pruning P2 from dockPlaylistCount (2 -> 1)
+            # Main view falls back to flat ⭐ All Starred, pruning P2 from dockPlaylistCount (2 -> 1)
             r_del_p2 = self.client.delete(f"/api/playlists/{p2['id']}")
             self.assertEqual(r_del_p2.status_code, 200)
             st = s.act("trigger_broadcast", payload={"action": "UPDATE_STATE"})
-            self.assertFalse(st["playlistViewActive"])
-            self.assertTrue(st["viewModeSwitcherVisible"])
+            self.assertEqual(st["playlistViewTitle"], "全部收藏")
+            self.assertFalse(st["viewModeSwitcherVisible"])
             self.assertEqual(st["dockPlaylistCount"], 1)
         finally:
             s.close()

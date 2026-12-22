@@ -107,56 +107,47 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             pass
 
     def test_studio_ryb_waveform_dark_light_played_tint_and_proportions(self):
-        """Ticket 01: Verify Studio RYB palette (Dark & Light), translucent played tint, 46/32/22 proportions, legend tooltip, and List View mini waveform."""
+        """PLY-05/PLY-06: Verify RGB Waveform palette (Dark & Light), translucent played tint, layered area fills, legend tooltip, and List View mini waveform."""
         s = DeckHarnessSession(self.client)
         try:
-            # 1. Play Track 1 (uniform [255,255,255] waveform) at progress 0% in Dark theme
+            # 1. Play Track 1 at progress 0% in Dark theme
             st = s.act("click_card", releaseId=1)
             self.assertTrue(st["waveformCanvasVisible"])
             self.assertIn("低頻=紅", st["deckWaveformTooltip"])
-            self.assertIn("中頻=黃", st["deckWaveformTooltip"])
-            self.assertIn("高頻=青", st["deckWaveformTooltip"])
+            self.assertIn("中頻=綠", st["deckWaveformTooltip"])
+            self.assertIn("高頻=青藍", st["deckWaveformTooltip"])
 
-            dark_fills = set(st["waveformFillStyles"])
-            self.assertTrue({"#f43f5e", "#fbbf24", "#22d3ee"}.issubset(dark_fills), f"Expected Dark RYB fills, got {dark_fills}")
-            # Must not use legacy monochrome-cool palette
-            self.assertFalse(dark_fills & {"#0e7490", "#06b6d4", "#818cf8"})
+            dark_fills = set(st["waveformPathFills"])
+            self.assertTrue(any("244, 63, 94" in f for f in dark_fills), f"Expected Dark RGB red in {dark_fills}")
+            self.assertTrue(any("34, 197, 94" in f for f in dark_fills), f"Expected Dark RGB green in {dark_fills}")
+            self.assertTrue(any("56, 189, 248" in f for f in dark_fills), f"Expected Dark RGB cyan/blue in {dark_fills}")
 
-            # Verify 46% / 32% / 22% vertical height proportions on bar 0 (x == 0)
-            bar0 = [r for r in st["waveformRects"] if abs(r["x"]) < 0.01 and r["fill"] in {"#f43f5e", "#fbbf24", "#22d3ee"}]
-            by_fill = {r["fill"]: r["h"] for r in bar0}
-            self.assertEqual(len(by_fill), 3)
-            total_h = by_fill["#f43f5e"] + by_fill["#fbbf24"] + by_fill["#22d3ee"]
-            self.assertAlmostEqual(by_fill["#f43f5e"] / total_h, 0.46, delta=0.03)
-            self.assertAlmostEqual(by_fill["#fbbf24"] / total_h, 0.32, delta=0.03)
-            self.assertAlmostEqual(by_fill["#22d3ee"] / total_h, 0.22, delta=0.03)
-
-            # 2. Seek to 50% -> played bars must retain translucent RYB colors, not solid gray
+            # 2. Seek to 50% -> played area retains translucent RGB colors, not solid gray
             st_mid = s.act("seek_to_pct", pct=0.5, duration=200)
-            mid_fills = set(st_mid["waveformFillStyles"])
-            self.assertTrue(any(f.startswith("rgba(244, 63, 94,") for f in mid_fills), f"Expected played red rgba in {mid_fills}")
-            self.assertTrue(any(f.startswith("rgba(251, 191, 36,") for f in mid_fills), f"Expected played amber rgba in {mid_fills}")
-            self.assertTrue(any(f.startswith("rgba(34, 211, 238,") for f in mid_fills), f"Expected played cyan rgba in {mid_fills}")
+            mid_fills = set(st_mid["waveformPathFills"])
+            self.assertTrue(any("244, 63, 94, 0.30" in f for f in mid_fills), f"Expected played red rgba in {mid_fills}")
+            self.assertTrue(any("34, 197, 94, 0.28" in f for f in mid_fills), f"Expected played green rgba in {mid_fills}")
+            self.assertTrue(any("56, 189, 248, 0.28" in f for f in mid_fills), f"Expected played cyan rgba in {mid_fills}")
             self.assertFalse(mid_fills & {"#3f3f46", "#52525b", "#71717a"})
 
-            # 3. Switch to Light theme -> high-contrast deeper RYB counterparts + translucent played RYB
+            # 3. Switch to Light theme -> high-contrast deeper RGB counterparts + translucent played RGB
             st_light = s.act("toggle_deck_theme")
             self.assertEqual(st_light["deckTheme"], "light")
-            light_fills = set(st_light["waveformFillStyles"])
-            self.assertTrue({"#e11d48", "#d97706", "#0891b2"}.issubset(light_fills), f"Expected Light RYB fills, got {light_fills}")
-            self.assertTrue(any(f.startswith("rgba(225, 29, 72,") for f in light_fills), f"Expected light played red rgba in {light_fills}")
-            self.assertTrue(any(f.startswith("rgba(217, 119, 6,") for f in light_fills), f"Expected light played amber rgba in {light_fills}")
-            self.assertTrue(any(f.startswith("rgba(8, 145, 178,") for f in light_fills), f"Expected light played cyan rgba in {light_fills}")
+            light_fills = set(st_light["waveformPathFills"])
+            self.assertTrue(any("225, 29, 72" in f for f in light_fills), f"Expected Light RGB red in {light_fills}")
+            self.assertTrue(any("22, 163, 74" in f for f in light_fills), f"Expected Light RGB green in {light_fills}")
+            self.assertTrue(any("2, 132, 199" in f for f in light_fills), f"Expected Light RGB cyan/blue in {light_fills}")
             self.assertFalse(light_fills & {"#4f3f69", "#7d6ba6", "#a99ad0"})
 
-            # 4. Switch to Release List View and expand Release 1 -> mini waveform uses Dark RYB + translucent played
+            # 4. Switch to Release List View and expand Release 1 -> mini waveform uses Dark RGB + translucent played
             s.act("click_view_list")
             st_list = s.act("click_list_header", releaseId=1)
             rel1 = next(r for r in st_list["listReleases"] if r["id"] == 1)
             t0 = rel1["tracks"][0]
             mini_fills = set(t0["miniWaveformFillStyles"])
-            self.assertTrue({"#f43f5e", "#fbbf24", "#22d3ee"}.issubset(mini_fills), f"Expected List mini RYB fills, got {mini_fills}")
-            self.assertTrue(any(f.startswith("rgba(244, 63, 94,") for f in mini_fills), f"Expected List mini played red rgba in {mini_fills}")
+            self.assertTrue(any("244, 63, 94" in f for f in mini_fills), f"Expected List mini RGB red in {mini_fills}")
+            self.assertTrue(any("34, 197, 94" in f for f in mini_fills), f"Expected List mini RGB green in {mini_fills}")
+            self.assertTrue(any("56, 189, 248" in f for f in mini_fills), f"Expected List mini RGB cyan/blue in {mini_fills}")
         finally:
             s.close()
 
@@ -194,9 +185,9 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             lt1 = rel1["tracks"][1]
             self.assertFalse(lt0["hasK2Pill"], "List View must not render a side-by-side K2 pill")
             self.assertEqual(lt0["k1Text"], "8A")
-            self.assertIn("8A (A minor)", lt0["k1Tooltip"])
+            self.assertIn("8A (Am)", lt0["k1Tooltip"])
             self.assertIn("次選參考", lt0["k1Tooltip"])
-            self.assertIn("8B (C major)", lt0["k1Tooltip"])
+            self.assertIn("8B (C)", lt0["k1Tooltip"])
             # Track 2 is locked -> shows 🔒 and omits secondary guess from tooltip
             self.assertIn("10A", lt1["k1Text"])
             self.assertIn("🔒", lt1["k1Text"])
@@ -377,25 +368,14 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertFalse(c1["starBadgeVisible"])
             self.assertTrue(all(t["hasStarBtn"] for t in c1["tracks"]))
 
-            # Cards are ordered by id DESC: [3 (Degraded), 2 (Single), 1 (Multi)]
-            # 2. Closed Deck + S shortcut on trackless Degraded Release 3 -> shows warning HUD
+            # 2. SYS-05: Global single-key S shortcut is removed (no-op regardless of selection)
             s.act("press_key", key="j")  # selects Release 3
             st_s_deg = s.act("press_key", key="s")
-            self.assertIn("無曲目資料", st_s_deg["hudText"])
+            self.assertNotIn("無曲目資料", st_s_deg["hudText"])
 
-            # 3. Closed Deck + S shortcut on single-track Release 2 -> directly stars sole track & promotes Listened!
-            s.act("press_key", key="j")  # selects Release 2
-            st_s_single = s.act("press_key", key="s")
-            # Release 2 is not active in unlistened view, so promoting Listened removes it from unlistened view
+            # 3. Clicking single-track Release 2's track star button stars sole track & promotes Listened!
+            st_s_single = s.act("click_card_track_star", releaseId=2, trackIndex=0)
             self.assertNotIn(2, [c["id"] for c in st_s_single["cards"]])
-
-            # 4. Closed Deck + S shortcut on multi-track Release 1 -> shows HUD hint, no mutation!
-            s.act("press_key", key="j")  # selects Release 3 (first card after reload)
-            s.act("press_key", key="j")  # selects Release 1
-            st_s_multi = s.act("press_key", key="s")
-            self.assertIn("請先播放或點選單曲進行收藏", st_s_multi["hudText"])
-            c1_after_s = next(c for c in st_s_multi["cards"] if c["id"] == 1)
-            self.assertFalse(c1_after_s["starBadgeVisible"])
 
             # 5. Click Card track star on Release 1 Track 0 -> does NOT start playback, shows read-only ⭐ badge, stays unlistened
             st_star0 = s.act("click_card_track_star", releaseId=1, trackIndex=0)
@@ -419,14 +399,14 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertEqual(r1_list2["starBadgeText"], "⭐ 2")
             self.assertTrue(r1_list2["tracks"][2]["isStarred"])
 
-            # 7. Play Release 1 Track 0 in Floating Deck -> dockStarred True, Deck track table shows star toggles; press S to unstar Track 0
+            # 7. Play Release 1 Track 0 in Floating Deck -> dockStarred True, Deck track table shows star toggles; click Dock star to unstar Track 0
             st_play = s.act("click_list_track", releaseId=1, trackIndex=0)
             self.assertTrue(st_play["dockStarred"])
             self.assertTrue(st_play["deckTrackRows"][0]["isStarred"])
             self.assertFalse(st_play["deckTrackRows"][1]["isStarred"])
             self.assertTrue(st_play["deckTrackRows"][2]["isStarred"])
 
-            st_unstar0 = s.act("press_key", key="s")
+            st_unstar0 = s.act("click_dock_star")
             self.assertFalse(st_unstar0["dockStarred"])
             self.assertFalse(st_unstar0["deckTrackRows"][0]["isStarred"])
             r1_after_s = next(r for r in st_unstar0["listReleases"] if r["id"] == 1)
@@ -442,70 +422,44 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             s.close()
 
     def test_starred_view_scoping_playback_targeting_full_deck_and_anchoring(self):
-        """Ticket 04: ⭐ view renders only starred tracks, targets first starred playable track, keeps full Deck tracklist, anchors Active Release on last unstar, and warns on unplayable-only starred tracks."""
+        """FAV-02/FAV-03: ⭐ view renders flat single-track rows (no ISO weeks/cards), plays starred track directly, and handles unplayable starred tracks cleanly."""
         # Pre-star Track 1 (Locked Groove) on Release 1 via API
         self.client.patch("/api/releases/1/tracks/1/star")
 
         s = DeckHarnessSession(self.client)
         try:
-            # 1. Switch to ⭐ view -> Card View renders ONLY Track 1 inside Release 1;
-            #    clicking card starts Track 1 and highlights the filtered .track-item using data-orig-track-idx (NOT DOM index 0!)
-            s.act("click_card", releaseId=1)  # audits Track 0 first so Track 0 is in Audition History
-            s.act("click_deck_close")
+            # 1. Switch to ⭐ view -> flat Favorites table renders ONLY Track 1 inside Release 1 (no cards/weeks)
             st_star = s.act("click_filter", filter="starred")
-            self.assertEqual([c["id"] for c in st_star["cards"]], [1])
-            c1 = st_star["cards"][0]
-            self.assertEqual(len(c1["tracks"]), 1)
-            self.assertEqual(c1["tracks"][0]["origIdx"], 1)
-            self.assertIn("Locked Groove", c1["tracks"][0]["text"])
-            self.assertFalse(c1["tracks"][0]["isDimmed"], "Filtered Track 1 must not inherit Track 0's auditioned dimming")
+            self.assertEqual(st_star["cards"], [])
+            self.assertEqual(len(st_star["playlistTrackRows"]), 1)
+            row0 = st_star["playlistTrackRows"][0]
+            self.assertEqual((row0["releaseId"], row0["trackIndex"]), (1, 1))
+            self.assertIn("Locked Groove", row0["text"])
 
-            st_card_play = s.act("click_card", releaseId=1)
-            self.assertEqual(st_card_play["audioSrc"], "https://test.stream/r1-t2.mp3")
-            c1_playing = st_card_play["cards"][0]
-            self.assertTrue(c1_playing["tracks"][0]["isCurrent"], "Filtered ⭐ Card track must highlight by origIdx=1")
-            self.assertIn("⏸", c1_playing["tracks"][0]["text"])
-            s.act("click_deck_close")
-
-            # 2. Switch to List View in ⭐ filter & expand Release 1 -> renders ONLY Track 1
-            s.act("click_view_list")
-            st_list = s.act("click_list_header", releaseId=1)
-            r1 = st_list["listReleases"][0]
-            self.assertEqual(len(r1["tracks"]), 1)
-            self.assertEqual(r1["tracks"][0]["origIdx"], 1)
-            self.assertIn("Locked Groove", r1["tracks"][0]["text"])
-
-            # 3. Click Release 1 cover play in ⭐ view -> starts directly on Track 1 (NOT unstarred Track 0!)
-            st_play = s.act("click_list_cover_play", releaseId=1)
+            # 2. Clicking row plays Track 1 directly
+            st_play = s.act("click_playlist_row_play", itemId=row0["itemId"])
             self.assertEqual(st_play["audioSrc"], "https://test.stream/r1-t2.mp3")
-            # Opened Floating Deck still exposes full parent Release tracklist (all 3 tracks) with Track 1 starred
-            self.assertEqual(len(st_play["deckTrackRows"]), 3)
-            self.assertEqual([r["isStarred"] for r in st_play["deckTrackRows"]], [False, True, False])
+            self.assertTrue(st_play["playlistTrackRows"][0]["isCurrent"])
 
-            # 4. Unstar last starred track while Release 1 is Active Release in ⭐ view -> remains anchored until Deck closes!
+            # 3. Unstar active track via Dock star -> removes from flat ⭐ list
             st_unstar_active = s.act("click_dock_star")
             self.assertFalse(st_unstar_active["dockStarred"])
-            self.assertEqual([r["id"] for r in st_unstar_active["listReleases"]], [1], "Active Release must remain anchored in ⭐ view until transition/close")
+            self.assertEqual(st_unstar_active["playlistTrackRows"], [])
+            s.act("click_deck_close")
 
-            # Close Deck -> flushes deferred timeline refresh and removes Release 1 from ⭐ view
-            st_closed = s.act("click_deck_close")
-            self.assertEqual(st_closed["listReleases"], [])
-
-            # 5. Now star ONLY unplayable Track 2 (Vinyl Exclusive Cut) on Release 1 -> ⭐ view shows Track 2; clicking card warns and does NOT play unstarred Track 0
+            # 4. Star ONLY unplayable Track 2 (Vinyl Exclusive Cut) -> clicking row warns and does NOT open Deck
             self.client.patch("/api/releases/1/tracks/2/star")
-            s.act("click_view_card")
             st_unplayable_view = s.act("click_filter", filter="starred")
-            self.assertEqual([c["id"] for c in st_unplayable_view["cards"]], [1])
-            self.assertEqual(len(st_unplayable_view["cards"][0]["tracks"]), 1)
-            self.assertEqual(st_unplayable_view["cards"][0]["tracks"][0]["origIdx"], 2)
+            self.assertEqual(len(st_unplayable_view["playlistTrackRows"]), 1)
+            unp_row = st_unplayable_view["playlistTrackRows"][0]
+            self.assertEqual((unp_row["releaseId"], unp_row["trackIndex"]), (1, 2))
+            st_click = s.act("click_playlist_row", itemId=unp_row["itemId"])
+            self.assertFalse(st_click["dockOpen"])
+            self.assertIn("未開放試聽", st_click["hudText"])
 
-            st_click_card = s.act("click_card", releaseId=1)
-            self.assertFalse(st_click_card["dockOpen"], "Must not play an unstarred track when all starred tracks are unplayable")
-            self.assertIn("未開放試聽", st_click_card["hudText"])
-
-            # Unstarring inactive Release's last starred track removes it immediately from ⭐ view
-            st_removed = s.act("click_card_track_star", releaseId=1, trackIndex=2)
-            self.assertEqual(st_removed["cards"], [])
+            # Removing unplayable track from 全部收藏 unstars it cleanly
+            st_removed = s.act("click_playlist_remove_item", itemId=unp_row["itemId"])
+            self.assertEqual(st_removed["playlistTrackRows"], [])
         finally:
             s.close()
 
@@ -599,31 +553,16 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             # Release 4 is a single-track Release (not active) -> ADR-0005 promotes Listened & removes from unlistened view
             self.assertNotIn(4, [r["id"] for r in st_star4["listReleases"]])
 
-            # 4. In ⭐ view: Release 4 appears with ⭐ badge & expands cleanly; starring a sibling track from Deck immediately renders it in browse view,
-            #    and anchored Active Release survives fetchReleases triggered by unstarring an inactive Release!
+            # 4. In ⭐ flat Favorites view: both Release 4 Track 0 and Release 1 Track 0 appear as flat rows;
+            #    starring a sibling track from Deck updates ⭐ flat rows cleanly!
             self.client.patch("/api/releases/1/tracks/0/star")
             st_star_view = s.act("click_filter", filter="starred")
-            r4_in_star = next(r for r in st_star_view["listReleases"] if r["id"] == 4)
-            self.assertEqual(r4_in_star["starBadgeText"], "⭐")
-            s.act("click_list_header", releaseId=1)
-            st_play1 = s.act("click_list_cover_play", releaseId=1)
-            # Star sibling Track 1 from Deck track table -> List View immediately shows 2 starred tracks
-            st_sib = s.act("click_deck_track_star", trackIndex=1)
-            r1_sib = next(r for r in st_sib["listReleases"] if r["id"] == 1)
-            self.assertEqual([t["origIdx"] for t in r1_sib["tracks"]], [0, 1])
-
-            # Unstar both tracks of active Release 1 -> stays anchored; then unstar inactive Release 4 -> triggers fetchReleases()
-            s.act("click_deck_track_star", trackIndex=1)
-            s.act("click_deck_track_star", trackIndex=0)
-            # Release 4 is already expanded from step 3; unstar its sole track -> Release 4 removed, Active Release 1 MUST STAY ANCHORED in valid ISO Week 2026-W39 (never week-undefined)!
-            st_after_r4_unstar = s.act("click_list_track_star", releaseId=4, trackIndex=0)
-            self.assertEqual([r["id"] for r in st_after_r4_unstar["listReleases"]], [1])
-            self.assertEqual([h["week"] for h in st_after_r4_unstar["weekHeaders"]], ["2026-W39"])
-            self.assertEqual([w["week"] for w in st_after_r4_unstar["sidebarWeekItems"]], ["2026-W39"])
-
-            # Closing Deck flushes deferred refresh and removes Release 1 too
-            st_final = s.act("click_deck_close")
-            self.assertEqual(st_final["listReleases"], [])
+            self.assertEqual(st_star_view["weekHeaders"], [])
+            row_keys = {(r["releaseId"], r["trackIndex"]) for r in st_star_view["playlistTrackRows"]}
+            self.assertEqual(row_keys, {(4, 0), (1, 0)})
+            r1_row = next(r for r in st_star_view["playlistTrackRows"] if r["releaseId"] == 1)
+            s.act("click_playlist_row_play", itemId=r1_row["itemId"])
+            s.act("click_deck_close")
         finally:
             s.close()
 

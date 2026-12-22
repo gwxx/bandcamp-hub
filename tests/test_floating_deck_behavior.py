@@ -456,7 +456,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
                     "key1_confidence": "high",
                     "key2": "10B",
                     "key2_confidence": "medium",
-                    "waveform": {"low": [120, 200], "mid": [90, 140], "high": [40, 80]},
+                    "waveform": {"v": 2, "low": [120, 200], "mid": [90, 140], "high": [40, 80]},
                     "analysis_status": "complete",
                     "analysis_error": None,
                 },
@@ -686,7 +686,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
                     "key1_confidence": "high",
                     "key2": "10B",
                     "key2_confidence": "medium",
-                    "waveform": {"low": [120, 180], "mid": [90, 140], "high": [40, 80]},
+                    "waveform": {"v": 2, "low": [120, 180], "mid": [90, 140], "high": [40, 80]},
                     "analysis_status": "complete",
                     "analysis_error": None,
                 },
@@ -695,10 +695,10 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         st = s.act("click_card", releaseId=1)
         st = s.act("advance_time", ms=250)
 
-        # Camelot default with Musical tooltip
+        # Camelot default with shorthand Musical tooltip (v3.2.0)
         self.assertEqual(st["deckKey1Text"], "8A")
         self.assertEqual(st["deckKey2Text"], "10B")
-        self.assertIn("A minor", st["deckKey1Tooltip"])
+        self.assertIn("Am", st["deckKey1Tooltip"])
 
         # Release 1 card shows amber 'partial' completeness (1/2 analyzed)
         card1 = [c for c in st["cards"] if c["id"] == 1][0]
@@ -774,12 +774,15 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         # Start from sorted row 0 (origIdx 1: Slow Track) and step next -> origIdx 3 -> origIdx 0
         st = s.act("click_deck_track", trackIndex=1)
         self.assertIn("va_1.mp3", st["audioSrc"])
+        st = s.act("advance_time", ms=31000, duration=240)  # complete origIdx 1
         st = s.act("click_next")
         self.assertIn("va_3.mp3", st["audioSrc"])
+        st = s.act("advance_time", ms=31000, duration=240)  # complete origIdx 3
         st = s.act("click_prev")
         self.assertIn("va_1.mp3", st["audioSrc"])
 
-        # Advance 31s on origIdx 1: origIdx 2 has NOT been audited yet -> must NOT falsely promote to Listened!
+        # Complete origIdx 0 as well; origIdx 2 has NOT been completed yet -> must NOT falsely promote to Listened!
+        st = s.act("click_deck_track", trackIndex=0)
         st = s.act("advance_time", ms=31000, duration=240)
         self.assertIn("4_0", st["auditionHistory"])
         self.assertIn("4_1", st["auditionHistory"])
@@ -787,7 +790,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertNotIn("4_2", st["auditionHistory"])
         self.assertFalse(st["dockChecked"])
 
-        # Audit final remaining track (origIdx 2) for 31s -> now all 4 playable tracks audited -> Listened!
+        # Complete final remaining track (origIdx 2) for 31s -> now all 4 playable tracks completed -> Listened!
         st = s.act("click_deck_track", trackIndex=2)
         st = s.act("advance_time", ms=31000, duration=240)
         self.assertIn("4_2", st["auditionHistory"])

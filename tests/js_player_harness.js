@@ -4,13 +4,14 @@
 //     click_view_card | click_view_list | click_filter { filter: 'unlistened'|'all'|'starred' } | set_source_filter { source: 'all'|'feed'|'mail' }
 //     click_card { releaseId } | click_track { releaseId, trackIndex }
 //     click_card_track_star { releaseId, trackIndex } | click_list_track_star { releaseId, trackIndex } | click_deck_track_star { trackIndex }
-//     click_card_track_playlist { releaseId, trackIndex } | click_list_track_playlist { releaseId, trackIndex } | click_deck_track_playlist { trackIndex } | click_dock_playlist
+//     contextmenu_card_track_star { releaseId, trackIndex } | contextmenu_list_track_star { releaseId, trackIndex } | contextmenu_deck_track_star { trackIndex } | contextmenu_dock_star
 //     click_playlist_popup_item { playlistId } | set_playlist_popup_create_input { value, submitEnter? } | click_playlist_popup_create | click_playlist_popup_close | click_outside_playlist_popup
 //     click_playlist_nav_all | click_playlist_nav_item { playlistId } | click_sidebar_create_playlist | click_playlist_rename { playlistId } | click_playlist_delete { playlistId }
-//     click_mobile_playlist_rename { playlistId } | click_mobile_playlist_delete { playlistId }
+//     click_sidebar_export_playlists | click_export_select_all | click_export_deselect_all | toggle_export_playlist_checkbox { playlistId } | click_export_confirm
+//     drag_playlist_row { sourceItemId, targetItemId } | drag_playlist_row_to_sidebar { itemId, targetPlaylistId } | drag_sidebar_playlist { sourcePlaylistId, targetPlaylistId }
 //     set_playlist_name_input { value, submitEnter? } | click_playlist_name_submit | click_playlist_name_cancel
-//     click_playlist_move_up { itemId } | click_playlist_move_down { itemId } | click_playlist_remove_item { itemId }
-//     click_playlist_play_all | click_playlist_row_play { itemId } | click_playlist_row { itemId } | click_deck_queue_item { itemId } | set_starred_export_target { value }
+//     click_playlist_remove_item { itemId }
+//     click_playlist_play_all | click_playlist_row_play { itemId } | click_playlist_row { itemId } | click_deck_queue_item { itemId }
 //     set_next_confirm { result } | trigger_broadcast { payload }
 //     click_card_star { releaseId } | click_card_listen { releaseId }
 //     click_list_header { releaseId } | click_list_expand { releaseId } | click_list_cover_play { releaseId }
@@ -19,14 +20,15 @@
 //   Floating Deck & Transport:
 //     click_dock_star | click_dock_listen | click_play_pause | click_next | click_prev
 //     click_deck_compact | click_deck_minimize | click_deck_restore | click_deck_close | click_mini_play_pause
-//     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation
+//     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation | click_settings_key_notation { mode }
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
-//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_dock_title | click_load_more | open_settings
-//     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days }
-//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | click_sync | click_sync_submit | click_sync_open_settings
+//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_reanalyze_key | click_dock_title | click_load_more | open_settings
+//     click_inside_deck { targetId? } | click_outside_deck | click_deck_track_bc_link { trackIndex }
+//     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days } | click_feed_calendar_toggle | click_feed_calendar_day { date }
+//     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | click_sync | click_sync_submit | click_sync_open_settings | click_backfill_release_dates
 //     toggle_sync_mail | toggle_sync_feed | set_sync_limit { limit } | click_outside_sync_popover | click_sync_toast_action
-//     click_ratelimit_retry | click_ratelimit_disable | click_starred_export_csv
+//     click_ratelimit_retry | click_ratelimit_disable
 //     click_deck_track { trackIndex } | click_sort_column { col }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
 //     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
@@ -132,9 +134,12 @@ class ElementNode {
             scale() {},
             clearRect(...a) { ops.push(['clearRect', ...a]); },
             fillRect(...a) { ops.push(['fillRect', ...a, this.fillStyle]); },
+            rect(...a) { ops.push(['rect', ...a]); },
+            clip() { ops.push(['clip']); },
             beginPath() { ops.push(['beginPath']); },
             moveTo(...a) { ops.push(['moveTo', ...a]); },
             lineTo(...a) { ops.push(['lineTo', ...a]); },
+            quadraticCurveTo(...a) { ops.push(['quadraticCurveTo', ...a]); },
             closePath() { ops.push(['closePath']); },
             fill() { ops.push(['fill', this.fillStyle]); },
             stroke() { ops.push(['stroke', this.strokeStyle]); },
@@ -211,6 +216,14 @@ class ElementNode {
             this.dataset[camel] = v;
         } else if (name === 'onclick') {
             this._inlineOnclick = v;
+        } else if (name === 'oncontextmenu') {
+            this._inlineOncontextmenu = v;
+        } else if (name === 'ondragstart') {
+            this._inlineOndragstart = v;
+        } else if (name === 'ondragover') {
+            this._inlineOndragover = v;
+        } else if (name === 'ondrop') {
+            this._inlineOndrop = v;
         } else if (name === 'oninput') {
             this._inlineOninput = v;
         } else if (name === 'onchange') {
@@ -262,6 +275,18 @@ class ElementNode {
             } else if (this._inlineOnclick) {
                 this.ownerDocument._evalInline(this._inlineOnclick, this, evt);
             }
+        } else if (type === 'contextmenu') {
+            if (typeof this.oncontextmenu === 'function') {
+                this.ownerDocument._runWithEvent(evt, () => this.oncontextmenu(evt));
+            } else if (this._inlineOncontextmenu) {
+                this.ownerDocument._evalInline(this._inlineOncontextmenu, this, evt);
+            }
+        } else if (type === 'dragstart' && this._inlineOndragstart) {
+            this.ownerDocument._evalInline(this._inlineOndragstart, this, evt);
+        } else if (type === 'dragover' && this._inlineOndragover) {
+            this.ownerDocument._evalInline(this._inlineOndragover, this, evt);
+        } else if (type === 'drop' && this._inlineOndrop) {
+            this.ownerDocument._evalInline(this._inlineOndrop, this, evt);
         } else if (type === 'input' && this._inlineOninput) {
             this.ownerDocument._evalInline(this._inlineOninput, this, evt);
         } else if (type === 'change' && this._inlineOnchange) {
@@ -615,7 +640,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             key1_confidence: 'high',
             key2: '10B',
             key2_confidence: 'medium',
-            waveform: { low: [120, 180, 210, 160], mid: [90, 140, 170, 110], high: [50, 80, 95, 60] },
+            waveform: { v: 2, low: [120, 180, 210, 160], mid: [90, 140, 170, 110], high: [50, 80, 95, 60] },
             analysis_status: 'complete',
             analysis_error: null
         }
@@ -1052,15 +1077,17 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     isCurrent: row.classList.contains('font-bold') && row.classList.contains('text-bc-400'),
                     isLocked: row.classList.contains('cursor-not-allowed'),
                     hasStarBtn: Boolean(trStarBtn),
-                    isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
+                    isStarred: Boolean(trStarBtn && (trStarBtn.dataset.starred === 'true' || trStarBtn.innerText.includes('✓') || trStarBtn.innerText.includes('⭐'))),
                     hasPlaylistBtn: Boolean(trPlBtn),
                     classes: row.className
                 };
             });
             const completenessBadge = card.querySelector('[data-completeness-state]');
             const sourceBadge = card.querySelector('.release-source-badge');
+            const releaseDateEl = card.querySelector('.release-date-label');
             return {
                 id: Number(card.dataset.id),
+                releaseDateText: releaseDateEl ? releaseDateEl.innerText.trim() : '',
                 releaseSource: sourceBadge ? (sourceBadge.dataset.releaseSource || sourceBadge.innerText.trim()) : '',
                 sourceBadgeText: sourceBadge ? sourceBadge.innerText.trim() : '',
                 sourceBadgeClasses: sourceBadge ? sourceBadge.className : '',
@@ -1117,7 +1144,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const deckStage = doc.getElementById('deck-analysis-stage');
         const wfCanvas = doc.getElementById('deck-waveform-canvas');
         const progressBarContainer = doc.getElementById('progress-bar-container');
-        const extractLastCanvasRects = (canvas) => {
+        const extractLastCanvasOps = (canvas) => {
             if (!canvas || !Array.isArray(canvas._canvasOps) || canvas._canvasOps.length === 0) return [];
             let startIdx = 0;
             for (let i = canvas._canvasOps.length - 1; i >= 0; i--) {
@@ -1126,16 +1153,20 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     break;
                 }
             }
+            return canvas._canvasOps.slice(startIdx);
+        };
+        const extractLastCanvasRects = (canvas) => {
             const rects = [];
-            for (let i = startIdx; i < canvas._canvasOps.length; i++) {
-                const op = canvas._canvasOps[i];
+            for (const op of extractLastCanvasOps(canvas)) {
                 if (op[0] === 'fillRect') {
                     rects.push({ x: op[1], y: op[2], w: op[3], h: op[4], fill: op[5] });
                 }
             }
             return rects;
         };
+        const deckWfOps = extractLastCanvasOps(wfCanvas);
         const deckWfRects = extractLastCanvasRects(wfCanvas);
+        const deckWfPathFills = deckWfOps.filter(op => op[0] === 'fill').map(op => op[1]);
         const fallbackProgress = doc.getElementById('deck-fallback-progress');
         const globalRateLimitBanner = doc.getElementById('global-ratelimit-banner');
         const deckRateLimitBanner = doc.getElementById('deck-ratelimit-banner');
@@ -1154,6 +1185,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const compBadge = rowEl.querySelector('.release-completeness-badge');
             const listStarBadge = rowEl.querySelector('.card-star-badge');
             const listSourceBadge = rowEl.querySelector('.release-source-badge');
+            const listDateEl = header ? header.querySelector('.release-date-label') : null;
             const legacyWholeStarBtn = header ? header.querySelector('button[title="切換收藏 (S)"]') : null;
             const trackRows = rowEl.querySelectorAll('.list-track-row').map(row => {
                 const bpmEl = row.querySelector('.list-track-bpm');
@@ -1178,9 +1210,12 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                     hasWaveform: Boolean(wfSlot && wfSlot.dataset.hasWaveform === 'true'),
                     placeholderText: phEl ? phEl.innerText.trim() : '',
                     miniWaveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
-                    miniWaveformFillStyles: Array.from(new Set(extractLastCanvasRects(wfCanvas).map(r => r.fill))),
+                    miniWaveformFillStyles: Array.from(new Set([
+                        ...extractLastCanvasRects(wfCanvas).map(r => r.fill),
+                        ...extractLastCanvasOps(wfCanvas).filter(op => op[0] === 'fill').map(op => op[1])
+                    ])),
                     hasStarBtn: Boolean(trStarBtn),
-                    isStarred: Boolean(trStarBtn && trStarBtn.innerText.includes('⭐')),
+                    isStarred: Boolean(trStarBtn && (trStarBtn.dataset.starred === 'true' || trStarBtn.innerText.includes('✓') || trStarBtn.innerText.includes('⭐'))),
                     hasPlaylistBtn: Boolean(trPlBtn),
                     rowClasses: row.className,
                     isCurrent: row.dataset.isCurrent === 'true',
@@ -1189,6 +1224,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             });
             return {
                 id: Number(rowEl.dataset.id),
+                releaseDateText: listDateEl ? listDateEl.innerText.trim() : '',
+                expandBtnClasses: expandBtn ? expandBtn.className : '',
                 releaseSource: listSourceBadge ? (listSourceBadge.dataset.releaseSource || listSourceBadge.innerText.trim()) : '',
                 sourceBadgeText: listSourceBadge ? listSourceBadge.innerText.trim() : '',
                 sourceBadgeClasses: listSourceBadge ? listSourceBadge.className : '',
@@ -1254,6 +1291,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             const keyCell = row.querySelector('.deck-track-key');
             const starBtn = row.querySelector('.deck-track-star-btn');
             const plBtn = row.querySelector('.deck-track-playlist-btn');
+            const bcLink = row.querySelector('.deck-track-bc-link');
             return {
                 origIdx: Number(row.dataset.origTrackIdx),
                 completeness: row.dataset.trackCompleteness || null,
@@ -1261,8 +1299,10 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 keyText: keyCell ? keyCell.innerText.trim() : '',
                 keyTooltip: keyCell ? (keyCell.title || '') : '',
                 hasStarBtn: Boolean(starBtn),
-                isStarred: Boolean(starBtn && starBtn.innerText.includes('⭐')),
+                isStarred: Boolean(starBtn && (starBtn.dataset.starred === 'true' || starBtn.innerText.includes('✓') || starBtn.innerText.includes('⭐'))),
                 hasPlaylistBtn: Boolean(plBtn),
+                bcLinkHref: bcLink ? String(bcLink.href || '') : '',
+                bcLinkDirectTrack: Boolean(bcLink && bcLink.dataset.directTrackUrl === 'true'),
                 text: row.innerText.trim()
             };
         }) : [];
@@ -1309,6 +1349,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const settingsModal = doc.getElementById('settings-modal');
         const bcAuthBadge = doc.getElementById('bc-auth-status-badge');
         const bcAuthFeedback = doc.getElementById('bc-auth-feedback');
+        const backfillDatesFeedback = doc.getElementById('backfill-dates-feedback');
+        const backfillDatesBtn = doc.getElementById('btn-backfill-release-dates');
         const bcCookieInput = doc.getElementById('bc-cookie-input');
         const bcConnectForm = doc.getElementById('bc-connect-form');
         const bcDisconnectRow = doc.getElementById('bc-disconnect-row');
@@ -1328,6 +1370,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const bcFeedStartInput = doc.getElementById('bc-feed-start-date');
         const bcFeedEndInput = doc.getElementById('bc-feed-end-date');
         const bcFeedRangeFeedback = doc.getElementById('bc-feed-range-feedback');
+        const feedCalendarPanel = doc.getElementById('bc-feed-calendar-panel');
+        const progressOverviewStatsEl = doc.getElementById('stats-pct');
         const feedFilterOption = sourceFilterSelect ? sourceFilterSelect.querySelector('option[value="feed"]') : null;
         const dockPlaylistBtn = doc.getElementById('dock-btn-playlist');
         const playlistPopup = doc.getElementById('playlist-add-popup');
@@ -1345,11 +1389,16 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const mobilePlaylistsBar = doc.getElementById('mobile-playlists-bar');
         const timelineWeeksScroll = doc.getElementById('timeline-weeks-scroll');
         const sidebarPlaylistsList = doc.getElementById('sidebar-playlists-list');
-        const sidebarPlaylistItems = sidebarPlaylistsList ? sidebarPlaylistsList.querySelectorAll('[data-nav-playlist-id]').map(el => ({
-            id: Number(el.dataset.navPlaylistId),
-            isActive: el.dataset.activePlaylist === 'true',
-            text: el.innerText.trim()
-        })) : [];
+        const sidebarPlaylistItems = sidebarPlaylistsList ? sidebarPlaylistsList.querySelectorAll('[data-nav-playlist-id]').map(el => {
+            const container = el.closest('.sidebar-playlist-row') || el.parentNode;
+            return {
+                id: Number(el.dataset.navPlaylistId),
+                isActive: el.dataset.activePlaylist === 'true',
+                hasRenameBtn: Boolean(container && container.querySelector('[data-rename-playlist-id]')),
+                hasDeleteBtn: Boolean(container && container.querySelector('[data-delete-playlist-id]')),
+                text: el.innerText.trim()
+            };
+        }) : [];
         const mobilePlaylistsChips = doc.getElementById('mobile-playlists-chips');
         const mobilePlaylistItems = mobilePlaylistsChips ? mobilePlaylistsChips.querySelectorAll('[data-mobile-playlist-id]').map(el => ({
             id: Number(el.dataset.mobilePlaylistId),
@@ -1361,9 +1410,26 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const playlistNameFeedback = doc.getElementById('playlist-name-feedback');
         const playlistViewHeader = doc.getElementById('playlist-view-header');
         const playlistViewTitle = doc.getElementById('playlist-view-title');
+        const playlistHeaderRenameBtn = doc.getElementById('btn-playlist-header-rename');
+        const playlistHeaderDeleteBtn = doc.getElementById('btn-playlist-header-delete');
+        const playlistExportModal = doc.getElementById('playlist-export-modal');
+        const playlistExportConfirmBtn = doc.getElementById('btn-export-confirm');
+        const playlistExportList = doc.getElementById('playlist-export-list');
+        const exportModalItems = playlistExportList ? playlistExportList.querySelectorAll('[data-export-playlist-id]').map(lbl => {
+            const chk = lbl.querySelector('[data-export-checkbox-id]');
+            return {
+                id: Number(lbl.dataset.exportPlaylistId),
+                checked: Boolean(chk && chk.checked),
+                text: lbl.innerText.trim()
+            };
+        }) : [];
+        const mainContentEl = doc.getElementById('main-content');
+        const favoritesHasListenedToggle = Boolean(mainContentEl && mainContentEl.querySelector('button[title*="聽"]'));
         const playlistTrackRows = doc.querySelectorAll('.playlist-track-row').map(row => {
             const upBtn = row.querySelector('.playlist-move-up-btn');
             const downBtn = row.querySelector('.playlist-move-down-btn');
+            const dragHandle = row.querySelector('.playlist-drag-handle');
+            const addedDateEl = row.querySelector('.playlist-added-date');
             const removeBtn = row.querySelector('.playlist-remove-item-btn');
             const srcBadge = row.querySelector('.release-source-badge');
             const wfCanvas = row.querySelector('.list-mini-waveform-canvas');
@@ -1378,6 +1444,10 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 isCurrent: row.dataset.isCurrent === 'true',
                 playIcon: playIconEl ? playIconEl.innerText.trim() : '',
                 k1Text: k1El ? k1El.innerText.trim() : '',
+                addedDateText: addedDateEl ? addedDateEl.innerText.trim() : '',
+                hasDragHandle: Boolean(dragHandle),
+                hasMoveUpBtn: Boolean(upBtn),
+                hasMoveDownBtn: Boolean(downBtn),
                 miniWaveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
                 text: row.innerText.trim(),
                 source: srcBadge ? (srcBadge.dataset.releaseSource || srcBadge.innerText.trim()) : '',
@@ -1390,6 +1460,9 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const playlistEmptyState = doc.getElementById('playlist-empty-state');
 
         const drawerReleaseTitleEl = doc.getElementById('drawer-release-title');
+        const dockCoverLinkEl = doc.getElementById('dock-cover-link');
+        const reanalyzeKeyBtnEl = doc.getElementById('btn-reanalyze-key');
+        const keyReanalyzeFeedbackEl = doc.getElementById('deck-key-reanalyze-feedback');
         const deckPlaylistBadgeEl = doc.getElementById('deck-playlist-badge');
         const settingsExportBtnEl = doc.getElementById('btn-settings-export-csv');
         const starredExportTargetEl = doc.getElementById('starred-export-target');
@@ -1399,13 +1472,13 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             text: o.innerText.trim()
         })) : [];
         const deckQueueRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-queue-item-id]').map(row => {
-            const plBtn = row.querySelector('.deck-track-playlist-btn');
+            const starBtn = row.querySelector('.deck-track-star-btn');
             return {
                 itemId: Number(row.dataset.queueItemId),
                 releaseId: Number(row.dataset.releaseId),
                 trackIndex: Number(row.dataset.origTrackIdx),
                 isCurrent: row.dataset.queueCurrent === 'true',
-                playlistCount: plBtn ? Number(plBtn.dataset.playlistCount || 0) : 0,
+                playlistCount: starBtn ? Number(starBtn.dataset.customPlaylistCount || 0) : 0,
                 text: row.innerText.trim()
             };
         }) : [];
@@ -1418,6 +1491,11 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             starredExportTargetOptions,
             starredExportBtnDisabled: Boolean(starredExportBtnEl && starredExportBtnEl.disabled),
             drawerTitleText: drawerReleaseTitleEl ? drawerReleaseTitleEl.innerText.trim() : '',
+            hasDrawerReleaseTitle: Boolean(drawerReleaseTitleEl),
+            dockCoverHref: dockCoverLinkEl ? String(dockCoverLinkEl.href || '') : '',
+            deckFocused: Boolean(dock && dock.classList.contains('deck-focused') && dock.dataset.deckFocused === 'true'),
+            reanalyzeKeyBtnDisabled: Boolean(reanalyzeKeyBtnEl && reanalyzeKeyBtnEl.disabled),
+            keyReanalyzeFeedback: (keyReanalyzeFeedbackEl && !keyReanalyzeFeedbackEl.classList.contains('hidden')) ? keyReanalyzeFeedbackEl.innerText.trim() : '',
             deckQueueRows,
             viewModeSwitcherVisible: Boolean(viewModeSwitcher && !viewModeSwitcher.classList.contains('hidden')),
             sidebarPlaylistsPanelVisible: Boolean(sidebarPlaylistsPanel && !sidebarPlaylistsPanel.classList.contains('hidden')),
@@ -1429,11 +1507,18 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             playlistNameFeedback: (playlistNameFeedback && !playlistNameFeedback.classList.contains('hidden')) ? playlistNameFeedback.innerText.trim() : '',
             playlistViewActive: Boolean(playlistViewHeader),
             playlistViewTitle: playlistViewTitle ? playlistViewTitle.innerText.trim() : '',
+            playlistHeaderHasRenameBtn: Boolean(playlistHeaderRenameBtn),
+            playlistHeaderHasDeleteBtn: Boolean(playlistHeaderDeleteBtn),
+            hasStarredExportBar: Boolean(starredExportBar),
+            favoritesHasListenedToggle,
+            exportModalOpen: Boolean(playlistExportModal && !playlistExportModal.classList.contains('hidden')),
+            exportModalItems,
+            exportConfirmDisabled: Boolean(playlistExportConfirmBtn && playlistExportConfirmBtn.disabled),
             sidebarAllStarredCount: sidebarAllStarredCountEl ? Number(sidebarAllStarredCountEl.innerText.trim() || 0) : 0,
             playlistTrackRows,
             playlistEmptyStateText: playlistEmptyState ? playlistEmptyState.innerText.trim() : '',
             dockHasPlaylistBtn: Boolean(dockPlaylistBtn),
-            dockPlaylistCount: dockPlaylistBtn ? Number(dockPlaylistBtn.dataset.playlistCount || 0) : 0,
+            dockPlaylistCount: dockStarBtn ? Number(dockStarBtn.dataset.customPlaylistCount || 0) : 0,
             playlistPopupOpen: Boolean(playlistPopup && !playlistPopup.classList.contains('hidden')),
             playlistPopupTrackLabel: playlistPopupTrackLabel ? playlistPopupTrackLabel.innerText.trim() : '',
             playlistPopupFeedback: (playlistPopupFeedback && !playlistPopupFeedback.classList.contains('hidden')) ? playlistPopupFeedback.innerText.trim() : '',
@@ -1448,6 +1533,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             settingsModalOpen: Boolean(settingsModal && !settingsModal.classList.contains('hidden')),
             bcAuthBadgeText: bcAuthBadge ? bcAuthBadge.innerText.trim() : '',
             bcAuthFeedbackText: bcAuthFeedback ? bcAuthFeedback.innerText.trim() : '',
+            backfillDatesFeedbackText: (backfillDatesFeedback && !backfillDatesFeedback.classList.contains('hidden')) ? backfillDatesFeedback.innerText.trim() : '',
+            backfillDatesBtnDisabled: Boolean(backfillDatesBtn && backfillDatesBtn.disabled),
             bcCookieInputValue: bcCookieInput ? String(bcCookieInput.value || '') : '',
             bcCookieInputType: bcCookieInput ? String(bcCookieInput.attributes.type || '') : '',
             bcConnectFormVisible: Boolean(bcConnectForm && !bcConnectForm.classList.contains('hidden')),
@@ -1469,6 +1556,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             bcFeedStartDisabled: Boolean(bcFeedStartInput && bcFeedStartInput.disabled),
             bcFeedEndDisabled: Boolean(bcFeedEndInput && bcFeedEndInput.disabled),
             bcFeedRangeFeedbackText: bcFeedRangeFeedback ? bcFeedRangeFeedback.innerText.trim() : '',
+            feedCalendarOpen: Boolean(feedCalendarPanel && !feedCalendarPanel.classList.contains('hidden')),
+            hasProgressOverviewCard: Boolean(progressOverviewStatsEl),
             syncToastVisible: isNodeVisiblyShown(syncToastBanner),
             syncToastText: syncToastMsg ? syncToastMsg.innerText.trim() : '',
             syncToastActionText: syncToastActionBtn ? syncToastActionBtn.innerText.trim() : '',
@@ -1534,7 +1623,8 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             deckStageText: deckStage ? deckStage.innerText : '',
             waveformCanvasVisible: Boolean(wfCanvas && !wfCanvas.classList.contains('hidden')),
             waveformDrawOps: wfCanvas ? wfCanvas._canvasOps.length : 0,
-            waveformFillStyles: Array.from(new Set(deckWfRects.map(r => r.fill))),
+            waveformFillStyles: Array.from(new Set([...deckWfRects.map(r => r.fill), ...deckWfPathFills])),
+            waveformPathFills: deckWfPathFills,
             waveformRects: deckWfRects,
             deckWaveformTooltip: progressBarContainer ? (progressBarContainer.title || '') : '',
             fallbackProgressVisible: Boolean(fallbackProgress && !fallbackProgress.classList.contains('hidden')),
@@ -1549,7 +1639,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             dockTitleTooltip: dockTitle ? (dockTitle.title || '') : '',
             dockArtistTooltip: dockArtist ? (dockArtist.title || '') : '',
             dockChecked: Boolean(dockListenBtn && dockListenBtn.querySelector('path')),
-            dockStarred: Boolean(dockStarBtn && dockStarBtn.innerText.includes('⭐')),
+            dockStarred: Boolean(dockStarBtn && (dockStarBtn.dataset.starred === 'true' || dockStarBtn.innerText.includes('✓') || dockStarBtn.innerText.includes('⭐'))),
             cards,
             scrollLog,
             openedUrls: windowObj._openedUrls.slice(),
@@ -1661,19 +1751,25 @@ rl.on('line', async (line) => {
                 click_promote_key2: 'deck-btn-key2',
                 click_adopt_alt_key: 'btn-adopt-alt-key',
                 click_unlock_key: 'btn-unlock-key',
+                click_reanalyze_key: 'btn-reanalyze-key',
                 click_manual_analyze_btn: 'btn-analyze-bpm',
                 click_apply_custom_bpm: 'btn-apply-custom-bpm',
                 click_tap_tempo: 'btn-tap-tempo',
                 click_pitch_reset: 'btn-pitch-reset',
                 click_dock_title: 'dock-title-link',
                 click_load_more: 'load-more-btn',
-                click_starred_export_csv: 'btn-starred-export-csv',
+                click_sidebar_export_playlists: 'btn-sidebar-export-playlists',
+                click_export_select_all: 'btn-export-select-all',
+                click_export_deselect_all: 'btn-export-deselect-all',
+                click_export_confirm: 'btn-export-confirm',
                 click_view_card: 'btn-view-card',
                 click_view_list: 'btn-view-list',
                 click_sync: 'sync-btn',
                 click_sync_submit: 'sync-submit-btn',
                 click_sync_open_settings: 'sync-open-settings-btn',
-                click_sync_toast_action: 'sync-toast-action-btn'
+                click_sync_toast_action: 'sync-toast-action-btn',
+                click_backfill_release_dates: 'btn-backfill-release-dates',
+                click_feed_calendar_toggle: 'bc-feed-range-trigger'
             };
 
             const TOGGLE_CHECKBOX_BY_ID_ACTIONS = {
@@ -1731,22 +1827,22 @@ rl.on('line', async (line) => {
                 const btn = doc.querySelector(`.deck-track-star-btn[data-orig-track-idx="${msg.trackIndex}"]`);
                 if (!btn) throw new Error(`Deck track star button not found for track ${msg.trackIndex}`);
                 btn.click();
-            } else if (act === 'click_card_track_playlist') {
-                const btn = doc.querySelector(`.card-track-playlist-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
-                if (!btn) throw new Error(`Card track playlist button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
-                btn.click();
-            } else if (act === 'click_list_track_playlist') {
-                const btn = doc.querySelector(`.list-track-playlist-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
-                if (!btn) throw new Error(`List track playlist button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
-                btn.click();
-            } else if (act === 'click_deck_track_playlist') {
-                const btn = doc.querySelector(`.deck-track-playlist-btn[data-orig-track-idx="${msg.trackIndex}"]`);
-                if (!btn) throw new Error(`Deck track playlist button not found for track ${msg.trackIndex}`);
-                btn.click();
-            } else if (act === 'click_dock_playlist') {
-                const btn = doc.getElementById('dock-btn-playlist');
-                if (!btn) throw new Error('dock-btn-playlist not found');
-                btn.click();
+            } else if (act === 'contextmenu_card_track_star') {
+                const btn = doc.querySelector(`.card-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Card track star button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.dispatchEvent('contextmenu');
+            } else if (act === 'contextmenu_list_track_star') {
+                const btn = doc.querySelector(`.list-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`List track star button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.dispatchEvent('contextmenu');
+            } else if (act === 'contextmenu_deck_track_star') {
+                const btn = doc.querySelector(`.deck-track-star-btn[data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Deck track star button not found for track ${msg.trackIndex}`);
+                btn.dispatchEvent('contextmenu');
+            } else if (act === 'contextmenu_dock_star') {
+                const btn = doc.getElementById('dock-btn-star');
+                if (!btn) throw new Error('dock-btn-star not found');
+                btn.dispatchEvent('contextmenu');
             } else if (act === 'click_playlist_popup_item') {
                 const btn = doc.querySelector(`#playlist-add-list [data-playlist-id="${msg.playlistId}"]`);
                 if (!btn) throw new Error(`Playlist popup item ${msg.playlistId} not found`);
@@ -1786,21 +1882,39 @@ rl.on('line', async (line) => {
                 if (!btn) throw new Error('btn-sidebar-create-playlist not found');
                 btn.click();
             } else if (act === 'click_playlist_rename') {
-                const btn = doc.querySelector(`[data-rename-playlist-id="${msg.playlistId}"]`);
+                const btn = doc.getElementById('btn-playlist-header-rename') || doc.querySelector(`[data-rename-playlist-id="${msg.playlistId}"]`);
                 if (!btn) throw new Error(`Rename playlist button ${msg.playlistId} not found`);
                 btn.click();
             } else if (act === 'click_playlist_delete') {
-                const btn = doc.querySelector(`[data-delete-playlist-id="${msg.playlistId}"]`);
+                const btn = doc.getElementById('btn-playlist-header-delete') || doc.querySelector(`[data-delete-playlist-id="${msg.playlistId}"]`);
                 if (!btn) throw new Error(`Delete playlist button ${msg.playlistId} not found`);
                 btn.click();
-            } else if (act === 'click_mobile_playlist_rename') {
-                const btn = doc.querySelector(`[data-mobile-rename-playlist-id="${msg.playlistId}"]`);
-                if (!btn) throw new Error(`Mobile rename playlist button ${msg.playlistId} not found`);
-                btn.click();
-            } else if (act === 'click_mobile_playlist_delete') {
-                const btn = doc.querySelector(`[data-mobile-delete-playlist-id="${msg.playlistId}"]`);
-                if (!btn) throw new Error(`Mobile delete playlist button ${msg.playlistId} not found`);
-                btn.click();
+            } else if (act === 'toggle_export_playlist_checkbox') {
+                const chk = doc.querySelector(`[data-export-checkbox-id="${msg.playlistId}"]`);
+                if (!chk) throw new Error(`Export checkbox ${msg.playlistId} not found`);
+                chk.checked = !chk.checked;
+                chk.dispatchEvent('change');
+            } else if (act === 'drag_playlist_row') {
+                const src = doc.querySelector(`.playlist-track-row[data-item-id="${msg.sourceItemId}"]`);
+                const dst = doc.querySelector(`.playlist-track-row[data-item-id="${msg.targetItemId}"]`);
+                if (!src || !dst) throw new Error(`Playlist rows ${msg.sourceItemId} -> ${msg.targetItemId} not found`);
+                src.dispatchEvent('dragstart', { dataTransfer: { effectAllowed: 'move', setData() {} } });
+                dst.dispatchEvent('dragover', {});
+                dst.dispatchEvent('drop', {});
+            } else if (act === 'drag_playlist_row_to_sidebar') {
+                const src = doc.querySelector(`.playlist-track-row[data-item-id="${msg.itemId}"]`);
+                const dst = doc.querySelector(`.sidebar-playlist-row[data-sidebar-playlist-id="${msg.targetPlaylistId}"]`);
+                if (!src || !dst) throw new Error(`Drag row ${msg.itemId} to sidebar ${msg.targetPlaylistId} not found`);
+                src.dispatchEvent('dragstart', { dataTransfer: { effectAllowed: 'move', setData() {} } });
+                dst.dispatchEvent('dragover', {});
+                dst.dispatchEvent('drop', {});
+            } else if (act === 'drag_sidebar_playlist') {
+                const src = doc.querySelector(`.sidebar-playlist-row[data-sidebar-playlist-id="${msg.sourcePlaylistId}"]`);
+                const dst = doc.querySelector(`.sidebar-playlist-row[data-sidebar-playlist-id="${msg.targetPlaylistId}"]`);
+                if (!src || !dst) throw new Error(`Sidebar playlists ${msg.sourcePlaylistId} -> ${msg.targetPlaylistId} not found`);
+                src.dispatchEvent('dragstart', { dataTransfer: { effectAllowed: 'move', setData() {} } });
+                dst.dispatchEvent('dragover', {});
+                dst.dispatchEvent('drop', {});
             } else if (act === 'set_playlist_name_input') {
                 const input = doc.getElementById('playlist-name-input');
                 if (!input) throw new Error('playlist-name-input not found');
@@ -1817,14 +1931,6 @@ rl.on('line', async (line) => {
             } else if (act === 'click_playlist_name_cancel') {
                 const btn = doc.getElementById('playlist-name-cancel-btn');
                 if (!btn) throw new Error('playlist-name-cancel-btn not found');
-                btn.click();
-            } else if (act === 'click_playlist_move_up') {
-                const btn = doc.querySelector(`.playlist-move-up-btn[data-item-id="${msg.itemId}"]`);
-                if (!btn) throw new Error(`Playlist move-up button for item ${msg.itemId} not found`);
-                btn.click();
-            } else if (act === 'click_playlist_move_down') {
-                const btn = doc.querySelector(`.playlist-move-down-btn[data-item-id="${msg.itemId}"]`);
-                if (!btn) throw new Error(`Playlist move-down button for item ${msg.itemId} not found`);
                 btn.click();
             } else if (act === 'click_playlist_remove_item') {
                 const btn = doc.querySelector(`.playlist-remove-item-btn[data-item-id="${msg.itemId}"]`);
@@ -1848,11 +1954,6 @@ rl.on('line', async (line) => {
                 const row = drawer ? drawer.querySelector(`[data-queue-item-id="${msg.itemId}"]`) : null;
                 if (!row) throw new Error(`Deck queue item ${msg.itemId} not found`);
                 row.click();
-            } else if (act === 'set_starred_export_target') {
-                const sel = doc.getElementById('starred-export-target');
-                if (!sel) throw new Error('starred-export-target not found');
-                sel.value = String(msg.value ?? 'all');
-                sel.dispatchEvent('change');
             } else if (act === 'set_next_confirm') {
                 windowObj._confirmQueue.push(Boolean(msg.result));
             } else if (act === 'trigger_broadcast') {
@@ -1983,6 +2084,14 @@ rl.on('line', async (line) => {
                 const btn = doc.getElementById(`sync-feed-preset-${msg.days}`);
                 if (!btn) throw new Error(`sync-feed-preset-${msg.days} not found`);
                 btn.click();
+            } else if (act === 'click_settings_key_notation') {
+                const btn = doc.getElementById(`settings-key-notation-${msg.mode === 'musical' ? 'musical' : 'camelot'}`);
+                if (!btn) throw new Error(`settings-key-notation-${msg.mode} not found`);
+                btn.click();
+            } else if (act === 'click_feed_calendar_day') {
+                const btn = doc.querySelector(`#bc-cal-days-grid [data-cal-date="${msg.date}"]`);
+                if (!btn) throw new Error(`Calendar day ${msg.date} not found`);
+                if (!btn.disabled) btn.click();
             } else if (act === 'set_sync_limit') {
                 const sel = doc.getElementById('sync-limit-select');
                 if (!sel) throw new Error('sync-limit-select not found');
@@ -2024,6 +2133,20 @@ rl.on('line', async (line) => {
                 const row = drawer ? drawer.querySelector(`[data-track-completeness][data-orig-track-idx="${msg.trackIndex}"]`) : null;
                 if (!row) throw new Error(`Deck track row ${msg.trackIndex} not found`);
                 row.click();
+            } else if (act === 'click_deck_track_bc_link') {
+                const drawer = doc.getElementById('drawer-track-list');
+                const row = drawer ? drawer.querySelector(`[data-orig-track-idx="${msg.trackIndex}"]`) : null;
+                const link = row ? row.querySelector('.deck-track-bc-link') : null;
+                if (!link) throw new Error(`Deck track Bandcamp link ${msg.trackIndex} not found`);
+                link.click();
+            } else if (act === 'click_inside_deck') {
+                const el = doc.getElementById(msg.targetId || 'deck-full-card') || doc.getElementById('player-dock');
+                if (!el) throw new Error('Deck element not found');
+                el.dispatchEvent('mousedown', { button: 0 });
+                el.click();
+            } else if (act === 'click_outside_deck') {
+                doc.body.dispatchEvent('mousedown', { button: 0 });
+                doc.body.click();
             } else if (act === 'click_bpm_octave') {
                 const btn = doc.getElementById(msg.op === 'half' ? 'btn-bpm-half' : 'btn-bpm-double');
                 if (!btn) throw new Error(`BPM octave button ${msg.op} not found`);

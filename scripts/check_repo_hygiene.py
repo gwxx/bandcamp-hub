@@ -412,6 +412,39 @@ def check_unused_app_imports(target_files: list[Path] | None = None) -> list[str
     return errors
 
 
+def check_version_lockstep() -> list[str]:
+    """Verify APP_VERSION in app/config.py matches app/main.py, README.md heading, and CHANGELOG.md top entry."""
+    config_path = REPO_ROOT / "app" / "config.py"
+    main_path = REPO_ROOT / "app" / "main.py"
+    readme_path = REPO_ROOT / "README.md"
+    changelog_path = REPO_ROOT / "CHANGELOG.md"
+    if not config_path.exists():
+        return []
+    m_cfg = re.search(r'^APP_VERSION\s*=\s*["\']([^"\']+)["\']', config_path.read_text(encoding="utf-8"), re.MULTILINE)
+    if not m_cfg:
+        return ["app/config.py: missing APP_VERSION constant"]
+    app_ver = m_cfg.group(1).strip()
+    errors: list[str] = []
+
+    if main_path.exists():
+        main_src = main_path.read_text(encoding="utf-8")
+        if "version=APP_VERSION" not in main_src and f'version="{app_ver}"' not in main_src:
+            errors.append(f"app/main.py: FastAPI version does not match APP_VERSION ({app_ver})")
+
+    if readme_path.exists():
+        first_heading = next((ln for ln in readme_path.read_text(encoding="utf-8").splitlines() if ln.startswith("# ")), "")
+        if f"v{app_ver}" not in first_heading:
+            errors.append(f"README.md: top heading does not mention v{app_ver} (found: {first_heading!r})")
+
+    if changelog_path.exists():
+        m_cl = re.search(r"^##\s+\[v([0-9]+\.[0-9]+\.[0-9]+)\]", changelog_path.read_text(encoding="utf-8"), re.MULTILINE)
+        if not m_cl or m_cl.group(1) != app_ver:
+            found = m_cl.group(1) if m_cl else "none"
+            errors.append(f"CHANGELOG.md: top version entry is v{found}, expected v{app_ver}")
+
+    return errors
+
+
 def main() -> int:
     staged_only = "--staged" in sys.argv[1:]
     files = collect_target_files(staged_only=staged_only)
@@ -434,6 +467,7 @@ def main() -> int:
     errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())
     errors.extend(check_markdown_image_links())
+    errors.extend(check_version_lockstep())
     if errors:
         print("Repo hygiene check failed:")
         for err in errors:

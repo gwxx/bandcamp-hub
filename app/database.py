@@ -9,6 +9,8 @@ from app.services.bandcamp_url_utils import (
 
 ALLOWED_RELEASE_SOURCES = ("Mail", "Bandcamp Feed")
 MAX_PLAYLIST_NAME_LEN = 60
+UNCATEGORIZED_PLAYLIST_NAME = "未分類"
+UNCATEGORIZED_PLAYLIST_NORMALIZED = UNCATEGORIZED_PLAYLIST_NAME.casefold()
 
 
 def normalize_playlist_name(raw_name: str | None) -> tuple[str, str]:
@@ -45,6 +47,7 @@ PRESERVED_TRACK_FIELDS = (
     "analysis_error",
     "analyzed_at",
     "is_starred",
+    "track_url",
 )
 
 
@@ -199,6 +202,7 @@ def init_db():
             bpm REAL,
             key TEXT,
             iso_week TEXT NOT NULL,
+            release_date TEXT,
             is_listened INTEGER DEFAULT 0,
             is_starred INTEGER DEFAULT 0,
             source TEXT NOT NULL DEFAULT 'Mail',
@@ -218,6 +222,8 @@ def init_db():
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             name_normalized TEXT UNIQUE NOT NULL,
+            is_system INTEGER NOT NULL DEFAULT 0,
+            position INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -260,14 +266,187 @@ def init_db():
             "key": "TEXT",
             "is_starred": "INTEGER DEFAULT 0",
             "source": "TEXT NOT NULL DEFAULT 'Mail'",
+            "release_date": "TEXT",
         }
         for col, col_def in required_cols.items():
             if col not in columns:
                 conn.execute(f"ALTER TABLE releases ADD COLUMN {col} {col_def};")
                 logger.info(f"自動補齊資料庫欄位: {col}")
+        cur.execute("PRAGMA table_info(playlists);")
+        pl_columns = [row[1] for row in cur.fetchall()]
+        required_pl_cols = {
+            "is_system": "INTEGER NOT NULL DEFAULT 0",
+            "position": "INTEGER NOT NULL DEFAULT 0",
+        }
+        for col, col_def in required_pl_cols.items():
+            if col not in pl_columns:
+                conn.execute(f"ALTER TABLE playlists ADD COLUMN {col} {col_def};")
+                logger.info(f"自動補齊 playlists 資料庫欄位: {col}")
         conn.commit()
         migrate_legacy_release_stars(conn)
+        ensure_uncategorized_playlist(conn)
+        initialize_custom_playlist_positions(conn)
+        migrate_unassigned_starred_tracks_to_uncategorized(conn)
     logger.info("資料庫結構初始化與平滑檢查完成。")
+
+
+def ensure_uncategorized_playlist(conn) -> int:
+    """Idempotently ensure the protected system default Uncategorized Playlist exists (ADR-0008)."""
+    row = conn.execute(
+        "SELECT id FROM playlists WHERE is_system = 1 ORDER BY id ASC LIMIT 1;"
+    ).fetchone()
+    if row:
+        return int(row["id"])
+    by_name = conn.execute(
+        "SELECT id FROM playlists WHERE name_normalized = ? LIMIT 1;",
+        (UNCATEGORIZED_PLAYLIST_NORMALIZED,),
+    ).fetchone()
+    now_iso = datetime.now().astimezone().isoformat()
+    if by_name:
+        conn.execute(
+            "UPDATE playlists SET name = ?, is_system = 1, position = -1, updated_at = ? WHERE id = ?;",
+            (UNCATEGORIZED_PLAYLIST_NAME, now_iso, by_name["id"]),
+        )
+        conn.commit()
+        return int(by_name["id"])
+    cur = conn.execute(
+        """INSERT INTO playlists (name, name_normalized, is_system, position, created_at, updated_at)
+           VALUES (?, ?, 1, -1, ?, ?);""",
+        (UNCATEGORIZED_PLAYLIST_NAME, UNCATEGORIZED_PLAYLIST_NORMALIZED, now_iso, now_iso),
+    )
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def initialize_custom_playlist_positions(conn) -> None:
+    rows = conn.execute(
+        "SELECT id, position FROM playlists WHERE is_system = 0 ORDER BY created_at DESC, id DESC;"
+    ).fetchall()
+    if len(rows) <= 1:
+        return
+    positions = [int(r["position"]) for r in rows]
+    if len(set(positions)) == len(positions) and min(positions) >= 0:
+        return
+    for idx, row in enumerate(rows):
+        conn.execute("UPDATE playlists SET position = ? WHERE id = ?;", (idx, row["id"]))
+    conn.commit()
+
+
+def migrate_unassigned_starred_tracks_to_uncategorized(conn) -> int:
+    """Idempotently migrate starred tracks with no playlist_tracks rows into Uncategorized Playlist (ADR-0008)."""
+    uncat_id = ensure_uncategorized_playlist(conn)
+    assigned_pairs = {
+        (int(r["release_id"]), int(r["track_index"]))
+        for r in conn.execute("SELECT release_id, track_index FROM playlist_tracks;").fetchall()
+    }
+    max_pos_row = conn.execute(
+        "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?;",
+        (uncat_id,),
+    ).fetchone()
+    next_pos = int(max_pos_row["max_pos"]) + 1
+
+    starred_rows = conn.execute(
+        "SELECT id, title, stream_url, entity_id, tracks_json, first_synced_at FROM releases WHERE is_starred = 1 ORDER BY first_synced_at ASC, id ASC;"
+    ).fetchall()
+    migrated = 0
+    for r in starred_rows:
+        rid = int(r["id"])
+        tracks = parse_tracks_list(r["tracks_json"])
+        if not tracks and r["stream_url"]:
+            tracks = [build_synthetic_single_track(r["title"], r["stream_url"], r["entity_id"], is_starred=True)]
+        fallback_added = str(r["first_synced_at"] or "")
+        for tidx, tr in enumerate(tracks):
+            if not (isinstance(tr, dict) and bool(tr.get("is_starred"))):
+                continue
+            if (rid, tidx) in assigned_pairs:
+                continue
+            conn.execute(
+                """INSERT OR IGNORE INTO playlist_tracks (
+                       playlist_id, release_id, track_index,
+                       track_entity_id, track_num, track_title,
+                       position, added_at
+                   )
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                (
+                    uncat_id,
+                    rid,
+                    tidx,
+                    str(tr.get("entity_id") or ""),
+                    int(tr.get("track_num") or (tidx + 1)),
+                    str(tr.get("title") or ""),
+                    next_pos,
+                    fallback_added,
+                ),
+            )
+            assigned_pairs.add((rid, tidx))
+            next_pos += 1
+            migrated += 1
+    if migrated:
+        conn.commit()
+        logger.info(f"已將 {migrated} 首未歸類收藏單曲平滑遷移至系統預設「未分類」清單。")
+    return migrated
+
+
+def enforce_track_uncategorized_invariant(
+    conn,
+    release_id: int,
+    track_index: int,
+    is_starred: bool,
+    track_obj: dict | None = None,
+    added_at: str | None = None,
+) -> int:
+    """Enforce ADR-0008 partition invariant: starred tracks reside in either Uncategorized OR >=1 custom Playlists."""
+    uncat_id = ensure_uncategorized_playlist(conn)
+    if not is_starred:
+        remove_track_from_all_playlists(conn, release_id, track_index)
+        return uncat_id
+
+    custom_row = conn.execute(
+        """SELECT pt.id
+           FROM playlist_tracks pt
+           JOIN playlists p ON p.id = pt.playlist_id
+           WHERE pt.release_id = ? AND pt.track_index = ? AND p.is_system = 0
+           LIMIT 1;""",
+        (release_id, track_index),
+    ).fetchone()
+
+    uncat_row = conn.execute(
+        "SELECT id FROM playlist_tracks WHERE playlist_id = ? AND release_id = ? AND track_index = ?;",
+        (uncat_id, release_id, track_index),
+    ).fetchone()
+
+    if custom_row is not None:
+        if uncat_row is not None:
+            conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (uncat_row["id"],))
+            compact_playlist_positions(conn, uncat_id)
+    else:
+        if uncat_row is None:
+            max_pos_row = conn.execute(
+                "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?;",
+                (uncat_id,),
+            ).fetchone()
+            next_pos = int(max_pos_row["max_pos"]) + 1
+            tr = track_obj if isinstance(track_obj, dict) else {}
+            ts = added_at if added_at is not None else datetime.now().astimezone().isoformat()
+            conn.execute(
+                """INSERT OR IGNORE INTO playlist_tracks (
+                       playlist_id, release_id, track_index,
+                       track_entity_id, track_num, track_title,
+                       position, added_at
+                   )
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                (
+                    uncat_id,
+                    release_id,
+                    track_index,
+                    str(tr.get("entity_id") or ""),
+                    int(tr.get("track_num") or (track_index + 1)),
+                    str(tr.get("title") or ""),
+                    next_pos,
+                    ts,
+                ),
+            )
+    return uncat_id
 
 
 def compact_playlist_positions(conn, playlist_id: int) -> None:
@@ -313,7 +492,7 @@ def get_track_playlist_map(conn, release_ids: list[int] | None = None) -> dict[t
         placeholders = ",".join("?" for _ in release_ids)
         sql += f" WHERE pt.release_id IN ({placeholders})"
         params.extend(release_ids)
-    sql += " ORDER BY p.created_at DESC, p.id DESC;"
+    sql += " ORDER BY p.is_system DESC, p.position ASC, p.id ASC;"
 
     mapping: dict[tuple[int, int], list[int]] = {}
     for row in conn.execute(sql, params).fetchall():
@@ -323,7 +502,7 @@ def get_track_playlist_map(conn, release_ids: list[int] | None = None) -> dict[t
 
 
 def reconcile_playlist_tracks_for_release(conn, release_id: int, fresh_tracks: list[dict]) -> None:
-    """Reconcile playlist_tracks indices/snapshots after tracks_json merges without dropping valid memberships (ADR-0007)."""
+    """Reconcile playlist_tracks indices/snapshots after tracks_json merges without dropping valid memberships (ADR-0008)."""
     if not fresh_tracks:
         return
 
@@ -510,6 +689,8 @@ def upsert_release_preserving_state(
         next_cover = meta.get("cover_image_url") or existing["cover_image_url"] or ""
         next_stream = meta.get("stream_url") or existing["stream_url"] or ""
         next_entity_id = entity_id or (existing["entity_id"] or "")
+        existing_rel_date = existing["release_date"] if "release_date" in existing.keys() else ""
+        next_release_date = (meta.get("release_date") or "").strip() or (existing_rel_date or "")
 
         conn.execute(
             """
@@ -522,6 +703,7 @@ def upsert_release_preserving_state(
                    entity_id = ?,
                    stream_url = ?,
                    tracks_json = ?,
+                   release_date = ?,
                    is_starred = ?,
                    source = ?,
                    updated_at = ?
@@ -536,6 +718,7 @@ def upsert_release_preserving_state(
                 next_entity_id,
                 next_stream,
                 merged_tracks_json,
+                next_release_date,
                 derived_starred,
                 merged_source,
                 now_iso,
@@ -547,14 +730,15 @@ def upsert_release_preserving_state(
     parsed_tracks = parse_tracks_list(fresh_tracks_json)
     normalized_tracks_json = json.dumps(parsed_tracks, ensure_ascii=False)
     derived_starred = 1 if compute_starred_track_count(parsed_tracks) > 0 else 0
+    fresh_release_date = (meta.get("release_date") or "").strip()
 
     cur = conn.execute(
         """
         INSERT INTO releases (
             url, title, artist, cover_image_url, entity_type, entity_id,
-            stream_url, tracks_json, is_starred, source, iso_week, first_synced_at, updated_at
+            stream_url, tracks_json, release_date, is_starred, source, iso_week, first_synced_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         (
             clean_url,
@@ -565,6 +749,7 @@ def upsert_release_preserving_state(
             entity_id,
             meta.get("stream_url") or "",
             normalized_tracks_json,
+            fresh_release_date,
             derived_starred,
             norm_source,
             iso_week,
@@ -590,6 +775,7 @@ def backup_and_reset_database() -> str:
         conn.execute("DELETE FROM releases;")
         conn.execute("DELETE FROM sync_watermark;")
         conn.commit()
+        ensure_uncategorized_playlist(conn)
     
     logger.warning("資料庫已清空重設（保留 Gmail 驗證態）。")
     return backup_file.name

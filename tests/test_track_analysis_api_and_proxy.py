@@ -127,6 +127,7 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         self.assertEqual(
             rows[0],
             [
+                "Playlist",
                 "ISO Week",
                 "Artist",
                 "Release",
@@ -144,30 +145,31 @@ class TestTrackAnalysisApiAndProxy(unittest.TestCase):
         )
         # Strictly 1 starred track row (Submersion); unstarred Track 2, Degraded Release 2, and Release 3 excluded
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[1][0], "2026-W40")
-        self.assertEqual(rows[1][3], "1")
-        self.assertEqual(rows[1][4], "Submersion")
-        self.assertEqual(rows[1][5], "127.0")
-        self.assertEqual(rows[1][6], "8A")
-        self.assertEqual(rows[1][7], "10B")
-        self.assertEqual(rows[1][8], "4:48")
-        self.assertEqual(rows[1][9], "Yes")
-        self.assertEqual(rows[1][10], "https://bc.test/album/1")
-        self.assertEqual(rows[1][11], "2026-10-01")
+        self.assertEqual(rows[1][0], "未分類")
+        self.assertEqual(rows[1][1], "2026-W40")
+        self.assertEqual(rows[1][4], "1")
+        self.assertEqual(rows[1][5], "Submersion")
+        self.assertEqual(rows[1][6], "127.0")
+        self.assertEqual(rows[1][7], "8A")
+        self.assertEqual(rows[1][8], "10B")
+        self.assertEqual(rows[1][9], "4:48")
+        self.assertEqual(rows[1][10], "Yes")
+        self.assertEqual(rows[1][11], "https://bc.test/album/1")
+        self.assertEqual(rows[1][12], "2026-10-01")
 
-        # Musical key notation export
+        # Musical key notation export (v3.2.0 shorthand: Am / D)
         resp_mus = self.client.get("/api/export/csv?filter=starred&key_notation=musical")
         self.assertEqual(resp_mus.status_code, 200)
         rows_mus = list(csv.reader(io.StringIO(resp_mus.content.decode("utf-8-sig"))))
-        self.assertEqual(rows_mus[1][6], "A minor")
-        self.assertEqual(rows_mus[1][7], "D major")
+        self.assertEqual(rows_mus[1][7], "Am")
+        self.assertEqual(rows_mus[1][8], "D")
 
         # Full catalog export (filter=all) preserves Degraded Release placeholder row
         resp_all = self.client.get("/api/export/csv?filter=all")
         rows_all = list(csv.reader(io.StringIO(resp_all.content.decode("utf-8-sig"))))
-        degraded_rows = [r for r in rows_all[1:] if r[2] == "Vinyl Only EP"]
+        degraded_rows = [r for r in rows_all[1:] if r[3] == "Vinyl Only EP"]
         self.assertEqual(len(degraded_rows), 1)
-        self.assertEqual(degraded_rows[0][4], "(No preview tracks)")
+        self.assertEqual(degraded_rows[0][5], "(No preview tracks)")
 
         # Invalid key_notation rejected
         resp_bad = self.client.get("/api/export/csv?filter=starred&key_notation=invalid")

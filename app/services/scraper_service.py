@@ -3,6 +3,9 @@ import json
 import html
 import random
 import asyncio
+import email.utils
+from datetime import datetime
+import urllib.parse
 import httpx
 from bs4 import BeautifulSoup
 from app.config import logger
@@ -58,7 +61,90 @@ def parse_title_artist_fallback(raw_title: str, site_name: str = "") -> tuple[st
 
     return (title or "Unknown Title", artist or "Unknown Artist")
 
-async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) -> dict:
+def normalize_bandcamp_release_date(raw_val) -> str:
+    if not raw_val:
+        return ""
+    text = str(raw_val).strip()
+    if not text:
+        return ""
+    m_iso = re.match(r"^(\d{4})-(\d{2})-(\d{2})", text)
+    if m_iso:
+        try:
+            dt = datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
+            return dt.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    m_compact = re.match(r"^(\d{4})(\d{2})(\d{2})$", text)
+    if m_compact:
+        try:
+            dt = datetime(int(m_compact.group(1)), int(m_compact.group(2)), int(m_compact.group(3)))
+            return dt.strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    try:
+        dt = email.utils.parsedate_to_datetime(text)
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        pass
+    for fmt in ("%d %b %Y %H:%M:%S %Z", "%d %b %Y", "%B %d, %Y"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return ""
+
+
+def _extract_release_date_from_page(tralbum_data: dict | None, soup: BeautifulSoup) -> str:
+    candidates = []
+    if isinstance(tralbum_data, dict):
+        curr = tralbum_data.get("current")
+        if isinstance(curr, dict):
+            candidates.append(curr.get("release_date"))
+        candidates.append(tralbum_data.get("album_release_date"))
+        if isinstance(curr, dict):
+            candidates.append(curr.get("publish_date"))
+            candidates.append(curr.get("new_date"))
+
+    for cand in candidates:
+        parsed = normalize_bandcamp_release_date(cand)
+        if parsed:
+            return parsed
+
+    for ld_script in soup.find_all("script", {"type": "application/ld+json"}):
+        raw_ld = ld_script.string or ld_script.get_text() or ""
+        if not raw_ld.strip():
+            continue
+        try:
+            ld_obj = json.loads(raw_ld)
+        except Exception:
+            continue
+        items = ld_obj if isinstance(ld_obj, list) else [ld_obj]
+        for item in items:
+            if isinstance(item, dict):
+                for key in ("datePublished", "releaseDate", "dateCreated"):
+                    parsed = normalize_bandcamp_release_date(item.get(key))
+                    if parsed:
+                        return parsed
+
+    meta_pub = soup.find("meta", {"itemprop": "datePublished"}) or soup.find("meta", {"property": "music:release_date"})
+    if meta_pub and meta_pub.get("content"):
+        parsed = normalize_bandcamp_release_date(meta_pub.get("content"))
+        if parsed:
+            return parsed
+    return ""
+
+
+def _resolve_track_url(final_url: str, raw_title_link: str | None, is_single_track_page: bool = False) -> str:
+    link = str(raw_title_link or "").strip()
+    if link:
+        joined = urllib.parse.urljoin(final_url, link)
+        return canonicalize_bandcamp_url(joined)
+    if "/track/" in str(final_url or "") or is_single_track_page:
+        return canonicalize_bandcamp_url(final_url) if "/track/" in str(final_url or "") else ""
+    return ""
+
+
+async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) -> dict | None:
     clean_url = canonicalize_bandcamp_url(url)
     fallback_data = {
         "url": clean_url,
@@ -69,6 +155,7 @@ async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) 
         "entity_id": "",
         "stream_url": "",
         "tracks_json": "[]",
+        "release_date": "",
         "is_fallback": True,
     }
 
@@ -80,6 +167,9 @@ async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) 
                     resp = await client.get(clean_url)
                     if resp.status_code == 429 and raise_on_rate_limit:
                         raise BandcampRateLimitError("Bandcamp 回傳 HTTP 429 請求過多，已立即暫停擷取。")
+                    if resp.status_code in (404, 410):
+                        logger.warning(f"Bandcamp 頁面不存在或已下架 (HTTP {resp.status_code})，略過入庫: {clean_url}")
+                        return None
                     if resp.status_code != 200:
                         continue
                     
@@ -171,22 +261,33 @@ async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) 
                                         break
                             if not stream_url and t_stream:
                                 stream_url = t_stream
-                            tracks_list.append({
+                            track_url = _resolve_track_url(
+                                final_url,
+                                t.get("title_link"),
+                                is_single_track_page=(entity_type == "track" and len(trackinfo) == 1),
+                            )
+                            track_entry = {
                                 "track_num": t.get("track_num") or idx,
                                 "title": t.get("title", f"Track {idx}"),
                                 "duration": t.get("duration", 0),
                                 "stream_url": t_stream,
-                                "entity_id": str(t.get("id", ""))
-                            })
+                                "entity_id": str(t.get("id", "")),
+                            }
+                            if track_url:
+                                track_entry["track_url"] = track_url
+                            tracks_list.append(track_entry)
 
                     if not tracks_list:
-                        tracks_list.append({
+                        single_entry = {
                             "track_num": 1,
                             "title": title,
                             "duration": 0,
                             "stream_url": stream_url,
-                            "entity_id": entity_id
-                        })
+                            "entity_id": entity_id,
+                        }
+                        if "/track/" in final_url:
+                            single_entry["track_url"] = final_url
+                        tracks_list.append(single_entry)
 
                     # 備用：讀取 bc-page-properties
                     if not entity_id and meta_bc and meta_bc.get("content"):
@@ -212,6 +313,8 @@ async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) 
                                 entity_type = m_embed.group(1)
                                 entity_id = m_embed.group(2)
 
+                    release_date = _extract_release_date_from_page(tralbum_data, soup)
+
                     return {
                         "url": final_url,
                         "title": title,
@@ -220,6 +323,7 @@ async def scrape_bandcamp_metadata(url: str, raise_on_rate_limit: bool = False) 
                         "entity_type": entity_type,
                         "entity_id": entity_id,
                         "stream_url": stream_url,
+                        "release_date": release_date,
                         "tracks_json": json.dumps(tracks_list, ensure_ascii=False)
                     }
             except BandcampRateLimitError:

@@ -167,24 +167,22 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertTrue(ui.card_by_id(2)["isSelectedHighlight"])
         self.assertFalse(ui.card_by_id(2)["isActiveHighlight"])
 
-        # Clear scroll log; let 4 finish (>30s) so 4 sinks to listened section [3, 2, 4, 1] while advancing to 3
+        # Clear scroll log; let 4 finish (>30s) -> in v3.2.0 all view stays ordered by release_date/id DESC [4, 3, 2, 1] while advancing to 3
         ui.act("clear_scroll_log")
         ui.act("advance_time", ms=31000, duration=60)
         ui.act("audio_ended")
 
-        self.assertEqual([c["id"] for c in ui.state["cards"]], [3, 2, 4, 1])
+        self.assertEqual([c["id"] for c in ui.state["cards"]], [4, 3, 2, 1])
+        self.assertTrue(ui.card_by_id(4)["isChecked"])
         self.assertEqual(ui.state["audioSrc"], "https://stream.test/3.mp3")
         # Active highlight anchored on 3, Selected cursor preserved on 2, and NO scroll hijack occurred!
         self.assertTrue(ui.card_by_id(3)["isActiveHighlight"])
         self.assertTrue(ui.card_by_id(2)["isSelectedHighlight"])
         self.assertEqual(ui.state["scrollLog"], [])
 
-        # Now switch filter to Starred (excludes Active Release 3); when 3 ends, auto-advance plays first playable in view (1)
+        # Now switch filter to Starred (flat single-track Favorites view containing Release 1)
         ui.act("click_filter", filter="starred")
-        self.assertEqual([c["id"] for c in ui.state["cards"]], [1])
-        ui.act("audio_ended")
-        self.assertEqual(ui.state["audioSrc"], "https://stream.test/1.mp3")
-        self.assertTrue(ui.card_by_id(1)["isActiveHighlight"])
+        self.assertEqual([r["releaseId"] for r in ui.state["playlistTrackRows"]], [1])
 
     def test_pausing_halts_timer_while_cue_jumps_accumulate_actual_playing_seconds(self):
         """Paused idle time must not count toward 30s, while cue seeks preserve and accumulate real unpaused playback time."""
@@ -235,12 +233,11 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertEqual([c["id"] for c in ui.state["cards"]], [1])
         self.assertEqual(ui.state["audioSrc"], "https://stream.test/long.mp3")
 
-        # On 240s Long Dub, scrub to 98% and play only 5s until ended -> must NOT become Listened
+        # On 240s Long Dub, scrubbing to 98% and letting it end qualifies per SYS-02 (ended or >=80% progress)
         ui.act("seek_to_pct", pct=0.98, duration=240)
         ui.act("advance_time", ms=5000, duration=240)
         ui.act("audio_ended")
-        self.assertEqual([c["id"] for c in ui.state["cards"]], [1])
-        self.assertFalse(ui.card_by_id(1)["isChecked"])
+        self.assertTrue(ui.card_by_id(1)["isChecked"])
 
     def test_multitrack_release_requires_all_playable_tracks_audited_ignoring_locked_tracks(self):
         """Multi-track Release must not mark Listened after Track 1; promotes only when all playable (unlocked) Tracks are audited."""
@@ -274,14 +271,13 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertTrue(ep_card["tracks"][0]["isDimmed"])
         self.assertTrue(ep_card["tracks"][2]["isCurrent"])
 
-        # Rapidly sample Track 3 for 8s and advance to Track 4 -> all playable tracks [0,2,3] are now in Audition History,
-        # but Track 4 has 0s played so Release is STILL not Listened yet
-        ui.act("advance_time", ms=8000, duration=90)
+        # Complete Track 3 (31s) and advance to Track 4 -> Track 4 has 0s played so Release is STILL not Listened yet
+        ui.act("advance_time", ms=31000, duration=90)
         ui.act("click_next")
         self.assertEqual(ui.state["audioSrc"], "https://stream.test/ep4.mp3")
         self.assertFalse(ui.card_by_id(2)["isChecked"])
 
-        # Once Track 4 plays for 31s, full playable Release coverage + threshold are both met -> promotes to pending Listened!
+        # Once Track 4 plays for 31s, all playable tracks [0,2,3] meet completion threshold -> promotes immediately to Listened!
         ui.act("advance_time", ms=31000, duration=90)
         self.assertTrue(ui.card_by_id(2)["isChecked"])
         self.assertTrue(ui.state["dockChecked"])
@@ -357,7 +353,7 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertFalse(ui.state["dockChecked"])
 
     def test_follow_scroll_targets_live_mounted_card_and_shortcuts_route_by_player_state(self):
-        """Auto-advance follow-scroll must scroll the newly mounted Active Release card, and L/S/O route to Active when open vs Selected when closed."""
+        """Auto-advance follow-scroll must scroll the newly mounted Active Release card; removed O shortcut stays no-op (SYS-05)."""
         self._seed_releases([
             {"id": 3, "title": "First", "stream_url": "https://stream.test/3.mp3", "url": "https://bc.test/3"},
             {"id": 2, "title": "Second", "stream_url": "https://stream.test/2.mp3", "url": "https://bc.test/2"},
@@ -365,11 +361,11 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         ])
         ui = self._open_player_session()
 
-        # When player is closed, J selects First (3) and O/S/L target Selected Release (3)
+        # SYS-05: J selects First (3), removed single-key O does NOT open external URL
         ui.act("press_key", key="j")
         self.assertTrue(ui.card_by_id(3)["isSelectedHighlight"])
         ui.act("press_key", key="o")
-        self.assertEqual(ui.state["openedUrls"], ["https://bc.test/3"])
+        self.assertEqual(ui.state["openedUrls"], [])
 
         # Play First (3), keep cursor on 3, clear scroll log, let First archive & auto-advance to Second (2)
         ui.act("click_card", releaseId=3)
@@ -382,43 +378,40 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         self.assertEqual(len(connected_scrolls), 1)
         self.assertTrue(ui.card_by_id(2)["isSelectedHighlight"])
 
-        # While player is open on Second (2), moving cursor via J to Third (1) still routes S/O to Active Release (2)
+        # Moving cursor via J to Third (1) works; O remains unbound
         ui.act("press_key", key="j")
         self.assertTrue(ui.card_by_id(1)["isSelectedHighlight"])
         ui.act("press_key", key="o")
-        self.assertEqual(ui.state["openedUrls"][-1], "https://bc.test/2")
+        self.assertEqual(ui.state["openedUrls"], [])
 
     def test_short_track_tail_scrub_rejected_relative_seeks_accumulate_and_pending_toggle_unchecks(self):
-        """Scrubbing a <30s track to its last 2s must not promote; +/-10s seeks preserve time; toggling pending Listened unchecks & purges history."""
+        """SYS-02: Natural end / >=80% progress completes track even in background tab; +/-10s seeks preserve time; toggling Listened unchecks & purges history."""
         self._seed_releases([
             {"id": 2, "title": "Twenty Sec", "stream_url": "https://stream.test/20s.mp3", "duration": 20},
             {"id": 1, "title": "Club Tool", "stream_url": "https://stream.test/tool.mp3", "duration": 120},
         ])
         ui = self._open_player_session()
 
-        # Scrub 20s short track to 90% and play only 2s (< 10s half-duration) before ended -> must NOT become Listened!
+        # Playing 20s track to natural end marks Release 2 Listened immediately and advances to Club Tool (1)
         ui.act("click_card", releaseId=2)
         ui.act("seek_to_pct", pct=0.90, duration=20)
         ui.act("advance_time", ms=2000, duration=20)
         ui.act("audio_ended")
-        self.assertEqual([c["id"] for c in ui.state["cards"]], [2, 1])
-        self.assertFalse(ui.card_by_id(2)["isChecked"])
+        self.assertEqual([c["id"] for c in ui.state["cards"]], [1])
 
-        # Now on Club Tool (1), play 16s, click +10s and -10s relative seeks, play 15s (total 31s) while hidden -> waits until visible
+        # Now on Club Tool (1), play 16s, click +10s and -10s relative seeks, play 15s (total 31s) while tab is hidden -> completes immediately (SYS-02 background tab fix!)
         ui.act("set_duration", duration=120)
         ui.act("advance_time", ms=16000)
         ui.act("click_seek_forward")
         ui.act("click_seek_backward")
         ui.act("set_document_hidden", hidden=True)
         ui.act("advance_time", ms=15000)
-        self.assertFalse(ui.card_by_id(1)["isChecked"])
-
-        # Becoming visible immediately evaluates and promotes Club Tool to pending Listened
-        ui.act("set_document_hidden", hidden=False)
         self.assertTrue(ui.card_by_id(1)["isChecked"])
         self.assertTrue(ui.state["dockChecked"])
 
-        # Pausing and clicking Listen on pending-Listened Club Tool (id=1) must UNCHECK back to unlistened and purge 1_* while preserving other releases (2_0)
+        ui.act("set_document_hidden", hidden=False)
+
+        # Pausing and clicking Listen on Listened Club Tool (id=1) must UNCHECK back to unlistened and purge 1_* while preserving other releases (2_0)
         ui.act("click_play_pause")
         ui.act("click_dock_listen")
         self.assertFalse(ui.card_by_id(1)["isChecked"])

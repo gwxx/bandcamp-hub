@@ -45,6 +45,7 @@ class TestBrowseViewsAndListView(unittest.TestCase):
                    VALUES (3, 'https://bc.test/album/3', 'Vinyl Only Wax', 'Dorisburg', '2026-W40', 0, 1, '', '[]', NULL, NULL, '2026-10-03', '2026-10-03');"""
             )
             conn.commit()
+        init_db()
 
         from app.main import app
         self.client = TestClient(app)
@@ -70,24 +71,29 @@ class TestBrowseViewsAndListView(unittest.TestCase):
     def test_starred_filter_shows_contextual_csv_export_button_with_active_key_notation(self):
         s = self._new_session()
         st_init = s.act("click_filter", filter="unlistened")
-        self.assertFalse(st_init["starredExportBarVisible"])
+        self.assertFalse(st_init["sidebarPlaylistsPanelVisible"])
 
         st_all = s.act("click_filter", filter="all")
-        self.assertFalse(st_all["starredExportBarVisible"])
+        self.assertFalse(st_all["sidebarPlaylistsPanelVisible"])
 
         st_starred = s.act("click_filter", filter="starred")
-        self.assertTrue(st_starred["starredExportBarVisible"])
+        self.assertTrue(st_starred["sidebarPlaylistsPanelVisible"])
+        self.assertFalse(st_starred["hasStarredExportBar"])
 
-        st_exp_camelot = s.act("click_starred_export_csv")
-        self.assertEqual(st_exp_camelot["locationHref"], "/api/export/csv?filter=starred&key_notation=camelot")
+        s.act("click_sidebar_export_playlists")
+        st_exp_camelot = s.act("click_export_confirm")
+        self.assertIn("/api/export/csv?playlist_ids=", st_exp_camelot["locationHref"])
+        self.assertIn("key_notation=camelot", st_exp_camelot["locationHref"])
 
         s.act("toggle_key_notation")
-        st_exp_musical = s.act("click_starred_export_csv")
-        self.assertEqual(st_exp_musical["locationHref"], "/api/export/csv?filter=starred&key_notation=musical")
+        s.act("click_sidebar_export_playlists")
+        st_exp_musical = s.act("click_export_confirm")
+        self.assertIn("/api/export/csv?playlist_ids=", st_exp_musical["locationHref"])
+        self.assertIn("key_notation=musical", st_exp_musical["locationHref"])
         self.assertFalse(st_exp_musical["hasSettingsExportBtn"])
 
         st_back = s.act("click_filter", filter="unlistened")
-        self.assertFalse(st_back["starredExportBarVisible"])
+        self.assertFalse(st_back["sidebarPlaylistsPanelVisible"])
 
     @patch("httpx.AsyncClient")
     def test_card_view_inline_track_meta_live_notation_widescreen_layout_and_arrow_keys(self, mock_client_cls):
@@ -171,13 +177,13 @@ class TestBrowseViewsAndListView(unittest.TestCase):
         self.assertEqual(st_list["localStorageSnapshot"].get("bc_hub_view_mode"), "list")
         self.assertEqual(len(st_list["listReleases"]), 3)
 
-        # Applies across all 3 filters (all / starred / unlistened) while preserving Starred export bar
+        # ⭐ Favorites view uses flat single-track table (hides viewModeSwitcher & ISO weeks); unlistened/all preserve List View
         st_starred = s.act("click_filter", filter="starred")
-        self.assertEqual(st_starred["browseViewMode"], "list")
-        self.assertTrue(st_starred["starredExportBarVisible"])
-        self.assertEqual({r["id"] for r in st_starred["listReleases"]}, {1, 3})
+        self.assertFalse(st_starred["viewModeSwitcherVisible"])
+        self.assertEqual({r["releaseId"] for r in st_starred["playlistTrackRows"]}, {1})
 
         st_all = s.act("click_filter", filter="all")
+        self.assertTrue(st_all["viewModeSwitcherVisible"])
         self.assertEqual(st_all["browseViewMode"], "list")
         self.assertEqual(len(st_all["listReleases"]), 3)
 
@@ -302,33 +308,28 @@ class TestBrowseViewsAndListView(unittest.TestCase):
         self.assertIn("10B", t_opening["k1Tooltip"])
         self.assertTrue(t_opening["hasWaveform"])
 
-        # Toggle global key notation -> primary KEY updates live to Musical (Am) and tooltip keeps alternate ref
+        # Toggle global key notation -> primary KEY updates live to shorthand Musical (Am) and tooltip keeps alternate ref
         st_mus = s.act("toggle_key_notation")
         r1_mus = [r for r in st_mus["listReleases"] if r["id"] == 1][0]
         t_mus = [t for t in r1_mus["tracks"] if t["origIdx"] == 1][0]
         self.assertEqual(t_mus["k1Text"], "Am")
-        self.assertIn("10B (D major)", t_mus["k1Tooltip"])
+        self.assertIn("D (10B)", t_mus["k1Tooltip"])
 
-        # Enter key in List View toggles expand/collapse on Selected Release instead of playing
+        # SYS-05: Global Enter shortcut is removed (mouse click still expands/collapses)
         st_up = s.act("press_key", key="ArrowUp")
         r2_sel = [r for r in st_up["listReleases"] if r["id"] == 2][0]
         self.assertTrue(r2_sel["isSelectedHighlight"])
         self.assertFalse(r2_sel["isExpanded"])
 
-        st_enter_expand = s.act("press_key", key="Enter")
-        r2_after_enter = [r for r in st_enter_expand["listReleases"] if r["id"] == 2][0]
-        self.assertTrue(r2_after_enter["isExpanded"])
-        self.assertFalse(r2_after_enter["isActiveHighlight"], "Enter in List View must expand, not play")
+        st_enter_noop = s.act("press_key", key="Enter")
+        r2_after_enter = [r for r in st_enter_noop["listReleases"] if r["id"] == 2][0]
+        self.assertFalse(r2_after_enter["isExpanded"])
+        self.assertFalse(r2_after_enter["isActiveHighlight"])
 
-        st_enter_collapse = s.act("press_key", key="Enter")
-        r2_after_collapse = [r for r in st_enter_collapse["listReleases"] if r["id"] == 2][0]
-        self.assertFalse(r2_after_collapse["isExpanded"])
-
-        # Switch to Card View -> Enter plays Selected Release (Release 2)
-        s.act("click_view_card")
-        st_card_enter = s.act("press_key", key="Enter")
-        card2 = [c for c in st_card_enter["cards"] if c["id"] == 2][0]
-        self.assertTrue(card2["isActiveHighlight"])
+        st_click_expand = s.act("click_list_expand", releaseId=2)
+        self.assertTrue([r for r in st_click_expand["listReleases"] if r["id"] == 2][0]["isExpanded"])
+        st_click_collapse = s.act("click_list_expand", releaseId=2)
+        self.assertFalse([r for r in st_click_collapse["listReleases"] if r["id"] == 2][0]["isExpanded"])
 
     def test_list_view_mini_waveform_draws_three_bands_supports_click_seek_and_active_playhead(self):
         from app.database import get_db_connection

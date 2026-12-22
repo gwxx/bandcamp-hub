@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_httpx_client_factory
 
 
-WF_SAMPLE = {"low": [120, 180, 200, 140], "mid": [90, 130, 150, 110], "high": [50, 80, 90, 60]}
+WF_SAMPLE = {"v": 2, "low": [120, 180, 200, 140], "mid": [90, 130, 150, 110], "high": [50, 80, 90, 60]}
 
 
 class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
@@ -210,7 +210,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertEqual(r1_exp["tracks"][0]["bpmText"], "128")
         self.assertEqual(r1_exp["tracks"][0]["k1Text"], "Am")
         self.assertFalse(r1_exp["tracks"][0]["hasK2Pill"])
-        self.assertIn("10B (D major)", r1_exp["tracks"][0]["k1Tooltip"])
+        self.assertIn("D (10B)", r1_exp["tracks"][0]["k1Tooltip"])
 
     @patch("httpx.AsyncClient")
     def test_multitrack_unanalyzed_track_does_not_inherit_release_bpm_in_controls(self, mock_client_cls):
@@ -654,14 +654,14 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_kb = s.act("press_key", key="ArrowDown")  # crosses into 4 (W48)
         self.assertEqual(st_kb["activeSidebarWeek"], "2026-W48")
 
-        # Switching to starred filter (only W49 and W01 remain) clears any active click-lock so subsequent scrolls follow Scroll-Spy
+        # Switching to all filter clears any active click-lock so subsequent scrolls follow Scroll-Spy
         s.act("click_sidebar_week", week="2026-W48")  # arms 650ms click-lock on W48
         s.act("scroll_window", scrollY=0)
-        st_star = s.act("click_filter", filter="starred")
-        self.assertEqual(st_star["activeSidebarWeek"], "2026-W49")
+        st_all = s.act("click_filter", filter="all")
+        self.assertEqual(st_all["activeSidebarWeek"], "2026-W49")
         # Scroll within the original 650ms window -> must NOT snap back to stale clicked W48!
-        st_star_scroll = s.act("scroll_window", scrollY=1260)
-        self.assertEqual(st_star_scroll["activeSidebarWeek"], "2026-W01")
+        st_all_scroll = s.act("scroll_window", scrollY=1260)
+        self.assertEqual(st_all_scroll["activeSidebarWeek"], "2026-W01")
 
         # Empty search result clears active week cleanly without error
         st_empty = s.act("set_search", query="NON_EXISTENT_XYZ_999")

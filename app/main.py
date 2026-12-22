@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from app.config import STATIC_DIR, TEMPLATES_DIR
+from app.config import APP_VERSION, STATIC_DIR, TEMPLATES_DIR
 from app.database import init_db
 from app.routers.api import router as api_router
 
@@ -13,7 +13,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Bandcamp-Hub", version="3.1.0", lifespan=lifespan)
+app = FastAPI(title="Bandcamp-Hub", version=APP_VERSION, lifespan=lifespan)
 
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -24,4 +24,4 @@ app.include_router(api_router)
 
 @app.get("/")
 def index(request: Request):
-    return templates.TemplateResponse(request, "index.html")
+    return templates.TemplateResponse(request, "index.html", {"app_version": APP_VERSION})

@@ -17,8 +17,12 @@ A calendar week identifier (`YYYY-Www`) assigned once upon initial ingestion fro
 _Avoid_: Release Week, Batch, Cohort, Date Group
 
 **Story Timestamp**:
-The calendar timestamp when an artist or label published a discovery event to the user's personal Bandcamp Feed, distinct from the **Release**'s original publish date and used both to bound Feed date-range scans and to assign initial **ISO Week** membership.
+The calendar timestamp when an artist or label published a discovery event to the user's personal Bandcamp Feed, distinct from the **Release Date** and used both to bound Feed date-range scans and to assign initial **ISO Week** membership.
 _Avoid_: Album Release Date, Publish Date, Post Time
+
+**Release Date**:
+The official publication calendar date (`YYYY-MM-DD`) of a **Release** on Bandcamp, surfaced on browse views and used to order **Releases** from newest to oldest within each **ISO Week**.
+_Avoid_: Sync Date, Story Date, Ingestion Date
 
 **Sync Watermark**:
 The high-water Unix timestamp of the most recent successfully processed Gmail notification, used as a query boundary to fetch only incremental new notifications.
@@ -31,15 +35,19 @@ _Avoid_: Channel, Origin, Provider, Tag
 ## User States & Actions
 
 **Listened**:
-A binary status indicating whether the user has audited/reviewed a **Release**; promoted manually, automatically once every playable **Track** in the **Release** has entered **Audition History** and met the audition threshold, or implicitly when starring the sole **Track** of a single-track **Release** (starring a **Track** in a multi-track **Release** does not auto-promote **Listened**).
+A binary status indicating whether the user has audited/reviewed a **Release**; promoted manually, automatically persisted once every playable **Track** in the **Release** has met the track completion threshold (natural end, 80% progress, or 30 seconds of accumulated playback regardless of tab focus), or implicitly when starring the sole **Track** of a single-track **Release** (starring a **Track** in a multi-track **Release** does not auto-promote **Listened**).
 _Avoid_: Played, Read, Seen, Completed
 
 **Starred**:
-A **Track**-level favorite marker and master collection indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference, acting as the superset of all **Playlist** memberships; starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, while unstarring always retains **Listened**.
+A **Track**-level favorite marker and master collection (`+` to add, `✓` to remove) indicating the user selected an individual **Track** (including named unplayable **Tracks**, excluding trackless **Degraded Releases**) for purchase, DJ sets, or future reference, acting as the superset of all **Playlist** memberships; newly **Starred** **Tracks** enter the **Uncategorized Playlist** until assigned to a custom **Playlist**, starring the sole **Track** of a single-track **Release** promotes the parent **Release** to **Listened**, and unstarring removes the **Track** from all **Playlists** while retaining **Listened**.
 _Avoid_: Favorited, Bookmarked, Liked, Saved, Release Star
 
+**Uncategorized Playlist**:
+The permanent, system-managed default **Playlist**（「未分類」, non-renamable and non-deletable) that holds **Starred** **Tracks** not currently assigned to any custom **Playlist**; **Tracks** leave it automatically when added to any custom **Playlist** and return to it automatically when removed from their last custom **Playlist** while remaining **Starred**.
+_Avoid_: Orphan Tracks, Default Folder, Inbox Crate
+
 **Playlist**:
-A user-named, ordered sub-collection of **Starred** **Tracks** (unique per **Playlist**, with many-to-many membership across **Playlists**) curated for cross-**Release** sequential audition and targeted **Starred Export**.
+An ordered sub-collection of **Starred** **Tracks** (unique per **Playlist**, with many-to-many membership across custom **Playlists** and user-defined ordering both of **Tracks** within each **Playlist** and of custom **Playlists** in navigation) curated for cross-**Release** sequential audition and multi-playlist **Starred Export**.
 _Avoid_: Folder, Crate, Tag, Album List, Song List
 
 **Weekly Digest**:
@@ -65,7 +73,7 @@ The real-time playback tempo after applying the pitch multiplier (`0.80x ~ 1.20x
 _Avoid_: Current BPM, Altered Speed, Staged Tempo
 
 **Dual Key (`K1` / `K2`)**:
-The primary (`K1`) and secondary alternate (`K2`) tonal center estimates for a **Track**, persisted in canonical Camelot notation (`1A–12B`) with optional musical key display (`A minor`, `D major`) and per-key confidence indicators (`high`, `medium`, `low`); browse views and track tables surface only the primary key to avoid ambiguity, while the alternate candidate appears as a muted suggestion in the **Floating Deck** until the primary key is manually locked.
+The primary (`K1`) and secondary alternate (`K2`) tonal center estimates for a **Track**, persisted in canonical Camelot notation (`1A–12B`) with optional shorthand musical key display (`Am`, `C`) and per-key confidence indicators (`high`, `medium`, `low`); browse views and track tables surface only the primary key to avoid ambiguity, while the alternate candidate appears as a muted suggestion in the **Floating Deck** until the primary key is manually locked.
 _Avoid_: Chord, Pitch Class, Single Key
 
 **Analysis Completeness**:
@@ -99,7 +107,7 @@ The expandable, Rekordbox-inspired tabular browsing layout listing **Releases** 
 _Avoid_: Table View, Compact Mode, Track Sheet
 
 **Starred Export**:
-A UTF-8 CSV (`.csv`) export of either all **Starred** **Tracks** or a selected **Playlist**'s **Tracks** (one row per **Track**), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
+A UTF-8 CSV (`.csv`) export of **Tracks** across one or more user-selected **Playlists** (including the **Uncategorized Playlist**, emitting one row per **Playlist** membership in **Playlist** order with the **Playlist** name column), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
 _Avoid_: Favorite Download, Excel Dump
 
 

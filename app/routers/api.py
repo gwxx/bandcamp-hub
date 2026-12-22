@@ -1,4 +1,6 @@
+import asyncio
 import io
+import random
 import re
 import csv
 import json
@@ -11,9 +13,12 @@ from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH  # noqa: F401 (patched by test fixtures)
 from app.database import (
+    UNCATEGORIZED_PLAYLIST_NORMALIZED,
     backup_and_reset_database,
     build_synthetic_single_track,
     compact_playlist_positions,
+    enforce_track_uncategorized_invariant,
+    ensure_uncategorized_playlist,
     get_db_connection,
     get_track_playlist_map,
     merge_tracks_json_preserving_metadata,
@@ -28,28 +33,31 @@ from app.services.gmail_service import get_oauth_flow, get_credentials, disconne
 from app.services import bandcamp_auth_service
 from app.services import bandcamp_feed_service
 from app.services.sync_pipeline import run_sync_pipeline
-from app.services.scraper_service import scrape_bandcamp_metadata
+from app.services.scraper_service import BandcampRateLimitError, scrape_bandcamp_metadata
+from app.services.bandcamp_url_utils import is_fallback_scrape_meta
 
 router = APIRouter(prefix="/api")
 
 VALID_CAMELOT_RE = re.compile(r"^(?:[1-9]|1[0-2])[AB]$")
 CAMELOT_TO_MUSICAL = {
-    "1A": "Ab minor",  "1B": "B major",
-    "2A": "Eb minor",  "2B": "F# major",
-    "3A": "Bb minor",  "3B": "Db major",
-    "4A": "F minor",   "4B": "Ab major",
-    "5A": "C minor",   "5B": "Eb major",
-    "6A": "G minor",   "6B": "Bb major",
-    "7A": "D minor",   "7B": "F major",
-    "8A": "A minor",   "8B": "C major",
-    "9A": "E minor",   "9B": "G major",
-    "10A": "B minor",  "10B": "D major",
-    "11A": "F# minor", "11B": "A major",
-    "12A": "C# minor", "12B": "E major",
+    "1A": "Abm",  "1B": "B",
+    "2A": "Ebm",  "2B": "F#",
+    "3A": "Bbm",  "3B": "Db",
+    "4A": "Fm",   "4B": "Ab",
+    "5A": "Cm",   "5B": "Eb",
+    "6A": "Gm",   "6B": "Bb",
+    "7A": "Dm",   "7B": "F",
+    "8A": "Am",   "8B": "C",
+    "9A": "Em",   "9B": "G",
+    "10A": "Bm",  "10B": "D",
+    "11A": "F#m", "11B": "A",
+    "12A": "C#m", "12B": "E",
 }
 VALID_CONFIDENCE = {"high", "medium", "low"}
 VALID_ANALYSIS_STATUS = {"complete", "partial", "failed", "pending"}
 MAX_WAVEFORM_BUCKETS = 512
+BACKFILL_DATE_JITTER_RANGE = (1.5, 2.5)
+BACKFILL_DATE_LOCK = asyncio.Lock()
 
 def get_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -125,6 +133,10 @@ class TrackAnalysisUpdateRequest(BaseModel):
         if self.waveform is not None:
             if not isinstance(self.waveform, dict):
                 raise HTTPException(status_code=400, detail="波形格式不正確")
+            if "v" in self.waveform and self.waveform["v"] is not None:
+                v_val = self.waveform["v"]
+                if isinstance(v_val, bool) or not isinstance(v_val, int) or v_val < 1:
+                    raise HTTPException(status_code=400, detail="波形版本號必須為正整數")
             for band in ("low", "mid", "high"):
                 arr = self.waveform.get(band)
                 if not isinstance(arr, list) or len(arr) > MAX_WAVEFORM_BUCKETS:
@@ -364,7 +376,7 @@ def get_releases(
             keyword = f"%{q.strip()}%"
             params.extend([keyword, keyword])
             
-        sql += " ORDER BY iso_week DESC, is_listened ASC, id DESC"
+        sql += " ORDER BY iso_week DESC, CASE WHEN release_date IS NULL OR release_date = '' THEN 1 ELSE 0 END ASC, release_date DESC, id DESC"
         cur.execute(sql, params)
         rows = [dict(r) for r in cur.fetchall()]
         playlist_map = get_track_playlist_map(conn, [int(r["id"]) for r in rows])
@@ -397,15 +409,22 @@ def get_releases(
         "displayed_weeks": len(result)
     }
 
+class ListenedUpdateRequest(BaseModel):
+    is_listened: bool | None = None
+
+
 @router.patch("/releases/{release_id}/listened")
-def toggle_listened(release_id: int):
+def toggle_listened(release_id: int, payload: ListenedUpdateRequest | None = None):
     with get_db_connection() as conn:
         cur = conn.cursor()
         cur.execute("SELECT is_listened, is_starred FROM releases WHERE id = ?;", (release_id,))
         row = cur.fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Release not found")
-        new_listened = 1 - row["is_listened"]
+        if payload is not None and payload.is_listened is not None:
+            new_listened = 1 if payload.is_listened else 0
+        else:
+            new_listened = 1 - row["is_listened"]
         now_iso = get_now_iso()
         # ADR 0005: Marking as unlistened retains starred tracks and derived is_starred
         conn.execute("UPDATE releases SET is_listened = ?, updated_at = ? WHERE id = ?;", (new_listened, now_iso, release_id))
@@ -431,6 +450,14 @@ class PlaylistTrackAddRequest(BaseModel):
 
 class PlaylistReorderRequest(BaseModel):
     item_ids: list[int]
+
+
+class PlaylistsOrderRequest(BaseModel):
+    playlist_ids: list[int]
+
+
+class TrackPlaylistsSetRequest(BaseModel):
+    playlist_ids: list[int]
 
 
 def _attach_playlist_ids_to_tracks(
@@ -478,17 +505,20 @@ def _compute_playlist_track_counts(conn, playlist_id: int | None = None) -> dict
     return {pid: (pair[0], pair[1]) for pid, pair in counts.items()}
 
 
-def _build_playlist_summary_rows(conn) -> list[dict]:
+def _build_playlist_summary_rows(conn) -> tuple[list[dict], int]:
+    uncat_id = ensure_uncategorized_playlist(conn)
     playlist_rows = conn.execute(
-        "SELECT id, name, created_at, updated_at FROM playlists ORDER BY created_at DESC, id DESC;"
+        "SELECT id, name, is_system, position, created_at, updated_at FROM playlists ORDER BY is_system DESC, position ASC, id ASC;"
     ).fetchall()
     if not playlist_rows:
-        return []
+        return [], uncat_id
     counts = _compute_playlist_track_counts(conn)
-    return [
+    rows = [
         {
             "id": int(pr["id"]),
             "name": pr["name"],
+            "is_system": bool(pr["is_system"]),
+            "position": int(pr["position"]),
             "track_count": counts.get(int(pr["id"]), (0, 0))[0],
             "playable_track_count": counts.get(int(pr["id"]), (0, 0))[1],
             "created_at": pr["created_at"],
@@ -496,6 +526,7 @@ def _build_playlist_summary_rows(conn) -> list[dict]:
         }
         for pr in playlist_rows
     ]
+    return rows, uncat_id
 
 
 def _get_single_playlist_counts(conn, playlist_id: int) -> tuple[int, int]:
@@ -561,9 +592,18 @@ def _apply_track_star_update(
     )
 
     removed_playlist_ids: list[int] = []
-    # ADR 0007: Unstarring a Track cascades removal from all Playlists while retaining Listened.
+    # ADR 0008: Starring enters Uncategorized if no custom playlist; unstarring cascades removal from all playlists.
     if current_starred and not next_track_starred:
         removed_playlist_ids = remove_track_from_all_playlists(conn, int(row["id"]), track_index)
+    elif next_track_starred:
+        enforce_track_uncategorized_invariant(
+            conn,
+            int(row["id"]),
+            track_index,
+            is_starred=True,
+            track_obj=updated_tracks[track_index],
+            added_at=now_iso,
+        )
 
     if commit:
         conn.commit()
@@ -587,9 +627,13 @@ def _apply_track_star_update(
 def list_playlists(response: Response):
     response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     with get_db_connection() as conn:
-        playlists = _build_playlist_summary_rows(conn)
+        playlists, uncat_id = _build_playlist_summary_rows(conn)
         total_starred_tracks = _compute_total_starred_tracks_count(conn)
-    return {"playlists": playlists, "total_starred_tracks": total_starred_tracks}
+    return {
+        "playlists": playlists,
+        "uncategorized_playlist_id": uncat_id,
+        "total_starred_tracks": total_starred_tracks,
+    }
 
 
 @router.post("/playlists", status_code=201)
@@ -599,19 +643,27 @@ def create_playlist(payload: PlaylistCreateRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    if norm_name == UNCATEGORIZED_PLAYLIST_NORMALIZED:
+        raise HTTPException(status_code=409, detail=f"播放清單「{clean_name}」為系統預設名稱，請使用其他名稱")
+
     now_iso = get_now_iso()
     with get_db_connection() as conn:
+        ensure_uncategorized_playlist(conn)
         existing = conn.execute(
             "SELECT id FROM playlists WHERE name_normalized = ?;",
             (norm_name,),
         ).fetchone()
         if existing:
             raise HTTPException(status_code=409, detail=f"播放清單「{clean_name}」已存在")
+        max_pos_row = conn.execute(
+            "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlists WHERE is_system = 0;"
+        ).fetchone()
+        next_pos = int(max_pos_row["max_pos"]) + 1
         try:
             cur = conn.execute(
-                """INSERT INTO playlists (name, name_normalized, created_at, updated_at)
-                   VALUES (?, ?, ?, ?);""",
-                (clean_name, norm_name, now_iso, now_iso),
+                """INSERT INTO playlists (name, name_normalized, is_system, position, created_at, updated_at)
+                   VALUES (?, ?, 0, ?, ?, ?);""",
+                (clean_name, norm_name, next_pos, now_iso, now_iso),
             )
             conn.commit()
         except sqlite3.IntegrityError:
@@ -623,6 +675,8 @@ def create_playlist(payload: PlaylistCreateRequest):
         "playlist": {
             "id": new_id,
             "name": clean_name,
+            "is_system": False,
+            "position": next_pos,
             "track_count": 0,
             "playable_track_count": 0,
             "created_at": now_iso,
@@ -633,7 +687,7 @@ def create_playlist(payload: PlaylistCreateRequest):
 
 def _build_playlist_detail_payload(conn, playlist_id: int) -> dict:
     pl_row = conn.execute(
-        "SELECT id, name, created_at, updated_at FROM playlists WHERE id = ?;",
+        "SELECT id, name, is_system, position, created_at, updated_at FROM playlists WHERE id = ?;",
         (playlist_id,),
     ).fetchone()
     if not pl_row:
@@ -642,7 +696,7 @@ def _build_playlist_detail_payload(conn, playlist_id: int) -> dict:
     joined_rows = conn.execute(
         """SELECT pt.id AS item_id, pt.position, pt.added_at, pt.release_id, pt.track_index,
                   r.id AS r_id, r.url, r.title, r.artist, r.cover_image_url, r.entity_type,
-                  r.entity_id, r.stream_url, r.tracks_json, r.bpm, r.key, r.iso_week,
+                  r.entity_id, r.stream_url, r.tracks_json, r.bpm, r.key, r.iso_week, r.release_date,
                   r.is_listened, r.is_starred, r.source, r.first_synced_at, r.updated_at AS r_updated_at
            FROM playlist_tracks pt
            JOIN releases r ON r.id = pt.release_id
@@ -674,6 +728,7 @@ def _build_playlist_detail_payload(conn, playlist_id: int) -> dict:
                 "bpm": jr["bpm"],
                 "key": jr["key"],
                 "iso_week": jr["iso_week"],
+                "release_date": jr["release_date"],
                 "is_listened": jr["is_listened"],
                 "is_starred": jr["is_starred"],
                 "source": normalize_release_source(jr["source"]),
@@ -709,6 +764,8 @@ def _build_playlist_detail_payload(conn, playlist_id: int) -> dict:
         "playlist": {
             "id": int(pl_row["id"]),
             "name": pl_row["name"],
+            "is_system": bool(pl_row["is_system"]),
+            "position": int(pl_row["position"]),
             "track_count": len(items),
             "playable_track_count": playable_count,
             "created_at": pl_row["created_at"],
@@ -716,6 +773,143 @@ def _build_playlist_detail_payload(conn, playlist_id: int) -> dict:
         },
         "items": items,
     }
+
+
+def _build_all_starred_detail_payload(conn) -> dict:
+    uncat_id = ensure_uncategorized_playlist(conn)
+    rel_rows = conn.execute(
+        """SELECT id, url, title, artist, cover_image_url, entity_type, entity_id,
+                  stream_url, tracks_json, bpm, key, iso_week, release_date,
+                  is_listened, is_starred, source, first_synced_at, updated_at
+           FROM releases
+           WHERE is_starred = 1
+           ORDER BY id DESC;"""
+    ).fetchall()
+    if not rel_rows:
+        return {
+            "playlist": {
+                "id": None,
+                "name": "全部收藏",
+                "is_system": True,
+                "is_all_starred": True,
+                "position": -1,
+                "track_count": 0,
+                "playable_track_count": 0,
+                "uncategorized_playlist_id": uncat_id,
+            },
+            "items": [],
+        }
+
+    release_ids = [int(r["id"]) for r in rel_rows]
+    playlist_map = get_track_playlist_map(conn, release_ids)
+    placeholders = ",".join("?" for _ in release_ids)
+    added_rows = conn.execute(
+        f"""SELECT release_id, track_index, MIN(added_at) AS earliest_added_at
+            FROM playlist_tracks
+            WHERE release_id IN ({placeholders})
+            GROUP BY release_id, track_index;""",
+        release_ids,
+    ).fetchall()
+    earliest_map = {
+        (int(ar["release_id"]), int(ar["track_index"])): ar["earliest_added_at"]
+        for ar in added_rows
+    }
+
+    items = []
+    playable_count = 0
+    for r in rel_rows:
+        rid = int(r["id"])
+        rel_dict = {
+            "id": rid,
+            "url": r["url"],
+            "title": r["title"],
+            "artist": r["artist"],
+            "cover_image_url": r["cover_image_url"],
+            "entity_type": r["entity_type"],
+            "entity_id": r["entity_id"],
+            "stream_url": r["stream_url"],
+            "tracks_json": r["tracks_json"],
+            "bpm": r["bpm"],
+            "key": r["key"],
+            "iso_week": r["iso_week"],
+            "release_date": r["release_date"],
+            "is_listened": r["is_listened"],
+            "is_starred": r["is_starred"],
+            "source": normalize_release_source(r["source"]),
+            "first_synced_at": r["first_synced_at"],
+            "updated_at": r["updated_at"],
+        }
+        raw_tracks = parse_release_tracks(rel_dict)
+        rel_dict["tracks"] = _attach_playlist_ids_to_tracks(raw_tracks, rid, playlist_map)
+        rel_dict["starred_track_count"] = compute_starred_track_count(rel_dict["tracks"])
+        rel_dict["analysis_completeness"] = compute_release_completeness(
+            rel_dict["tracks"], legacy_bpm=rel_dict.get("bpm"), legacy_key=rel_dict.get("key")
+        )
+        has_explicit_track_stars = compute_starred_track_count(rel_dict["tracks"]) > 0
+        for tidx, tr in enumerate(rel_dict["tracks"]):
+            if not isinstance(tr, dict):
+                continue
+            if has_explicit_track_stars and not bool(tr.get("is_starred")):
+                continue
+            if tr.get("stream_url"):
+                playable_count += 1
+            added_at = earliest_map.get((rid, tidx)) or rel_dict["first_synced_at"] or ""
+            items.append({
+                "item_id": -(rid * 10000 + tidx + 1),
+                "position": 0,
+                "added_at": added_at,
+                "release_id": rid,
+                "track_index": tidx,
+                "track": tr,
+                "release": rel_dict,
+            })
+
+    items.sort(key=lambda it: (str(it.get("added_at") or ""), int(it["release_id"]), -int(it["track_index"])), reverse=True)
+    for pos, it in enumerate(items):
+        it["position"] = pos
+
+    return {
+        "playlist": {
+            "id": None,
+            "name": "全部收藏",
+            "is_system": True,
+            "is_all_starred": True,
+            "position": -1,
+            "track_count": len(items),
+            "playable_track_count": playable_count,
+            "uncategorized_playlist_id": uncat_id,
+        },
+        "items": items,
+    }
+
+
+@router.get("/playlists/all-starred")
+def get_all_starred_tracks(response: Response):
+    response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    with get_db_connection() as conn:
+        return _build_all_starred_detail_payload(conn)
+
+
+@router.put("/playlists/order")
+def reorder_custom_playlists(payload: PlaylistsOrderRequest):
+    now_iso = get_now_iso()
+    with get_db_connection() as conn:
+        ensure_uncategorized_playlist(conn)
+        existing_rows = conn.execute(
+            "SELECT id FROM playlists WHERE is_system = 0;"
+        ).fetchall()
+        existing_ids = {int(r["id"]) for r in existing_rows}
+        requested = [int(x) for x in (payload.playlist_ids or [])]
+        if len(requested) != len(existing_ids) or len(set(requested)) != len(existing_ids) or set(requested) != existing_ids:
+            raise HTTPException(status_code=400, detail="排序清單必須完整包含所有自訂播放清單且不可重複或包含系統清單")
+
+        for pos, pid in enumerate(requested, start=1):
+            conn.execute(
+                "UPDATE playlists SET position = ?, updated_at = ? WHERE id = ? AND is_system = 0;",
+                (pos, now_iso, pid),
+            )
+        conn.commit()
+    return {"status": "ok", "playlist_ids": requested}
 
 
 @router.get("/playlists/{playlist_id}")
@@ -735,11 +929,15 @@ def rename_playlist(playlist_id: int, payload: PlaylistUpdateRequest):
     now_iso = get_now_iso()
     with get_db_connection() as conn:
         existing = conn.execute(
-            "SELECT id, created_at FROM playlists WHERE id = ?;",
+            "SELECT id, is_system, position, created_at FROM playlists WHERE id = ?;",
             (playlist_id,),
         ).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="找不到指定的播放清單")
+        if existing["is_system"]:
+            raise HTTPException(status_code=400, detail="系統預設「未分類」清單不可重新命名")
+        if norm_name == UNCATEGORIZED_PLAYLIST_NORMALIZED:
+            raise HTTPException(status_code=409, detail=f"播放清單「{clean_name}」為系統預設名稱")
 
         conflict = conn.execute(
             "SELECT id FROM playlists WHERE name_normalized = ? AND id != ?;",
@@ -760,6 +958,8 @@ def rename_playlist(playlist_id: int, payload: PlaylistUpdateRequest):
         "playlist": {
             "id": playlist_id,
             "name": clean_name,
+            "is_system": False,
+            "position": int(existing["position"]),
             "track_count": track_count,
             "playable_track_count": playable_track_count,
             "created_at": existing["created_at"],
@@ -770,12 +970,38 @@ def rename_playlist(playlist_id: int, payload: PlaylistUpdateRequest):
 
 @router.delete("/playlists/{playlist_id}")
 def delete_playlist(playlist_id: int):
+    now_iso = get_now_iso()
     with get_db_connection() as conn:
-        existing = conn.execute("SELECT id FROM playlists WHERE id = ?;", (playlist_id,)).fetchone()
+        existing = conn.execute("SELECT id, is_system FROM playlists WHERE id = ?;", (playlist_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="找不到指定的播放清單")
-        # ADR 0007: Deleting a Playlist removes only the container and memberships, retaining Starred on all Tracks.
+        if existing["is_system"]:
+            raise HTTPException(status_code=400, detail="系統預設「未分類」清單不可刪除")
+
+        # ADR 0008: Tracks belonging only to this deleted custom Playlist return to Uncategorized while staying Starred.
+        affected_tracks = conn.execute(
+            "SELECT release_id, track_index, added_at FROM playlist_tracks WHERE playlist_id = ? ORDER BY position ASC, id ASC;",
+            (playlist_id,),
+        ).fetchall()
         conn.execute("DELETE FROM playlists WHERE id = ?;", (playlist_id,))
+
+        rel_cache: dict[int, list[dict]] = {}
+        for row in affected_tracks:
+            rid = int(row["release_id"])
+            tidx = int(row["track_index"])
+            if rid not in rel_cache:
+                rel_row = conn.execute("SELECT title, stream_url, entity_id, tracks_json, is_starred FROM releases WHERE id = ?;", (rid,)).fetchone()
+                rel_cache[rid] = parse_release_tracks(rel_row) if rel_row else []
+            tracks = rel_cache[rid]
+            if 0 <= tidx < len(tracks) and isinstance(tracks[tidx], dict) and bool(tracks[tidx].get("is_starred")):
+                enforce_track_uncategorized_invariant(
+                    conn,
+                    rid,
+                    tidx,
+                    is_starred=True,
+                    track_obj=tracks[tidx],
+                    added_at=row["added_at"] or now_iso,
+                )
         conn.commit()
     return {"status": "ok", "deleted_playlist_id": playlist_id}
 
@@ -784,17 +1010,38 @@ def delete_playlist(playlist_id: int):
 def remove_track_from_playlist(playlist_id: int, item_id: int):
     now_iso = get_now_iso()
     with get_db_connection() as conn:
+        pl_row = conn.execute("SELECT id, is_system FROM playlists WHERE id = ?;", (playlist_id,)).fetchone()
+        if not pl_row:
+            raise HTTPException(status_code=404, detail="找不到指定的播放清單")
         item_row = conn.execute(
-            "SELECT id, release_id, track_index FROM playlist_tracks WHERE id = ? AND playlist_id = ?;",
+            "SELECT id, release_id, track_index, added_at FROM playlist_tracks WHERE id = ? AND playlist_id = ?;",
             (item_id, playlist_id),
         ).fetchone()
         if not item_row:
             raise HTTPException(status_code=404, detail="找不到指定的播放清單項目")
         release_id = int(item_row["release_id"])
         track_index = int(item_row["track_index"])
-        # ADR 0007: Removing a Track from a Playlist retains Starred status.
-        conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (item_id,))
-        compact_playlist_positions(conn, playlist_id)
+
+        if pl_row["is_system"]:
+            rel_row = _fetch_release_for_star(conn, release_id)
+            _apply_track_star_update(conn, rel_row, track_index, explicit_starred=False, commit=False)
+        else:
+            conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (item_id,))
+            compact_playlist_positions(conn, playlist_id)
+            rel_row = conn.execute(
+                "SELECT title, stream_url, entity_id, tracks_json, is_starred FROM releases WHERE id = ?;",
+                (release_id,),
+            ).fetchone()
+            tracks = parse_release_tracks(rel_row) if rel_row else []
+            if 0 <= track_index < len(tracks) and isinstance(tracks[track_index], dict) and bool(tracks[track_index].get("is_starred")):
+                enforce_track_uncategorized_invariant(
+                    conn,
+                    release_id,
+                    track_index,
+                    is_starred=True,
+                    track_obj=tracks[track_index],
+                    added_at=item_row["added_at"] or now_iso,
+                )
         conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?;", (now_iso, playlist_id))
         conn.commit()
 
@@ -866,7 +1113,7 @@ def add_track_to_playlist(playlist_id: int, payload: PlaylistTrackAddRequest):
         if dup:
             raise HTTPException(status_code=409, detail=f"此單曲已在「{pl_row['name']}」中")
 
-        # ADR 0007: Adding any Track to a Playlist ensures Starred=true and applies ADR-0005 single-track Listened promotion.
+        # ADR 0008: Adding a Track to a custom Playlist ensures Starred=true and evicts it from Uncategorized.
         star_result = _apply_track_star_update(
             conn,
             rel_row,
@@ -902,6 +1149,14 @@ def add_track_to_playlist(playlist_id: int, payload: PlaylistTrackAddRequest):
             ),
         )
         item_id = int(cur.lastrowid)
+        enforce_track_uncategorized_invariant(
+            conn,
+            payload.release_id,
+            payload.track_index,
+            is_starred=True,
+            track_obj=target_track,
+            added_at=now_iso,
+        )
         conn.execute(
             "UPDATE playlists SET updated_at = ? WHERE id = ?;",
             (now_iso, playlist_id),
@@ -926,6 +1181,116 @@ def add_track_to_playlist(playlist_id: int, payload: PlaylistTrackAddRequest):
         "is_starred": star_result["is_starred"],
         "starred_track_count": star_result["starred_track_count"],
         "is_listened": star_result["is_listened"],
+        "tracks": enriched_tracks,
+    }
+
+
+@router.put("/releases/{release_id}/tracks/{track_index}/playlists")
+def set_track_custom_playlists(release_id: int, track_index: int, payload: TrackPlaylistsSetRequest):
+    now_iso = get_now_iso()
+    with get_db_connection() as conn:
+        uncat_id = ensure_uncategorized_playlist(conn)
+        rel_row = _fetch_release_for_star(conn, release_id)
+        tracks = parse_release_tracks(rel_row)
+        if len(tracks) == 0:
+            raise HTTPException(status_code=400, detail="此發行無曲目資料，無法指派播放清單")
+        if track_index < 0 or track_index >= len(tracks):
+            raise HTTPException(status_code=404, detail="Track index out of range")
+
+        desired_custom_ids = sorted({int(pid) for pid in (payload.playlist_ids or []) if int(pid) != uncat_id})
+        if desired_custom_ids:
+            placeholders = ",".join("?" for _ in desired_custom_ids)
+            valid_rows = conn.execute(
+                f"SELECT id FROM playlists WHERE is_system = 0 AND id IN ({placeholders});",
+                desired_custom_ids,
+            ).fetchall()
+            valid_set = {int(r["id"]) for r in valid_rows}
+            if valid_set != set(desired_custom_ids):
+                raise HTTPException(status_code=404, detail="包含無效的自訂播放清單 ID")
+
+        star_result = _apply_track_star_update(
+            conn,
+            rel_row,
+            track_index,
+            explicit_starred=True,
+            tracks=tracks,
+            commit=False,
+        )
+        target_track = tracks[track_index] if isinstance(tracks[track_index], dict) else {}
+
+        existing_custom_rows = conn.execute(
+            """SELECT pt.id, pt.playlist_id, pt.added_at
+               FROM playlist_tracks pt
+               JOIN playlists p ON p.id = pt.playlist_id
+               WHERE pt.release_id = ? AND pt.track_index = ? AND p.is_system = 0;""",
+            (release_id, track_index),
+        ).fetchall()
+        existing_custom_map = {int(r["playlist_id"]): r for r in existing_custom_rows}
+        desired_set = set(desired_custom_ids)
+
+        earliest_added = None
+        for r in existing_custom_rows:
+            if r["added_at"] and (earliest_added is None or r["added_at"] < earliest_added):
+                earliest_added = r["added_at"]
+
+        # Remove unchecked custom playlists
+        for pid, row in existing_custom_map.items():
+            if pid not in desired_set:
+                conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (row["id"],))
+                compact_playlist_positions(conn, pid)
+                conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?;", (now_iso, pid))
+
+        # Add newly checked custom playlists
+        for pid in desired_custom_ids:
+            if pid not in existing_custom_map:
+                max_pos_row = conn.execute(
+                    "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?;",
+                    (pid,),
+                ).fetchone()
+                next_pos = int(max_pos_row["max_pos"]) + 1
+                conn.execute(
+                    """INSERT INTO playlist_tracks (
+                           playlist_id, release_id, track_index,
+                           track_entity_id, track_num, track_title,
+                           position, added_at
+                       )
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                    (
+                        pid,
+                        release_id,
+                        track_index,
+                        str(target_track.get("entity_id") or ""),
+                        int(target_track.get("track_num") or (track_index + 1)),
+                        str(target_track.get("title") or ""),
+                        next_pos,
+                        now_iso,
+                    ),
+                )
+                conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?;", (now_iso, pid))
+
+        enforce_track_uncategorized_invariant(
+            conn,
+            release_id,
+            track_index,
+            is_starred=True,
+            track_obj=target_track,
+            added_at=earliest_added or now_iso,
+        )
+        conn.commit()
+
+        playlist_map = get_track_playlist_map(conn, [release_id])
+        enriched_tracks = _attach_playlist_ids_to_tracks(star_result["tracks"], release_id, playlist_map)
+
+    return {
+        "status": "ok",
+        "release_id": release_id,
+        "track_index": track_index,
+        "track_is_starred": True,
+        "is_starred": star_result["is_starred"],
+        "starred_track_count": star_result["starred_track_count"],
+        "is_listened": star_result["is_listened"],
+        "custom_playlist_ids": desired_custom_ids,
+        "playlist_ids": playlist_map.get((release_id, track_index), []),
         "tracks": enriched_tracks,
     }
 
@@ -992,6 +1357,7 @@ def format_duration_for_export(duration_sec) -> str:
 
 
 CSV_EXPORT_HEADERS = [
+    "Playlist",
     "ISO Week",
     "Artist",
     "Release",
@@ -1008,7 +1374,7 @@ CSV_EXPORT_HEADERS = [
 ]
 
 
-def _build_csv_track_row(rel_dict: dict, tr: dict, idx: int, single_track: bool, notation: str) -> list:
+def _build_csv_track_row(rel_dict: dict, tr: dict, idx: int, single_track: bool, notation: str, playlist_name: str = "") -> list:
     track_num = tr.get("track_num") or (idx + 1)
     bpm = tr.get("bpm")
     if bpm is None and single_track and rel_dict.get("bpm") is not None:
@@ -1020,6 +1386,7 @@ def _build_csv_track_row(rel_dict: dict, tr: dict, idx: int, single_track: bool,
     listened_text = "Yes" if rel_dict.get("is_listened") else "No"
     release_source = normalize_release_source(rel_dict.get("source"))
     return [
+        playlist_name,
         rel_dict["iso_week"],
         rel_dict["artist"],
         rel_dict["title"],
@@ -1052,6 +1419,7 @@ def export_csv(
     filter: str = "starred",
     key_notation: str = Query(default="camelot"),
     playlist_id: int | None = Query(default=None),
+    playlist_ids: str | None = Query(default=None),
 ):
     notation = (key_notation or "camelot").strip().lower()
     if notation not in ("camelot", "musical"):
@@ -1062,6 +1430,51 @@ def export_csv(
     writer.writerow(CSV_EXPORT_HEADERS)
     date_str = datetime.now().strftime("%Y%m%d")
 
+    if playlist_ids is not None:
+        raw_parts = [p.strip() for p in str(playlist_ids).split(",") if p.strip()]
+        if not raw_parts:
+            raise HTTPException(status_code=400, detail="請至少勾選一份播放清單")
+        ordered_pids: list[int] = []
+        seen_pids: set[int] = set()
+        for part in raw_parts:
+            try:
+                pid = int(part)
+            except ValueError:
+                raise HTTPException(status_code=400, detail=f"無效的播放清單 ID: {part}")
+            if pid not in seen_pids:
+                seen_pids.add(pid)
+                ordered_pids.append(pid)
+
+        total_rows = 0
+        single_detail = None
+        with get_db_connection() as conn:
+            for pid in ordered_pids:
+                detail = _build_playlist_detail_payload(conn, pid)
+                if len(ordered_pids) == 1:
+                    single_detail = detail
+                pl_name = detail["playlist"]["name"]
+                for item in detail["items"]:
+                    rel_dict = item["release"]
+                    tr = item["track"] if isinstance(item.get("track"), dict) else {}
+                    tidx = int(item["track_index"])
+                    single_track = len(rel_dict.get("tracks") or []) == 1
+                    writer.writerow(_build_csv_track_row(rel_dict, tr, tidx, single_track, notation, playlist_name=pl_name))
+                    total_rows += 1
+
+        if total_rows == 0:
+            raise HTTPException(status_code=400, detail="勾選的播放清單尚無單曲可匯出")
+
+        output.seek(0)
+        if single_detail is not None:
+            cd_header = _build_playlist_csv_content_disposition(single_detail["playlist"]["name"], ordered_pids[0], date_str)
+        else:
+            cd_header = f"attachment; filename=bandcamp_playlists_{len(ordered_pids)}lists_{date_str}.csv"
+        return StreamingResponse(
+            io.BytesIO(output.getvalue().encode("utf-8-sig")),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": cd_header},
+        )
+
     if playlist_id is not None:
         with get_db_connection() as conn:
             detail = _build_playlist_detail_payload(conn, playlist_id)
@@ -1069,15 +1482,16 @@ def export_csv(
         if not items:
             raise HTTPException(status_code=400, detail="此播放清單尚無單曲可匯出")
 
+        pl_name = detail["playlist"]["name"]
         for item in items:
             rel_dict = item["release"]
             tr = item["track"] if isinstance(item.get("track"), dict) else {}
             tidx = int(item["track_index"])
             single_track = len(rel_dict.get("tracks") or []) == 1
-            writer.writerow(_build_csv_track_row(rel_dict, tr, tidx, single_track, notation))
+            writer.writerow(_build_csv_track_row(rel_dict, tr, tidx, single_track, notation, playlist_name=pl_name))
 
         output.seek(0)
-        cd_header = _build_playlist_csv_content_disposition(detail["playlist"]["name"], playlist_id, date_str)
+        cd_header = _build_playlist_csv_content_disposition(pl_name, playlist_id, date_str)
         return StreamingResponse(
             io.BytesIO(output.getvalue().encode("utf-8-sig")),
             media_type="text/csv; charset=utf-8",
@@ -1085,13 +1499,21 @@ def export_csv(
         )
 
     with get_db_connection() as conn:
+        pl_name_map = {
+            int(pr["id"]): pr["name"]
+            for pr in conn.execute("SELECT id, name FROM playlists;").fetchall()
+        }
         sql = "SELECT * FROM releases"
         if filter == "starred":
             sql += " WHERE is_starred = 1"
         sql += " ORDER BY iso_week DESC, id DESC;"
+        rel_rows = conn.execute(sql).fetchall()
+        rel_ids = [int(r["id"]) for r in rel_rows]
+        playlist_map = get_track_playlist_map(conn, rel_ids)
 
-        for r in conn.execute(sql):
+        for r in rel_rows:
             rel_dict = dict(r)
+            rid = int(rel_dict["id"])
             tracks = parse_release_tracks(rel_dict)
             has_playable = any(isinstance(t, dict) and bool(t.get("stream_url")) for t in tracks)
             listened_text = "Yes" if rel_dict["is_listened"] else "No"
@@ -1107,6 +1529,7 @@ def export_csv(
             else:
                 if not has_playable:
                     writer.writerow([
+                        "",
                         rel_dict["iso_week"],
                         rel_dict["artist"],
                         rel_dict["title"],
@@ -1130,7 +1553,13 @@ def export_csv(
             single_track = len(tracks) == 1
 
             for idx, tr in indexed_tracks:
-                writer.writerow(_build_csv_track_row(rel_dict, tr, idx, single_track, notation))
+                pids = playlist_map.get((rid, idx), [])
+                if filter == "starred" and pids:
+                    for pid in pids:
+                        writer.writerow(_build_csv_track_row(rel_dict, tr, idx, single_track, notation, playlist_name=pl_name_map.get(pid, "")))
+                else:
+                    pl_label = ", ".join(pl_name_map[pid] for pid in pids if pid in pl_name_map)
+                    writer.writerow(_build_csv_track_row(rel_dict, tr, idx, single_track, notation, playlist_name=pl_label))
 
     output.seek(0)
     filename = f"bandcamp_{filter}_{date_str}.csv"
@@ -1292,6 +1721,7 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
 
     stream_url = meta.get("stream_url", "") or existing_stream_url
     cover_image_url = meta.get("cover_image_url", "")
+    fresh_release_date = (meta.get("release_date") or "").strip()
     now_iso = get_now_iso()
 
     if fresh_parsed:
@@ -1306,9 +1736,10 @@ async def _refresh_release_stream_preserving_cache(release_id: int) -> dict | No
                     tracks_json = ?,
                     is_starred = ?,
                     cover_image_url = CASE WHEN ? != '' THEN ? ELSE cover_image_url END,
+                    release_date = CASE WHEN ? != '' THEN ? ELSE release_date END,
                     updated_at = ?
                 WHERE id = ?;
-            """, (stream_url, merged_tracks_json, derived_starred, cover_image_url, cover_image_url, now_iso, release_id))
+            """, (stream_url, merged_tracks_json, derived_starred, cover_image_url, cover_image_url, fresh_release_date, fresh_release_date, now_iso, release_id))
             reconcile_playlist_tracks_for_release(conn, release_id, merged_tracks)
             conn.commit()
             playlist_map = get_track_playlist_map(conn, [release_id])
@@ -1349,6 +1780,99 @@ async def refresh_stream(release_id: int):
         "stream_url": refreshed["stream_url"],
         "tracks": refreshed["tracks"]
     }
+
+
+@router.get("/releases/backfill-dates/stream")
+async def backfill_release_dates_stream():
+    async def _stream():
+        if BACKFILL_DATE_LOCK.locked():
+            yield f"data: {json.dumps({'status': 'conflict', 'message': '歷史發行日期回填已在執行中'})}\n\n"
+            return
+
+        async with BACKFILL_DATE_LOCK:
+            with get_db_connection() as conn:
+                rows = [
+                    dict(r)
+                    for r in conn.execute(
+                        """SELECT id, url, title, artist, stream_url, tracks_json, is_starred
+                           FROM releases
+                           WHERE (release_date IS NULL OR release_date = '')
+                           ORDER BY iso_week DESC, id DESC;"""
+                    ).fetchall()
+                ]
+
+            candidates = [
+                r for r in rows
+                if r.get("url") and not is_fallback_scrape_meta({
+                    "title": r.get("title"),
+                    "artist": r.get("artist"),
+                    "stream_url": r.get("stream_url"),
+                })
+            ]
+            total = len(candidates)
+            if total == 0:
+                yield f"data: {json.dumps({'status': 'complete', 'updated': 0, 'skipped': 0, 'total': 0, 'message': '所有發行皆已有發行日期，無須補齊'})}\n\n"
+                return
+
+            updated = 0
+            skipped = 0
+            yield f"data: {json.dumps({'status': 'start', 'current': 0, 'total': total, 'updated': 0, 'skipped': 0, 'message': f'準備補齊 {total} 部歷史作品之發行日期...'})}\n\n"
+
+            for idx, rel_row in enumerate(candidates, start=1):
+                if idx > 1:
+                    lo, hi = BACKFILL_DATE_JITTER_RANGE
+                    if hi > 0:
+                        await asyncio.sleep(random.uniform(max(0.0, lo), max(lo, hi)))
+
+                try:
+                    meta = await scrape_bandcamp_metadata(rel_row["url"], raise_on_rate_limit=True)
+                except BandcampRateLimitError:
+                    msg = f"遇到 Bandcamp HTTP 429 限速，已安全暫停（本次已補齊 {updated} 部、略過 {skipped} 部）"
+                    yield f"data: {json.dumps({'status': 'rate_limited', 'current': idx - 1, 'total': total, 'updated': updated, 'skipped': skipped, 'message': msg})}\n\n"
+                    return
+
+                rel_date = (meta.get("release_date") or "").strip() if isinstance(meta, dict) else ""
+                if not meta or is_fallback_scrape_meta(meta) or not rel_date:
+                    skipped += 1
+                    yield f"data: {json.dumps({'status': 'progress', 'current': idx, 'total': total, 'updated': updated, 'skipped': skipped, 'message': f'正在處理 ({idx}/{total}) · 已補齊 {updated} 部'})}\n\n"
+                    continue
+
+                now_iso = get_now_iso()
+                fresh_raw_json = meta.get("tracks_json") or "[]"
+                fresh_parsed = parse_tracks_list(fresh_raw_json)
+                with get_db_connection() as conn:
+                    if fresh_parsed:
+                        merged_tracks, merged_tracks_json, derived_starred = merge_tracks_json_preserving_metadata(
+                            rel_row.get("tracks_json"),
+                            fresh_raw_json,
+                        )
+                        # Merge track_url from fresh_parsed if missing on existing track
+                        for m_idx, mt in enumerate(merged_tracks):
+                            if isinstance(mt, dict) and not mt.get("track_url") and m_idx < len(fresh_parsed):
+                                ft_url = (fresh_parsed[m_idx] or {}).get("track_url")
+                                if ft_url:
+                                    mt["track_url"] = ft_url
+                        merged_tracks_json = json.dumps(merged_tracks, ensure_ascii=False)
+                        conn.execute(
+                            """UPDATE releases
+                               SET release_date = ?, tracks_json = ?, is_starred = ?, updated_at = ?
+                               WHERE id = ?;""",
+                            (rel_date, merged_tracks_json, derived_starred, now_iso, rel_row["id"]),
+                        )
+                        reconcile_playlist_tracks_for_release(conn, int(rel_row["id"]), merged_tracks)
+                    else:
+                        conn.execute(
+                            "UPDATE releases SET release_date = ?, updated_at = ? WHERE id = ?;",
+                            (rel_date, now_iso, rel_row["id"]),
+                        )
+                    conn.commit()
+                updated += 1
+                yield f"data: {json.dumps({'status': 'progress', 'current': idx, 'total': total, 'updated': updated, 'skipped': skipped, 'message': f'正在處理 ({idx}/{total}) · 已補齊 {updated} 部'})}\n\n"
+
+            done_msg = f"歷史發行日期補齊完成！共更新 {updated} 部（略過 {skipped} 部）"
+            yield f"data: {json.dumps({'status': 'complete', 'current': total, 'total': total, 'updated': updated, 'skipped': skipped, 'message': done_msg})}\n\n"
+
+    return StreamingResponse(_stream(), media_type="text/event-stream")
 
 
 def _resolve_track_stream_url(stream_url: str | None, tracks: list[dict], track_index: int) -> str | None:

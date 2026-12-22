@@ -183,6 +183,15 @@
         [data-deck-theme="light"] .deck-primary-text {
             color: #18181b;
         }
+        /* PLY-01: Floating Deck 專注狀態外框高亮（深淺玻璃主題自動適配） */
+        #player-dock.deck-focused .deck-glass-card {
+            border-color: rgba(34, 211, 238, 0.85);
+            box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.45), 0 24px 56px -12px rgba(0, 0, 0, 0.85), 0 0 32px -2px rgba(6, 182, 212, 0.45);
+        }
+        #player-dock[data-deck-theme="light"].deck-focused .deck-glass-card {
+            border-color: rgba(8, 145, 178, 0.90);
+            box-shadow: 0 0 0 2px rgba(8, 145, 178, 0.40), 0 24px 56px -14px rgba(0, 0, 0, 0.35), 0 0 28px -2px rgba(6, 182, 212, 0.38);
+        }
         @keyframes deck-shimmer {
             0% { background-position: -200% 0; }
             100% { background-position: 200% 0; }
@@ -219,7 +228,10 @@
                     <span class="text-base font-black tracking-widest text-zinc-100 flex items-center gap-1.5">
                         BANDCAMP<span class="text-bc-400">HUB</span>
                     </span>
-                    <span class="text-[10px] font-mono tracking-widest text-zinc-500 uppercase -mt-0.5">Studio Edition</span>
+                    <div class="flex items-center gap-1.5 -mt-0.5">
+                        <span class="text-[10px] font-mono tracking-widest text-zinc-500 uppercase">Studio Edition</span>
+                        <span id="app-version-badge" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-studio-800 border border-studio-border text-bc-400" title="目前應用程式版本">v{{ app_version }}</span>
+                    </div>
                 </div>
             </div>
 
@@ -245,7 +257,7 @@
                 <button onclick="setFilter('all')" id="btn-flt-all" class="px-3.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition">
                     全部發行
                 </button>
-                <button onclick="setFilter('starred')" id="btn-flt-starred" class="px-3 py-1 rounded-lg text-zinc-400 hover:text-amber-400 transition flex items-center justify-center text-base" title="收藏發行 (S)">
+                <button onclick="setFilter('starred')" id="btn-flt-starred" class="px-3 py-1 rounded-lg text-zinc-400 hover:text-amber-400 transition flex items-center justify-center text-base" title="收藏播放清單">
                     <span>⭐</span>
                 </button>
             </div>
@@ -327,17 +339,26 @@
                                     <button id="sync-feed-preset-30" type="button" onclick="applyFeedDatePreset(30)" class="sync-feed-preset-btn px-2 py-0.5 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-[10px] font-mono text-zinc-300 transition">近 30 天</button>
                                 </div>
                             </div>
-                            <div class="grid grid-cols-2 gap-2">
-                                <div class="space-y-1">
-                                    <span class="block text-[10px] font-mono text-zinc-500">起始日期</span>
-                                    <input id="bc-feed-start-date" type="date" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()"
-                                           class="w-full bg-studio-900 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                            <input id="bc-feed-start-date" type="hidden" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()">
+                            <input id="bc-feed-end-date" type="hidden" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()">
+                            <button id="bc-feed-range-trigger" type="button" onclick="toggleFeedCalendar()"
+                                    class="w-full flex items-center justify-between gap-2 bg-studio-900 hover:bg-studio-850 border border-studio-border hover:border-bc-500/50 disabled:opacity-45 disabled:cursor-not-allowed rounded-xl px-3 py-2 text-xs font-mono text-zinc-100 transition">
+                                <span class="flex items-center gap-1.5 truncate">
+                                    <span>📅</span>
+                                    <span id="bc-feed-range-display">選擇起始 ~ 結束日期</span>
+                                </span>
+                                <span id="bc-feed-cal-chevron" class="text-[10px] text-zinc-400 transition-transform">▾</span>
+                            </button>
+                            <div id="bc-feed-calendar-panel" class="hidden rounded-xl bg-studio-900 border border-studio-border p-2.5 space-y-2 shadow-xl">
+                                <div class="flex items-center justify-between gap-2">
+                                    <button id="bc-cal-prev-month" type="button" onclick="shiftFeedCalendarMonth(-1)" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="上個月">‹</button>
+                                    <span id="bc-cal-month-label" class="text-xs font-mono font-bold text-zinc-200"></span>
+                                    <button id="bc-cal-next-month" type="button" onclick="shiftFeedCalendarMonth(1)" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="下個月">›</button>
                                 </div>
-                                <div class="space-y-1">
-                                    <span class="block text-[10px] font-mono text-zinc-500">結束日期</span>
-                                    <input id="bc-feed-end-date" type="date" onchange="onBandcampFeedDateChange()" oninput="onBandcampFeedDateChange()"
-                                           class="w-full bg-studio-900 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                                <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-mono text-zinc-500 select-none">
+                                    <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
                                 </div>
+                                <div id="bc-cal-days-grid" class="grid grid-cols-7 gap-1 text-xs font-mono"></div>
                             </div>
                             <div id="bc-feed-range-feedback" class="text-[11px] font-mono text-zinc-500 leading-snug">預設掃描最近 7 天動態（最寬 30 天 · 最早 90 天）</div>
                         </div>
@@ -403,26 +424,9 @@
     <!-- 主工作台容器 (雙欄佈局：左側時間軸 + 右側主內容) -->
     <div id="workspace-container" class="flex-1 max-w-[1920px] w-full mx-auto px-6 py-6 pb-28 flex gap-6">
         
-        <!-- 左側邊欄：ISO 週別時間軸與淘歌統計 -->
+        <!-- 左側邊欄：ISO 週別時間軸與播放清單導覽 -->
         <aside id="timeline-sidebar" class="w-60 flex-shrink-0 hidden lg:block">
             <div class="sticky top-20 space-y-5">
-                
-                <!-- 淘歌進度卡片 -->
-                <div class="p-4 rounded-2xl bg-studio-900/80 border border-studio-border glass-panel space-y-3 shadow-lg">
-                    <div class="flex items-center justify-between">
-                        <span class="text-sm font-bold text-zinc-300 font-mono flex items-center gap-1.5">
-                            <span>📊</span> 淘歌進度總覽
-                        </span>
-                        <span id="stats-pct" class="text-sm font-mono font-bold text-bc-400">0%</span>
-                    </div>
-                    <div class="w-full bg-studio-800 h-2 rounded-full overflow-hidden">
-                        <div id="stats-bar" class="bg-gradient-to-r from-bc-500 to-bc-300 h-full w-0 rounded-full transition-all duration-500"></div>
-                    </div>
-                    <div class="flex justify-between text-xs font-mono text-zinc-400">
-                        <span>未聽: <strong id="stats-unlistened" class="text-zinc-200">0</strong></span>
-                        <span>總計: <strong id="stats-total" class="text-zinc-200">0</strong> 部</span>
-                    </div>
-                </div>
 
                 <!-- ⭐ 收藏播放清單導覽面板 (僅於 ⭐ 檢視顯示) -->
                 <div id="sidebar-playlists-panel" class="hidden p-3.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel space-y-2.5 shadow-lg">
@@ -430,9 +434,14 @@
                         <span class="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
                             <span>📋</span> 播放清單
                         </span>
-                        <button id="btn-sidebar-create-playlist" type="button" onclick="openCreatePlaylistModal()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">
-                            ＋ 新增
-                        </button>
+                        <div class="flex items-center gap-1">
+                            <button id="btn-sidebar-export-playlists" type="button" onclick="openPlaylistExportModal()" class="p-1.5 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-amber-300 hover:text-amber-200 transition" title="勾選匯出播放清單 CSV">
+                                📥
+                            </button>
+                            <button id="btn-sidebar-create-playlist" type="button" onclick="openCreatePlaylistModal()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">
+                                ＋ 新增
+                            </button>
+                        </div>
                     </div>
                     <button id="btn-pl-nav-all" type="button" onclick="selectStarredPlaylist(null)" class="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs font-mono font-semibold transition">
                         <span class="truncate flex items-center gap-1.5"><span>⭐</span> 全部收藏</span>
@@ -463,25 +472,8 @@
             <div id="mobile-playlists-bar" class="hidden lg:hidden flex flex-wrap items-center gap-2 px-3.5 py-2.5 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
                 <span class="text-[11px] font-mono font-bold text-amber-300 flex items-center gap-1">📋 清單</span>
                 <div id="mobile-playlists-chips" class="flex flex-wrap items-center gap-1.5 flex-1 min-w-0"></div>
+                <button id="btn-mobile-export-playlists" type="button" onclick="openPlaylistExportModal()" class="px-2.5 py-1 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-[11px] font-mono text-amber-300 transition" title="勾選匯出播放清單 CSV">📥 匯出</button>
                 <button type="button" onclick="openCreatePlaylistModal()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-[11px] font-mono font-bold text-amber-200 transition">＋ 新增</button>
-            </div>
-            <div id="starred-export-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-studio-900/80 border border-amber-500/30 glass-panel shadow-lg">
-                <div class="flex items-center gap-2.5 text-xs font-mono text-zinc-200">
-                    <span class="text-base">⭐</span>
-                    <span class="font-bold text-amber-300">收藏與播放清單匯出</span>
-                    <span class="text-zinc-500">·</span>
-                    <span class="text-zinc-400">調性記譜：<strong id="starred-export-notation" class="text-zinc-200">Camelot</strong></span>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                    <label for="starred-export-target" class="text-[11px] font-mono text-zinc-400">匯出清單</label>
-                    <select id="starred-export-target" onchange="onStarredExportTargetChange(this.value)" aria-label="選擇匯出清單"
-                            class="bg-studio-850 hover:bg-studio-800 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-100 focus:outline-none focus:border-amber-500 transition cursor-pointer max-w-[240px]">
-                        <option value="all">⭐ 全部收藏</option>
-                    </select>
-                    <button id="btn-starred-export-csv" onclick="exportStarredCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5 active:scale-95">
-                        <span>📥</span> 匯出 CSV
-                    </button>
-                </div>
             </div>
             <main id="main-content" class="space-y-8">
                 <div id="loading-state" class="text-center py-28 text-zinc-500 font-mono text-xs flex flex-col items-center gap-3">
@@ -501,7 +493,7 @@
     </div>
 
     <!-- 半透明浮動 Deck 播放器 (Bandcamp Deck 風格，支援拖曳、三段收合與雙玻璃主題) -->
-    <footer id="player-dock" data-deck-mode="full" data-deck-theme="dark" data-tempo-range="standard" class="fixed bottom-6 right-6 w-[400px] max-w-[calc(100vw-2rem)] z-50 transform translate-y-full hidden transition-transform duration-300 ease-out">
+    <footer id="player-dock" tabindex="-1" data-deck-mode="full" data-deck-theme="dark" data-tempo-range="standard" data-deck-focused="false" class="fixed bottom-6 right-6 w-[400px] max-w-[calc(100vw-2rem)] z-50 transform translate-y-full hidden transition-transform duration-300 ease-out outline-none">
 
         <!-- 迷你膠囊模式 (Mini Pill) -->
         <div id="deck-mini-pill" class="hidden deck-glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 select-none cursor-move">
@@ -572,17 +564,15 @@
                 <div class="flex items-center justify-between mt-2 pt-2 border-t deck-divider gap-2">
                     <div class="flex items-center gap-1.5 min-w-0 flex-1">
                         <span id="deck-release-completeness" data-completeness-state="unanalyzed" title="尚未分析" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md deck-subsurface font-mono flex-shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500/70 inline-block"></span></span>
-                        <div id="drawer-release-title" class="text-[11px] font-mono deck-muted truncate">Release Tracks</div>
                     </div>
                     <div class="flex items-center gap-1.5 flex-shrink-0">
-                        <button id="dock-btn-star" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition" title="收藏 (S)">⭐</button>
-                        <button id="dock-btn-playlist" type="button" class="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-base font-bold transition" title="加入播放清單 (P)">+</button>
-                        <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽 (L)">
+                        <button id="dock-btn-star" class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-lg font-bold transition" title="加入收藏（歸入未分類；右鍵指派清單）" data-starred="false">+</button>
+                        <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽">
                             <span id="dock-listen-icon-wrap">
                                 <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
                             </span>
                         </button>
-                        <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
+                        <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
                             <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/></svg>
                         </a>
                     </div>
@@ -615,7 +605,7 @@
 
             <!-- 2. 互動波形與進度條區域 -->
             <div class="px-4 pb-2">
-                <div id="progress-bar-container" class="relative h-16 rounded-xl deck-subsurface overflow-hidden cursor-pointer group/progress select-none flex items-center px-2" title="三頻段波形（低頻=紅 · 中頻=黃 · 高頻=青）— 點擊或拖曳跳轉進度">
+                <div id="progress-bar-container" class="relative h-16 rounded-xl deck-subsurface overflow-hidden cursor-pointer group/progress select-none flex items-center px-2" title="三頻段 RGB 波形（低頻=紅 · 中頻=綠 · 高頻=青藍）— 點擊或拖曳跳轉進度">
                     <!-- 懸停時間預覽 Tooltip -->
                     <div id="progress-hover-tooltip" class="absolute top-1 hidden -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-studio-900/95 border border-bc-500/40 text-[10px] font-mono text-bc-400 pointer-events-none shadow-lg z-30">
                         0:00
@@ -819,19 +809,26 @@
                         <select id="deck-key-select" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono"></select>
                         <button id="btn-apply-manual-key" onclick="applyManualKeySelection()" class="px-2.5 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs">套用</button>
                     </div>
+                    <div class="flex items-center justify-between gap-2 pt-1 border-t deck-divider">
+                        <button id="btn-reanalyze-key" type="button" onclick="reanalyzeActiveTrackKey()" class="w-full py-1 px-2 rounded-lg deck-subsurface hover:border-bc-500/40 hover:text-bc-300 disabled:opacity-50 disabled:cursor-not-allowed transition text-[11px] font-semibold flex items-center justify-center gap-1">
+                            <span>🔄</span> <span>重新判斷 Key</span>
+                        </button>
+                    </div>
+                    <div id="deck-key-reanalyze-feedback" class="hidden px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] text-rose-300 leading-snug"></div>
                 </div>
             </div>
 
             <!-- 6. 可捲動與可排序曲目清單區 (Compact 模式時收折) -->
             <div id="deck-tracklist-section" class="flex-1 min-h-0 flex flex-col border-t deck-divider">
                 <div id="multi-track-drawer" class="px-4 py-2 overflow-y-auto max-h-48 custom-scrollbar space-y-1">
-                    <div class="grid grid-cols-[24px_1fr_52px_38px_40px_44px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
+                    <div class="grid grid-cols-[24px_1fr_52px_38px_36px_28px_22px] gap-1 text-[10px] font-mono deck-muted pb-1 border-b deck-divider select-none">
                         <button id="deck-sort-num" onclick="setTracklistSort('num')" class="text-left hover:text-bc-400"># ↑</button>
                         <span>TITLE</span>
                         <button id="deck-sort-key1" onclick="setTracklistSort('key1')" class="text-center hover:text-bc-400">KEY</button>
                         <button id="deck-sort-bpm" onclick="setTracklistSort('bpm')" class="text-right hover:text-bc-400">BPM</button>
                         <span class="text-right">T</span>
-                        <span class="text-center" title="單曲收藏與播放清單">⭐/+</span>
+                        <span class="text-center" title="單曲收藏（右鍵指派清單）">＋/✓</span>
+                        <span class="text-center" title="Bandcamp 單曲連結">↗</span>
                     </div>
                     <div id="drawer-track-list" class="space-y-0.5">
                         <!-- 動態注入多軌 -->
@@ -899,10 +896,26 @@
             </div>
 
             <div class="space-y-2 border-t border-studio-border pt-4">
+                <div class="flex items-center justify-between gap-2">
+                    <label class="text-xs font-mono font-semibold text-zinc-400">調性顯示表示法 (KEY NOTATION)</label>
+                    <div class="flex bg-studio-950 p-1 rounded-xl border border-studio-border text-xs font-mono gap-1" role="group" aria-label="調性顯示切換">
+                        <button id="settings-key-notation-camelot" type="button" onclick="setKeyNotationMode('camelot')" class="px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition">Camelot (8A)</button>
+                        <button id="settings-key-notation-musical" type="button" onclick="setKeyNotationMode('musical')" class="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition">樂理 (Am)</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="space-y-2 border-t border-studio-border pt-4">
                 <label class="text-xs font-mono font-semibold text-zinc-400">資料維護</label>
-                <button onclick="startSync(true)" class="w-full py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200 transition">
-                    🔄 強制重新掃描 30 天
-                </button>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button onclick="startSync(true)" class="w-full py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200 transition">
+                        🔄 強制重新掃描 30 天
+                    </button>
+                    <button id="btn-backfill-release-dates" type="button" onclick="startReleaseDateBackfill()" class="w-full py-2 bg-studio-800 hover:bg-studio-750 border border-studio-border rounded-xl text-xs font-mono text-zinc-200 transition">
+                        📅 補齊歷史發行日期
+                    </button>
+                </div>
+                <div id="backfill-dates-feedback" class="hidden text-[11px] font-mono text-zinc-400"></div>
             </div>
 
             <div class="space-y-2 border-t border-rose-950/60 pt-4">
@@ -933,11 +946,6 @@
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">← / →</span><span class="text-right">倒帶 10 秒 / 快轉 10 秒</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">1 / 2 / 3</span><span class="text-right">快速跳轉至 1/3、1/2、2/3</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">↑ / ↓ / J / K</span><span class="text-right">向上 / 向下 選取發行</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Enter</span><span class="text-right">播放選取發行（清單版面為展開／收合）</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">L</span><span class="text-right">切換發行 已聽 / 未聽 狀態</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">S</span><span class="text-right">收藏 / 取消收藏目前播放曲目（單軌發行可直接收藏）</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">P</span><span class="text-right">開啟「加入播放清單」小框（即時新建或加入指定播放清單，重複加入會提醒）</span></div>
-                <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">O</span><span class="text-right">在 Bandcamp 原站開啟發行頁面</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">M</span><span class="text-right">靜音切換</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">T</span><span class="text-right">基準校正頁籤內打拍測速（Tap Tempo）</span></div>
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Esc</span><span class="text-right">依序清除搜尋 / 關閉彈窗、同步面板、Deck 面板或播放器</span></div>
@@ -945,8 +953,12 @@
             </div>
             <div class="border-t border-studio-border pt-3 space-y-1.5 text-[11px] font-mono text-zinc-400">
                 <div class="flex items-center justify-between gap-2">
-                    <span class="text-zinc-500">三頻段波形</span>
-                    <span class="text-zinc-200">低頻=紅 · 中頻=黃 · 高頻=青</span>
+                    <span class="text-zinc-500">三頻段 RGB 波形</span>
+                    <span class="text-zinc-200">低頻=紅 · 中頻=綠 · 高頻=青藍</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-zinc-500">單曲收藏與清單</span>
+                    <span class="text-zinc-200">左鍵 ＋/✓ 切換 · 右鍵勾選自訂清單</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">分析完整度</span>
@@ -966,7 +978,7 @@
             <div class="flex items-start justify-between gap-2 border-b border-studio-border pb-2.5">
                 <div class="min-w-0 flex-1">
                     <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">
-                        <span>📋</span> 加入播放清單
+                        <span>📋</span> 指派至播放清單
                     </h3>
                     <div id="playlist-add-track-label" class="text-[11px] font-mono text-zinc-400 truncate mt-0.5"></div>
                 </div>
@@ -976,16 +988,16 @@
             <div id="playlist-add-feedback" class="hidden px-3 py-2 rounded-xl text-xs font-mono leading-snug"></div>
 
             <div id="playlist-add-list" class="space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar pr-0.5">
-                <!-- 動態渲染播放清單列表 -->
+                <!-- 動態渲染自訂播放清單雙向勾選列表 -->
             </div>
 
             <div class="pt-2.5 border-t border-studio-border space-y-1.5">
-                <label for="playlist-add-create-input" class="block text-[11px] font-mono text-zinc-400">即時新增播放清單並加入</label>
+                <label for="playlist-add-create-input" class="block text-[11px] font-mono text-zinc-400">即時新增自訂清單並勾選</label>
                 <div class="flex items-center gap-1.5">
                     <input id="playlist-add-create-input" type="text" maxlength="60" placeholder="輸入新播放清單名稱..."
                            class="flex-1 min-w-0 bg-studio-950 border border-studio-border rounded-xl px-3 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono">
                     <button id="playlist-add-create-btn" type="button" onclick="submitCreateAndAddPlaylist()" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition whitespace-nowrap flex-shrink-0">
-                        建立並加入
+                        建立並勾選
                     </button>
                 </div>
             </div>
@@ -1009,11 +1021,41 @@
         </div>
     </div>
 
+    <!-- 勾選播放清單匯出 CSV Modal -->
+    <div id="playlist-export-modal" onclick="if (event.target === this) closePlaylistExportModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+        <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-md w-full p-5 space-y-3.5 shadow-2xl">
+            <div class="flex items-center justify-between border-b border-studio-border pb-2.5">
+                <div class="space-y-0.5">
+                    <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">📥 勾選匯出播放清單 CSV</h3>
+                    <div class="text-[11px] font-mono text-zinc-400">調性記譜：<strong id="playlist-export-notation" class="text-zinc-200">Camelot</strong> · 14 欄含清單名稱</div>
+                </div>
+                <button type="button" onclick="closePlaylistExportModal()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
+            </div>
+            <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
+                <span class="text-zinc-400">請勾選要匯出的播放清單（跨清單單曲將分別展開）：</span>
+                <div class="flex items-center gap-1.5 flex-shrink-0">
+                    <button id="btn-export-select-all" type="button" onclick="selectAllExportPlaylists(true)" class="px-2 py-0.5 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-zinc-200 transition">全選</button>
+                    <button id="btn-export-deselect-all" type="button" onclick="selectAllExportPlaylists(false)" class="px-2 py-0.5 rounded-lg bg-studio-850 hover:bg-studio-800 border border-studio-border text-zinc-400 hover:text-zinc-200 transition">取消全選</button>
+                </div>
+            </div>
+            <div id="playlist-export-list" class="space-y-1.5 max-h-60 overflow-y-auto custom-scrollbar pr-0.5">
+                <!-- 動態渲染未分類與自訂播放清單勾選項目 -->
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-studio-border">
+                <span id="playlist-export-summary" class="text-[11px] font-mono text-zinc-400">已選 0 份清單 · 共 0 筆單曲列</span>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closePlaylistExportModal()" class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition">取消</button>
+                    <button id="btn-export-confirm" type="button" onclick="confirmPlaylistExportCsv()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-studio-950 font-bold text-xs font-mono transition">確認匯出</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- JavaScript 核心控制邏輯
          HTML Markup Map (search by DOM id above):
          - Top Nav, Filters, Source Filter, Sync Popover & View Switcher: <header>, #source-filter-select, #sync-popover, #view-mode-switcher, #top-banners-stack
-         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #sidebar-playlists-panel, #mobile-playlists-bar, #starred-export-bar, #main-content, #player-dock, #bpm-panel, #deck-key-editor
-         - Settings, Help & Playlist Popups: #settings-modal, #help-modal, #playlist-add-popup, #playlist-name-modal
+         - Sidebar, Timeline & Floating Deck: #timeline-sidebar, #sidebar-playlists-panel, #mobile-playlists-bar, #main-content, #player-dock, #bpm-panel, #deck-key-editor
+         - Settings, Help & Playlist Popups: #settings-modal, #help-modal, #playlist-add-popup, #playlist-name-modal, #playlist-export-modal
 
          Section Map (search "// === [SECTION" for instant jump):
          [SECTION 1] Global State, Audition History & Completeness Helpers
@@ -1066,26 +1108,33 @@
         const tabChannelId = Math.random().toString(36).substring(2);
         const MAX_PLAYLIST_NAME_LEN = 60;
         let playlistsData = [];
+        let uncategorizedPlaylistId = null;
         let playlistPopupTarget = null;
         let activeStarredPlaylistId = null;
         let activePlaylistDetail = null;
         let activePlaylistQueue = null;
-        let selectedExportPlaylistId = null;
+        const selectedExportPlaylistIds = new Set();
         let totalStarredTracksCount = null;
         let playlistNameModalMode = 'create';
         let playlistRenameTargetId = null;
         let draggedPlaylistItemId = null;
+        let draggedTrackPayload = null;
+        let draggedSidebarPlaylistId = null;
 
         function isViewingSpecificPlaylist() {
             return currentFilter === 'starred' && activeStarredPlaylistId !== null;
         }
 
+        function isViewingFlatFavorites() {
+            return currentFilter === 'starred';
+        }
+
         function isMiniWaveformViewActive() {
-            return browseViewMode === 'list' || isViewingSpecificPlaylist();
+            return browseViewMode === 'list' || isViewingFlatFavorites();
         }
 
         function refreshCurrentBrowseView({ preserveAnchor = true } = {}) {
-            if (isViewingSpecificPlaylist()) {
+            if (isViewingFlatFavorites()) {
                 renderSpecificPlaylistView();
             } else {
                 fetchReleases({ preserveAnchor });
@@ -1127,29 +1176,47 @@
                 .replace(/'/g, '&#39;');
         }
 
+        function formatReleaseDateDisplay(rawDate) {
+            const cleaned = String(rawDate ?? '').trim();
+            const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(cleaned);
+            if (!m) return '—';
+            const y = Number(m[1]);
+            const mo = Number(m[2]);
+            const d = Number(m[3]);
+            if (y < 1900 || mo < 1 || mo > 12 || d < 1 || d > 31) return '—';
+            return `${m[1]}-${m[2]}-${m[3]}`;
+        }
+
+        function compareReleasesIntraWeek(a, b) {
+            const da = formatReleaseDateDisplay(a && a.release_date);
+            const db = formatReleaseDateDisplay(b && b.release_date);
+            const hasA = da !== '—';
+            const hasB = db !== '—';
+            if (hasA !== hasB) return hasA ? -1 : 1;
+            if (hasA && hasB && da !== db) return db.localeCompare(da);
+            return ((b && b.id) || 0) - ((a && a.id) || 0);
+        }
+
         const CAMELOT_TO_MUSICAL_UI = {
-            '1A': 'Ab minor',  '1B': 'B major',
-            '2A': 'Eb minor',  '2B': 'F# major',
-            '3A': 'Bb minor',  '3B': 'Db major',
-            '4A': 'F minor',   '4B': 'Ab major',
-            '5A': 'C minor',   '5B': 'Eb major',
-            '6A': 'G minor',   '6B': 'Bb major',
-            '7A': 'D minor',   '7B': 'F major',
-            '8A': 'A minor',   '8B': 'C major',
-            '9A': 'E minor',   '9B': 'G major',
-            '10A': 'B minor',  '10B': 'D major',
-            '11A': 'F# minor', '11B': 'A major',
-            '12A': 'C# minor', '12B': 'E major'
+            '1A': 'Abm',  '1B': 'B',
+            '2A': 'Ebm',  '2B': 'F#',
+            '3A': 'Bbm',  '3B': 'Db',
+            '4A': 'Fm',   '4B': 'Ab',
+            '5A': 'Cm',   '5B': 'Eb',
+            '6A': 'Gm',   '6B': 'Bb',
+            '7A': 'Dm',   '7B': 'F',
+            '8A': 'Am',   '8B': 'C',
+            '9A': 'Em',   '9B': 'G',
+            '10A': 'Bm',  '10B': 'D',
+            '11A': 'F#m', '11B': 'A',
+            '12A': 'C#m', '12B': 'E'
         };
 
         function formatKeyDisplay(camelotCode) {
             if (!camelotCode) return '---';
             const norm = String(camelotCode).trim().toUpperCase();
             if (keyNotationMode === 'musical') {
-                const mus = CAMELOT_TO_MUSICAL_UI[norm];
-                if (mus) {
-                    return mus.replace(' minor', 'm').replace(' major', '');
-                }
+                return CAMELOT_TO_MUSICAL_UI[norm] || norm;
             }
             return norm;
         }
@@ -1158,7 +1225,8 @@
             if (!camelotCode) return fallbackLabel;
             const norm = String(camelotCode).trim().toUpperCase();
             const mus = CAMELOT_TO_MUSICAL_UI[norm];
-            return mus ? `${norm} (${mus})` : norm;
+            if (!mus) return norm;
+            return keyNotationMode === 'musical' ? `${mus} (${norm})` : `${norm} (${mus})`;
         }
 
         function formatPrimaryKeyLabel(key1, isLocked = false, emptyFallback = '---') {
@@ -1273,13 +1341,46 @@
             activeTimer = setTimeout(() => evaluateTrackAuditionThreshold(false), remainingMs);
         }
 
-        function promoteReleaseToPendingListened(rel) {
+        const autoListenedInFlightIds = new Set();
+
+        async function persistReleaseAutoListened(rel) {
             if (!rel) return;
-            const currentRel = findReleaseById(rel.id) || rel;
-            if (currentRel.is_listened || pendingListenedReleaseId === rel.id) return;
-            pendingListenedReleaseId = rel.id;
-            triggerHUD('✓', 'LISTENED (切換時歸檔)');
-            syncReleaseCurationUI(rel.id, true, currentRel.is_starred, '已聽 (切換時歸檔)');
+            const relId = rel.id;
+            const currentRel = findReleaseById(relId) || rel;
+            if (currentRel.is_listened || autoListenedInFlightIds.has(relId)) return;
+
+            autoListenedInFlightIds.add(relId);
+            if (pendingListenedReleaseId === relId) {
+                pendingListenedReleaseId = null;
+            }
+            currentRel.is_listened = 1;
+            if (activeRelease && activeRelease.id === relId) {
+                activeRelease.is_listened = 1;
+            }
+            pendingTimelineRefresh = true;
+            triggerHUD('✓', '已自動標記已聽');
+            syncReleaseCurationUI(relId, true, currentRel.is_starred, '已聽 (點擊標記未聽)');
+
+            try {
+                const res = await fetch(`/api/releases/${relId}/listened`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ is_listened: true })
+                });
+                if (!res.ok) {
+                    throw new Error(`HTTP ${res.status}`);
+                }
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
+            } catch (err) {
+                console.error('persistReleaseAutoListened error:', err);
+                currentRel.is_listened = 0;
+                if (activeRelease && activeRelease.id === relId) {
+                    activeRelease.is_listened = 0;
+                }
+                pendingListenedReleaseId = relId;
+            } finally {
+                autoListenedInFlightIds.delete(relId);
+            }
         }
 
         function evaluateTrackAuditionThreshold(isNaturalEnd = false) {
@@ -1289,19 +1390,24 @@
             const knownDurationSec = (!isNaN(audio.duration) && audio.duration > 0)
                 ? audio.duration
                 : ((trackObj && trackObj.duration > 0) ? trackObj.duration : 0);
+            const progressRatio = (knownDurationSec > 0 && audio && !isNaN(audio.currentTime) && audio.currentTime >= 0)
+                ? (audio.currentTime / knownDurationSec)
+                : 0;
 
-            const metStandard = !document.hidden && playedMs >= 30000;
-            const minShortTrackMs = knownDurationSec * 500;
-            const metShortTrackEnd = isNaturalEnd && knownDurationSec > 0 && knownDurationSec < 30 && playedMs >= minShortTrackMs;
+            const metNaturalEnd = Boolean(isNaturalEnd);
+            const metProgress80 = progressRatio >= 0.8;
+            const metAccumulated30s = playedMs >= 30000;
 
-            if (metStandard || metShortTrackEnd) {
+            if (metNaturalEnd || metProgress80 || metAccumulated30s) {
                 trackAuditionTimer.thresholdReached = true;
                 if (activeTimer) {
                     clearTimeout(activeTimer);
                     activeTimer = null;
                 }
-                if (hasAuditedAllPlayableTracks(activeRelease)) {
-                    promoteReleaseToPendingListened(activeRelease);
+                markTrackPlayed(activeRelease.id, activeTrackIndex);
+                markTrackCompleted(activeRelease.id, activeTrackIndex);
+                if (hasCompletedAllPlayableTracks(activeRelease)) {
+                    persistReleaseAutoListened(activeRelease);
                 }
             }
         }
@@ -1324,6 +1430,14 @@
             playedTracks = new Set();
         }
 
+        let completedTracks = new Set();
+        try {
+            const savedCompleted = JSON.parse(localStorage.getItem('bc_hub_completed_tracks') || '[]');
+            completedTracks = new Set(savedCompleted);
+        } catch (e) {
+            completedTracks = new Set();
+        }
+
         function markTrackPlayed(relId, trackIdx) {
             const key = `${relId}_${trackIdx}`;
             if (!playedTracks.has(key)) {
@@ -1339,7 +1453,38 @@
             return playedTracks.has(`${relId}_${trackIdx}`);
         }
 
+        function markTrackCompleted(relId, trackIdx) {
+            const key = `${relId}_${trackIdx}`;
+            if (!completedTracks.has(key)) {
+                completedTracks.add(key);
+                try {
+                    localStorage.setItem('bc_hub_completed_tracks', JSON.stringify([...completedTracks]));
+                } catch (e) {}
+            }
+        }
+
+        function isTrackCompleted(relId, trackIdx) {
+            return completedTracks.has(`${relId}_${trackIdx}`);
+        }
+
+        function clearReleaseCompletedTracks(relId) {
+            const prefix = `${relId}_`;
+            let changed = false;
+            for (const key of Array.from(completedTracks)) {
+                if (key.startsWith(prefix)) {
+                    completedTracks.delete(key);
+                    changed = true;
+                }
+            }
+            if (changed) {
+                try {
+                    localStorage.setItem('bc_hub_completed_tracks', JSON.stringify([...completedTracks]));
+                } catch (e) {}
+            }
+        }
+
         function clearReleaseAuditionHistory(relId) {
+            clearReleaseCompletedTracks(relId);
             const prefix = `${relId}_`;
             let changed = false;
             for (const key of Array.from(playedTracks)) {
@@ -1357,6 +1502,24 @@
                     renderMultiTrackDrawer(activeRelease, activeTrackIndex);
                 }
             }
+        }
+
+        function hasCompletedAllPlayableTracks(rel) {
+            if (!rel) return false;
+            const tracks = rel.tracks || [];
+            if (tracks.length === 0) {
+                return Boolean(rel.stream_url) && isTrackCompleted(rel.id, 0);
+            }
+            let playableCount = 0;
+            for (let idx = 0; idx < tracks.length; idx++) {
+                if (tracks[idx] && tracks[idx].stream_url) {
+                    playableCount++;
+                    if (!isTrackCompleted(rel.id, idx)) {
+                        return false;
+                    }
+                }
+            }
+            return playableCount > 0;
         }
 
         function hasAuditedAllPlayableTracks(rel) {
@@ -1580,8 +1743,7 @@
 
             const savedNotation = localStorage.getItem('bc_hub_key_notation');
             keyNotationMode = savedNotation === 'musical' ? 'musical' : 'camelot';
-            const notationLbl = document.getElementById('deck-key-notation-label');
-            if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            syncKeyNotationControlsUI();
             syncStarredExportUI();
 
             const savedPreload = localStorage.getItem('bc_hub_auto_preload');
@@ -1611,12 +1773,7 @@
                 }
             } catch (e) {}
 
-            const keySelect = document.getElementById('deck-key-select');
-            if (keySelect && keySelect.children.length === 0) {
-                keySelect.innerHTML = Object.entries(CAMELOT_TO_MUSICAL_UI)
-                    .map(([code, mus]) => `<option value="${code}">${code} (${mus})</option>`)
-                    .join('');
-            }
+            rebuildKeyEditorOptions();
 
             setupDeckDragging();
             let miniWfResizeRaf = null;
@@ -1951,13 +2108,37 @@
 
         // === [SECTION 3] Dual-Key Notation, Manual Locking, Card/List Meta Sync & Tracklist Sorting ===
         // 雙調性記譜切換、手動 BPM/Key 鎖定與四色完整度同步
-        function toggleKeyNotation() {
-            keyNotationMode = keyNotationMode === 'camelot' ? 'musical' : 'camelot';
+        function rebuildKeyEditorOptions() {
+            const keySelect = document.getElementById('deck-key-select');
+            if (!keySelect) return;
+            const prevVal = keySelect.value;
+            keySelect.innerHTML = Object.entries(CAMELOT_TO_MUSICAL_UI)
+                .map(([code, mus]) => {
+                    const label = keyNotationMode === 'musical' ? `${mus} (${code})` : `${code} (${mus})`;
+                    return `<option value="${code}">${label}</option>`;
+                })
+                .join('');
+            if (prevVal) keySelect.value = prevVal;
+        }
+
+        function syncKeyNotationControlsUI() {
+            const notationLbl = document.getElementById('deck-key-notation-label');
+            if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理 (Am)' : 'Camelot (8A)';
+            const camBtn = document.getElementById('settings-key-notation-camelot');
+            const musBtn = document.getElementById('settings-key-notation-musical');
+            const activeCls = 'px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition';
+            const inactiveCls = 'px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition';
+            if (camBtn) camBtn.className = keyNotationMode === 'camelot' ? activeCls : inactiveCls;
+            if (musBtn) musBtn.className = keyNotationMode === 'musical' ? activeCls : inactiveCls;
+            rebuildKeyEditorOptions();
+        }
+
+        function setKeyNotationMode(mode) {
+            keyNotationMode = mode === 'musical' ? 'musical' : 'camelot';
             try {
                 localStorage.setItem('bc_hub_key_notation', keyNotationMode);
             } catch (e) {}
-            const notationLbl = document.getElementById('deck-key-notation-label');
-            if (notationLbl) notationLbl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
+            syncKeyNotationControlsUI();
             syncStarredExportUI();
             updateDeckAnalysisReadout();
             if (activeRelease) renderMultiTrackDrawer(activeRelease, activeTrackIndex);
@@ -1967,6 +2148,10 @@
             if (isViewingSpecificPlaylist()) {
                 renderSpecificPlaylistView();
             }
+        }
+
+        function toggleKeyNotation() {
+            setKeyNotationMode(keyNotationMode === 'camelot' ? 'musical' : 'camelot');
         }
 
         function syncActiveTrackBaseBpm(bpm) {
@@ -2063,6 +2248,7 @@
             if (willOpen) {
                 closeBpmPanel();
             }
+            setKeyReanalyzeFeedback('');
             editor.classList.toggle('hidden');
             syncKeyEditorUI();
         }
@@ -2070,6 +2256,7 @@
         function closeKeyEditor() {
             const editor = document.getElementById('deck-key-editor');
             if (editor) editor.classList.add('hidden');
+            setKeyReanalyzeFeedback('');
         }
 
         async function applyManualKeySelection() {
@@ -2106,6 +2293,118 @@
                 triggerHUD('🔒', `次選已升為主調性: ${formatKeyDisplay(nextK1)}`);
             } else {
                 openKeyEditor();
+            }
+        }
+
+        let isReanalyzingKey = false;
+
+        function setKeyReanalyzeFeedback(msg = '') {
+            const el = document.getElementById('deck-key-reanalyze-feedback');
+            if (!el) return;
+            if (!msg) {
+                el.innerText = '';
+                el.classList.add('hidden');
+                return;
+            }
+            el.innerText = msg;
+            el.classList.remove('hidden');
+        }
+
+        function setDeckFocused(focused) {
+            const dock = document.getElementById('player-dock');
+            if (!dock) return;
+            const next = Boolean(focused);
+            dock.classList.toggle('deck-focused', next);
+            dock.dataset.deckFocused = next ? 'true' : 'false';
+        }
+
+        function setupDeckFocus() {
+            const dock = document.getElementById('player-dock');
+            if (!dock) return;
+            dock.addEventListener('mousedown', () => setDeckFocused(true));
+            dock.addEventListener('click', () => setDeckFocused(true));
+            dock.addEventListener('focusin', () => setDeckFocused(true));
+            const handleOutside = (e) => {
+                const target = e && e.target;
+                if (target && (dock.contains(target) || (target.closest && target.closest('#player-dock')))) {
+                    setDeckFocused(true);
+                    return;
+                }
+                setDeckFocused(false);
+            };
+            document.addEventListener('mousedown', handleOutside);
+            document.addEventListener('click', handleOutside);
+        }
+
+        async function reanalyzeActiveTrackKey() {
+            if (!activeRelease || isReanalyzingKey) return;
+            const rel = activeRelease;
+            const trackIdx = activeTrackIndex;
+            const tr = (rel.tracks || [])[trackIdx];
+            if (!tr || !tr.stream_url) {
+                setKeyReanalyzeFeedback('此曲目無試聽串流，無法重新判斷 Key。');
+                return;
+            }
+            const btn = document.getElementById('btn-reanalyze-key');
+            isReanalyzingKey = true;
+            setKeyReanalyzeFeedback('');
+            if (btn) {
+                btn.disabled = true;
+                btn.innerText = '⏳ 重新判斷中...';
+            }
+
+            try {
+                const proxyUrl = `/api/releases/${rel.id}/stream-proxy?track_index=${trackIdx}`;
+                const resp = await fetch(proxyUrl);
+                if (resp.status === 429) {
+                    const retryAfter = resp.headers && resp.headers.get ? parseInt(resp.headers.get('Retry-After') || '0', 10) : 0;
+                    const waitNote = retryAfter > 0 ? `（約 ${retryAfter} 秒後可重試）` : '';
+                    setKeyReanalyzeFeedback(`遇到 Bandcamp 429 限速${waitNote}，已保留原本調性。`);
+                    return;
+                }
+                if (!resp.ok) {
+                    setKeyReanalyzeFeedback(`音訊串流載入失敗（HTTP ${resp.status}），已保留原本調性。`);
+                    return;
+                }
+                const arrayBuffer = await resp.arrayBuffer();
+                const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
+                const audioCtx = new AudioCtxClass();
+                const decodedBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+                try { await audioCtx.close(); } catch (e) {}
+
+                const result = await runAudioAnalysisInWorker(decodedBuffer, `${rel.id}_${trackIdx}`);
+                if (!result || !result.key1) {
+                    setKeyReanalyzeFeedback('無法辨識出有效調性，已保留原本調性。');
+                    return;
+                }
+
+                // PLY-03: Only update Dual Key and clear key_locked; strictly preserve Base BPM & bpm_locked!
+                const saved = await persistTrackAnalysis(rel, trackIdx, {
+                    key1: result.key1,
+                    key1_confidence: result.key1_confidence || 'medium',
+                    key2: result.key2 || null,
+                    key2_confidence: result.key2 ? (result.key2_confidence || 'medium') : null,
+                    key_locked: false,
+                    is_auto: false,
+                    force_override: true
+                });
+                if (!saved) {
+                    setKeyReanalyzeFeedback('寫回調性失敗，已保留原本調性。');
+                    return;
+                }
+                if (currentFilter === 'starred') {
+                    renderSpecificPlaylistView();
+                }
+                syncKeyEditorUI();
+                triggerHUD('🔑', `已重新判斷 Key: ${formatKeyDisplay(result.key1)}`);
+            } catch (err) {
+                setKeyReanalyzeFeedback('重新判斷 Key 發生錯誤，已保留原本調性。');
+            } finally {
+                isReanalyzingKey = false;
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerText = '🔄 重新判斷 Key';
+                }
             }
         }
 
@@ -2456,6 +2755,62 @@
         let lastRenderedActiveMiniTarget = null;
 
         // === [SECTION 4] Shared 3-Band Waveform Core, Lazy Mini Waveforms & 429 Preload Queue ===
+        function isTrackWaveformV2(tr) {
+            return Boolean(tr && tr.waveform && Number(tr.waveform.v) >= 2 && Array.isArray(tr.waveform.low) && tr.waveform.low.length > 0);
+        }
+
+        function normalizeRenderBandValues(arr, isV2) {
+            const count = arr.length;
+            const out = new Float32Array(count);
+            if (isV2) {
+                for (let i = 0; i < count; i++) {
+                    out[i] = Math.max(0, Math.min(255, Number(arr[i]) || 0)) / 255;
+                }
+                return out;
+            }
+            // Legacy v1 render-time per-band peak compensation before background v2 upgrade finishes
+            let bandMax = 0;
+            for (let i = 0; i < count; i++) {
+                const v = Math.max(0, Math.min(255, Number(arr[i]) || 0));
+                if (v > bandMax) bandMax = v;
+            }
+            const ref = Math.max(12, bandMax);
+            for (let i = 0; i < count; i++) {
+                const v = Math.max(0, Math.min(255, Number(arr[i]) || 0));
+                out[i] = v <= 1 ? 0 : Math.pow(Math.min(1, v / ref), 0.78);
+            }
+            return out;
+        }
+
+        function fillSmoothRgbBandArea(ctx, normVals, cssW, bottomY, maxH, fillStyle) {
+            const count = normVals.length;
+            if (count === 0) return;
+            const stepX = count > 1 ? cssW / (count - 1) : cssW;
+            ctx.beginPath();
+            ctx.moveTo(0, bottomY);
+            const firstY = bottomY - Math.max(0.5, normVals[0] * maxH);
+            ctx.lineTo(0, firstY);
+            for (let i = 1; i < count; i++) {
+                const prevX = (i - 1) * stepX;
+                const prevY = bottomY - Math.max(0.5, normVals[i - 1] * maxH);
+                const currX = i * stepX;
+                const currY = bottomY - Math.max(0.5, normVals[i] * maxH);
+                const midX = (prevX + currX) * 0.5;
+                const midY = (prevY + currY) * 0.5;
+                if (typeof ctx.quadraticCurveTo === 'function') {
+                    ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+                } else {
+                    ctx.lineTo(currX, currY);
+                }
+            }
+            const lastY = bottomY - Math.max(0.5, normVals[count - 1] * maxH);
+            ctx.lineTo(cssW, lastY);
+            ctx.lineTo(cssW, bottomY);
+            ctx.closePath();
+            ctx.fillStyle = fillStyle;
+            ctx.fill();
+        }
+
         function drawThreeBandWaveformCanvas(canvas, wf, {
             cssW = 240,
             cssH = 28,
@@ -2485,44 +2840,58 @@
             const isLight = theme === 'light';
             const palette = isLight
                 ? {
-                    low: '#e11d48', mid: '#d97706', high: '#0891b2',
-                    playedLow: 'rgba(225, 29, 72, 0.35)', playedMid: 'rgba(217, 119, 6, 0.35)', playedHigh: 'rgba(8, 145, 178, 0.35)',
-                    playhead: '#18181b', cue: 'rgba(24,24,27,0.18)'
+                    low: 'rgba(225, 29, 72, 0.76)',
+                    mid: 'rgba(22, 163, 74, 0.70)',
+                    high: 'rgba(2, 132, 199, 0.68)',
+                    playedLow: 'rgba(225, 29, 72, 0.28)',
+                    playedMid: 'rgba(22, 163, 74, 0.26)',
+                    playedHigh: 'rgba(2, 132, 199, 0.26)',
+                    playhead: '#18181b',
+                    cue: 'rgba(24,24,27,0.18)'
                 }
                 : {
-                    low: '#f43f5e', mid: '#fbbf24', high: '#22d3ee',
-                    playedLow: 'rgba(244, 63, 94, 0.35)', playedMid: 'rgba(251, 191, 36, 0.35)', playedHigh: 'rgba(34, 211, 238, 0.35)',
-                    playhead: '#f4f4f5', cue: 'rgba(255,255,255,0.20)'
+                    low: 'rgba(244, 63, 94, 0.78)',
+                    mid: 'rgba(34, 197, 94, 0.72)',
+                    high: 'rgba(56, 189, 248, 0.70)',
+                    playedLow: 'rgba(244, 63, 94, 0.30)',
+                    playedMid: 'rgba(34, 197, 94, 0.28)',
+                    playedHigh: 'rgba(56, 189, 248, 0.28)',
+                    playhead: '#f4f4f5',
+                    cue: 'rgba(255,255,255,0.20)'
                 };
 
             const lowArr = wf.low;
             const midArr = Array.isArray(wf.mid) && wf.mid.length === lowArr.length ? wf.mid : lowArr;
             const highArr = Array.isArray(wf.high) && wf.high.length === lowArr.length ? wf.high : lowArr;
-            const count = lowArr.length;
-            const stepW = cssW / count;
-            const barW = Math.max(1, stepW - 0.5);
+            const isV2 = Number(wf.v) >= 2;
+            const normLow = normalizeRenderBandValues(lowArr, isV2);
+            const normMid = normalizeRenderBandValues(midArr, isV2);
+            const normHigh = normalizeRenderBandValues(highArr, isV2);
+
             const padV = cssH <= 36 ? 2 : 4;
             const bottomY = cssH - padV;
             const maxH = Math.max(4, cssH - padV * 2);
 
-            for (let i = 0; i < count; i++) {
-                const x = i * stepW;
-                const isPlayed = hasProgress && (x + barW <= playheadX);
-                const hLow = (Math.max(0, Math.min(255, lowArr[i])) / 255) * maxH * 0.46;
-                const hMid = (Math.max(0, Math.min(255, midArr[i])) / 255) * maxH * 0.32;
-                const hHigh = (Math.max(0, Math.min(255, highArr[i])) / 255) * maxH * 0.22;
-                const totalH = Math.min(maxH, hLow + hMid + hHigh);
-                const midTop = bottomY - Math.min(maxH, hLow + hMid);
-                const highTop = bottomY - totalH;
+            const drawPass = (clipX, clipW, colors) => {
+                if (clipW <= 0) return;
+                ctx.save();
+                if (typeof ctx.rect === 'function' && typeof ctx.clip === 'function') {
+                    ctx.beginPath();
+                    ctx.rect(clipX, 0, clipW, cssH);
+                    ctx.clip();
+                }
+                // Bottom-aligned 3-layer RGB area overlay: High (cyan/blue) -> Mid (emerald/green) -> Low (red/coral)
+                fillSmoothRgbBandArea(ctx, normHigh, cssW, bottomY, maxH, colors.high);
+                fillSmoothRgbBandArea(ctx, normMid, cssW, bottomY, maxH * 0.96, colors.mid);
+                fillSmoothRgbBandArea(ctx, normLow, cssW, bottomY, maxH * 0.90, colors.low);
+                ctx.restore();
+            };
 
-                ctx.fillStyle = isPlayed ? palette.playedHigh : palette.high;
-                ctx.fillRect(x, highTop, barW, Math.max(1, midTop - highTop));
-
-                ctx.fillStyle = isPlayed ? palette.playedMid : palette.mid;
-                ctx.fillRect(x, midTop, barW, Math.max(1, (bottomY - hLow) - midTop));
-
-                ctx.fillStyle = isPlayed ? palette.playedLow : palette.low;
-                ctx.fillRect(x, bottomY - hLow, barW, Math.max(1, hLow));
+            if (hasProgress && playheadX > 0) {
+                drawPass(0, playheadX, { low: palette.playedLow, mid: palette.playedMid, high: palette.playedHigh });
+                drawPass(playheadX, Math.max(0, cssW - playheadX), { low: palette.low, mid: palette.mid, high: palette.high });
+            } else {
+                drawPass(0, cssW, { low: palette.low, mid: palette.mid, high: palette.high });
             }
 
             if (showCues) {
@@ -2819,7 +3188,7 @@
                 const sampleRate = decodedBuffer.sampleRate || 44100;
                 const copy = new Float32Array(pcm.length);
                 copy.set(pcm);
-                worker.postMessage({ jobId, trackKey, pcm: copy, sampleRate, buckets: 180 });
+                worker.postMessage({ jobId, trackKey, pcm: copy, sampleRate, buckets: 256 });
             });
         }
 
@@ -2892,7 +3261,7 @@
             return data;
         }
 
-        async function analyzeSingleTrack(rel, trackIdx, { isAuto = true, forceOverride = false, signal = null } = {}) {
+        async function analyzeSingleTrack(rel, trackIdx, { isAuto = true, forceOverride = false, waveformOnlyUpgrade = false, signal = null } = {}) {
             if (!rel) return { ok: false, error: 'no_release' };
             const tracks = rel.tracks || [];
             const tr = tracks[trackIdx];
@@ -2928,11 +3297,13 @@
                 if (err && err.name === 'AbortError') {
                     return { ok: false, aborted: true };
                 }
-                await persistTrackAnalysis(rel, trackIdx, {
-                    analysis_status: 'failed',
-                    analysis_error: 'stream_unavailable',
-                    is_auto: isAuto
-                }).catch(() => {});
+                if (!waveformOnlyUpgrade) {
+                    await persistTrackAnalysis(rel, trackIdx, {
+                        analysis_status: 'failed',
+                        analysis_error: 'stream_unavailable',
+                        is_auto: isAuto
+                    }).catch(() => {});
+                }
                 return { ok: false, error: 'stream_unavailable' };
             }
 
@@ -2971,19 +3342,31 @@
                     return { ok: false, aborted: true };
                 }
 
-                await persistTrackAnalysis(rel, trackIdx, Object.assign({}, result, {
-                    is_auto: isAuto,
-                    force_override: forceOverride
-                }));
+                if (waveformOnlyUpgrade) {
+                    if (result && result.waveform) {
+                        await persistTrackAnalysis(rel, trackIdx, {
+                            waveform: result.waveform,
+                            is_auto: true,
+                            force_override: false
+                        });
+                    }
+                } else {
+                    await persistTrackAnalysis(rel, trackIdx, Object.assign({}, result, {
+                        is_auto: isAuto,
+                        force_override: forceOverride
+                    }));
+                }
                 setTrackAnalysisStage(rel.id, trackIdx, null);
                 return { ok: true, result };
             } catch (decodeErr) {
                 setTrackAnalysisStage(rel.id, trackIdx, null);
-                await persistTrackAnalysis(rel, trackIdx, {
-                    analysis_status: 'failed',
-                    analysis_error: 'decode_failed',
-                    is_auto: isAuto
-                }).catch(() => {});
+                if (!waveformOnlyUpgrade) {
+                    await persistTrackAnalysis(rel, trackIdx, {
+                        analysis_status: 'failed',
+                        analysis_error: 'decode_failed',
+                        is_auto: isAuto
+                    }).catch(() => {});
+                }
                 return { ok: false, error: 'decode_failed' };
             }
         }
@@ -3079,7 +3462,10 @@
             const tracks = rel.tracks || [];
             const activeTr = tracks[activeIdx];
             if (activeTr && activeTr.stream_url) {
-                const needsActive = forceCurrent || forceAll || getTrackCompletenessState(activeTr) !== 'complete';
+                const isActiveComplete = getTrackCompletenessState(activeTr) === 'complete';
+                const needsWaveformUpgrade = hasTrackWaveform(activeTr) && !isTrackWaveformV2(activeTr);
+                const needsActive = forceCurrent || forceAll || !isActiveComplete || needsWaveformUpgrade;
+                const waveformOnlyUpgrade = needsWaveformUpgrade && isActiveComplete && !forceCurrent && !forceAll;
                 const alreadyRunningActive = analysisQueueState.currentJob &&
                     analysisQueueState.currentJob.relId === rel.id &&
                     analysisQueueState.currentJob.trackIdx === activeIdx;
@@ -3093,6 +3479,7 @@
                         trackIdx: activeIdx,
                         isAuto: true,
                         forceOverride: false,
+                        waveformOnlyUpgrade,
                         isBackground: false
                     });
                 }
@@ -3153,6 +3540,7 @@
                 const outcome = await analyzeSingleTrack(rel, job.trackIdx, {
                     isAuto: job.isAuto,
                     forceOverride: job.forceOverride,
+                    waveformOnlyUpgrade: Boolean(job.waveformOnlyUpgrade),
                     signal: abortController ? abortController.signal : null
                 });
 
@@ -3780,7 +4168,11 @@
                 if (!audio.paused) audio.pause();
                 closePlayer();
             } else if (msg.action === 'UPDATE_STATE') {
-                fetchReleases();
+                if (currentFilter === 'starred') {
+                    fetchCurrentStarredView();
+                } else {
+                    fetchReleases();
+                }
                 fetchPlaylists();
                 syncActivePlaylistContexts();
             }
@@ -3811,6 +4203,7 @@
             setupCustomBpmInputDefense();
             setupPlaylistAddInputDefense();
             setupPlaylistNameInputDefense();
+            setupDeckFocus();
             setupWeekScrollSpy();
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) {
@@ -3833,7 +4226,12 @@
                 const r = findReleaseById(pendingListenedReleaseId);
                 if (!r || !r.is_listened) {
                     try {
-                        fetch(`/api/releases/${pendingListenedReleaseId}/listened`, { method: 'PATCH', keepalive: true });
+                        fetch(`/api/releases/${pendingListenedReleaseId}/listened`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ is_listened: true }),
+                            keepalive: true
+                        });
                     } catch (e) {}
                 }
             }
@@ -4347,7 +4745,7 @@
                 weeks.sort((a, b) => String(b.week || '').localeCompare(String(a.week || '')));
             }
             weekObj.releases.push(rel);
-            weekObj.releases.sort((a, b) => (b.id || 0) - (a.id || 0));
+            weekObj.releases.sort(compareReleasesIntraWeek);
         }
 
         // 資料抓取與渲染
@@ -4540,18 +4938,13 @@
             window.addEventListener('touchstart', clearWeekScrollLock, { passive: true });
         }
 
-        // 渲染左側時間軸與進度統計
+        // 渲染左側時間軸導覽
         function renderSidebarTimeline() {
             const timeline = document.getElementById('timeline-weeks');
-            let totalUnlistened = 0;
-            let totalReleases = 0;
+            if (!timeline) return;
 
             if (releasesData.length === 0) {
                 timeline.innerHTML = `<div class="text-sm text-zinc-500 font-mono py-2 text-center">無資料</div>`;
-                document.getElementById('stats-pct').innerText = '0%';
-                document.getElementById('stats-bar').style.width = '0%';
-                document.getElementById('stats-unlistened').innerText = '0';
-                document.getElementById('stats-total').innerText = '0';
                 clearWeekScrollLock();
                 activeIsoWeek = null;
                 return;
@@ -4561,8 +4954,6 @@
             releasesData.forEach(w => {
                 const unlistenedCount = w.releases.filter(r => !r.is_listened).length;
                 const weekTotal = w.releases.length;
-                totalUnlistened += unlistenedCount;
-                totalReleases += weekTotal;
                 const range = getIsoWeekRange(w.week);
 
                 const row = document.createElement('a');
@@ -4590,13 +4981,6 @@
                 timeline.appendChild(row);
             });
 
-            // 更新整體統計
-            const listened = totalReleases - totalUnlistened;
-            const pct = totalReleases > 0 ? Math.round((listened / totalReleases) * 100) : 0;
-            document.getElementById('stats-pct').innerText = `${pct}%`;
-            document.getElementById('stats-bar').style.width = `${pct}%`;
-            document.getElementById('stats-unlistened').innerText = totalUnlistened;
-            document.getElementById('stats-total').innerText = totalReleases;
             updateActiveIsoWeek({ ignoreLock: true, scrollSidebarIntoView: false });
         }
 
@@ -4698,20 +5082,47 @@
         }
 
         const LIST_TRACK_GRID_CLS = 'grid-cols-[minmax(180px,1.5fr)_76px_minmax(140px,2fr)_88px_56px_60px]';
-        const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_40px_44px]';
+        const DECK_TRACK_GRID_CLS = 'grid-cols-[24px_1fr_52px_38px_36px_28px_22px]';
 
-        function buildTrackStarButtonHtml(relId, trackIdx, isStarred, extraClass) {
-            const starred = Boolean(isStarred);
-            const toneCls = starred ? 'text-amber-400' : 'text-zinc-500 hover:text-amber-400';
-            const titleText = starred ? '取消收藏此單曲' : '收藏此單曲';
-            return `<button type="button" data-release-id="${relId}" data-orig-track-idx="${trackIdx}" onclick="event.stopPropagation(); toggleTrackStar(${relId}, ${trackIdx})" class="${extraClass} ${toneCls} transition flex-shrink-0 cursor-pointer" title="${titleText}">${starred ? '⭐' : '☆'}</button>`;
+        function buildDeckTrackLinkHtml(tr, rel) {
+            const directUrl = tr && tr.track_url ? String(tr.track_url).trim() : '';
+            const fallbackUrl = rel && rel.url ? String(rel.url).trim() : '';
+            const href = directUrl || fallbackUrl;
+            if (!href) {
+                return `<span class="inline-flex items-center justify-center w-5 h-5 text-zinc-700 opacity-40" title="無可用 Bandcamp 連結">${BC_LOGO_SVG}</span>`;
+            }
+            const isDirect = Boolean(directUrl);
+            const titleText = isDirect ? '在 Bandcamp 開啟此單曲頁面' : '前往 Bandcamp 發行頁面';
+            return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" data-direct-track-url="${isDirect ? 'true' : 'false'}" class="deck-track-bc-link inline-flex items-center justify-center w-5 h-5 rounded text-zinc-500 hover:text-bc-400 transition" title="${titleText}">${BC_LOGO_SVG}</a>`;
         }
 
-        function buildTrackPlaylistButtonHtml(relId, trackIdx, playlistIds, extraClass) {
-            const count = Array.isArray(playlistIds) ? playlistIds.length : 0;
-            const toneCls = count > 0 ? 'text-bc-400 hover:text-bc-300 font-bold' : 'text-zinc-500 hover:text-bc-400';
-            const titleText = count > 0 ? `加入播放清單（已收錄於 ${count} 份清單）` : '加入播放清單';
-            return `<button type="button" data-release-id="${relId}" data-orig-track-idx="${trackIdx}" data-playlist-count="${count}" onclick="event.stopPropagation(); openAddToPlaylistPopup(${relId}, ${trackIdx})" class="${extraClass} ${toneCls} transition flex-shrink-0 cursor-pointer font-mono" title="${titleText}">+</button>`;
+        function getUncategorizedPlaylistId() {
+            if (uncategorizedPlaylistId !== null) return Number(uncategorizedPlaylistId);
+            const sys = (playlistsData || []).find(p => Boolean(p && p.is_system));
+            return sys ? Number(sys.id) : null;
+        }
+
+        function getCustomPlaylistsOnly() {
+            return (playlistsData || []).filter(p => p && !p.is_system);
+        }
+
+        function getCustomPlaylistIdsForTrack(track) {
+            const rawIds = Array.isArray(track && track.playlist_ids) ? track.playlist_ids.map(Number) : [];
+            const uncatId = getUncategorizedPlaylistId();
+            return rawIds.filter(pid => uncatId === null || pid !== uncatId);
+        }
+
+        function buildTrackStarButtonHtml(relId, trackIdx, isStarred, extraClass, playlistIds = []) {
+            const starred = Boolean(isStarred);
+            const uncatId = getUncategorizedPlaylistId();
+            const customCount = (Array.isArray(playlistIds) ? playlistIds.map(Number) : []).filter(pid => uncatId === null || pid !== uncatId).length;
+            const toneCls = starred
+                ? 'text-emerald-400 hover:text-rose-400 font-bold'
+                : 'text-zinc-400 hover:text-bc-400 font-bold';
+            const titleText = starred
+                ? (customCount > 0 ? `已收錄於 ${customCount} 份自訂清單（點擊取消收藏；右鍵調整清單）` : '已收藏於未分類（點擊取消收藏；右鍵指派清單）')
+                : '加入收藏（歸入未分類；右鍵指派清單）';
+            return `<button type="button" data-release-id="${relId}" data-orig-track-idx="${trackIdx}" data-starred="${starred ? 'true' : 'false'}" data-custom-playlist-count="${customCount}" onclick="event.stopPropagation(); toggleTrackStar(${relId}, ${trackIdx})" oncontextmenu="event.preventDefault(); event.stopPropagation(); openAddToPlaylistPopup(${relId}, ${trackIdx})" class="${extraClass} ${toneCls} transition flex-shrink-0 cursor-pointer font-mono" title="${titleText}">${starred ? '✓' : '+'}</button>`;
         }
 
         function buildReleaseListElement(rel) {
@@ -4759,8 +5170,7 @@
                             const isLockedKey = Boolean(t.key_locked);
                             const k1Text = meta.key1 ? formatPrimaryKeyLabel(meta.key1, isLockedKey, '—') : '—';
                             const k1Tooltip = formatPrimaryKeyTooltip(meta.key1, meta.key2, isLockedKey);
-                            const starBtnHtml = buildTrackStarButtonHtml(rel.id, origIdx, Boolean(t.is_starred), 'list-track-star-btn w-7 h-7 rounded-lg flex items-center justify-center text-sm hover:bg-studio-800');
-                            const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, origIdx, t.playlist_ids, 'list-track-playlist-btn w-7 h-7 rounded-lg flex items-center justify-center text-sm hover:bg-studio-800');
+                            const starBtnHtml = buildTrackStarButtonHtml(rel.id, origIdx, Boolean(t.is_starred), 'list-track-star-btn w-7 h-7 rounded-lg flex items-center justify-center text-sm hover:bg-studio-800', t.playlist_ids);
 
                             if (!isPlayable) {
                                 return `
@@ -4777,7 +5187,7 @@
                                             <span class="list-track-k1 text-base whitespace-nowrap">—</span>
                                         </div>
                                         <span class="text-right font-mono text-xs">${formatTime(t.duration)}</span>
-                                        <div class="flex items-center justify-center gap-0.5">${starBtnHtml}${playlistBtnHtml}</div>
+                                        <div class="flex items-center justify-center">${starBtnHtml}</div>
                                     </div>
                                 `;
                             }
@@ -4801,7 +5211,7 @@
                                         <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-base font-bold leading-none whitespace-nowrap" title="${k1Tooltip}">${k1Text}</span>
                                     </div>
                                     <span class="text-right font-mono text-xs text-zinc-400">${formatTime(t.duration)}</span>
-                                    <div class="flex items-center justify-center gap-0.5">${starBtnHtml}${playlistBtnHtml}</div>
+                                    <div class="flex items-center justify-center">${starBtnHtml}</div>
                                 </div>
                             `;
                         }).join('')}
@@ -4813,8 +5223,8 @@
                 <div class="release-list-header px-4 py-2.5 flex items-center gap-3 ${canExpand ? 'cursor-pointer hover:bg-studio-850/70' : 'cursor-default'} transition select-none"
                      data-release-header="${rel.id}" data-expandable="${canExpand ? 'true' : 'false'}" data-expanded="${isExpanded ? 'true' : 'false'}">
                     ${canExpand
-                        ? `<button type="button" class="list-expand-btn w-6 h-6 rounded-lg flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition font-mono text-xs flex-shrink-0" data-expand-toggle="${rel.id}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目 (Enter)' : '展開曲目 (Enter)'}">${isExpanded ? '▾' : '▸'}</button>`
-                        : `<span class="w-6 h-6 flex items-center justify-center text-zinc-700 font-mono text-xs flex-shrink-0" aria-hidden="true">·</span>`
+                        ? `<button type="button" class="list-expand-btn w-8 h-8 min-w-[32px] min-h-[32px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition flex-shrink-0" data-expand-toggle="${rel.id}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目' : '展開曲目'}"><svg class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform ${isExpanded ? 'rotate-90 text-bc-400' : ''}" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></button>`
+                        : `<span class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center text-zinc-700 font-mono text-sm flex-shrink-0" aria-hidden="true">·</span>`
                     }
                     ${playable
                         ? `<button type="button" class="list-cover-play relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
@@ -4833,16 +5243,17 @@
                         <div class="text-xs text-zinc-400 truncate" title="藝人: ${rel.artist}">${rel.artist}</div>
                     </div>
                     <div class="flex items-center gap-2 flex-shrink-0">
+                        <span class="release-date-label text-[11px] font-mono text-zinc-400 whitespace-nowrap" title="發行日期">${formatReleaseDateDisplay(rel.release_date)}</span>
                         ${renderReleaseSourceBadgeHtml(rel)}
                         ${playable
                             ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-studio-800 text-bc-400 border border-studio-border font-mono">${playableCount} 首</span>`
                             : `<span class="list-degraded-badge text-[11px] px-2 py-0.5 rounded-md bg-zinc-800/90 text-zinc-400 border border-studio-border font-mono">無試聽軌</span>`
                         }
                         ${renderReleaseCompletenessBadgeHtml(rel)}
-                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽 (L)'}">
+                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
                             ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
                         </button>
-                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
+                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
                             ${BC_LOGO_SVG}
                         </a>
                     </div>
@@ -4868,7 +5279,7 @@
         // 渲染主畫面黑膠卡片流 / 清單流
         function renderAccordion() {
             syncStarredPlaylistNavigationUI();
-            if (isViewingSpecificPlaylist()) {
+            if (isViewingFlatFavorites()) {
                 renderSpecificPlaylistView();
                 return;
             }
@@ -4971,8 +5382,7 @@
                                     const isCurrentPlaying = activeRelease && activeRelease.id === rel.id && activeTrackIndex === tIdx;
                                     const isPlayable = Boolean(t.stream_url);
                                     const isPlayed = isTrackPlayed(rel.id, tIdx);
-                                    const starBtnHtml = buildTrackStarButtonHtml(rel.id, tIdx, Boolean(t.is_starred), 'card-track-star-btn px-1 text-xs leading-none');
-                                    const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, tIdx, t.playlist_ids, 'card-track-playlist-btn px-1 text-xs leading-none');
+                                    const starBtnHtml = buildTrackStarButtonHtml(rel.id, tIdx, Boolean(t.is_starred), 'card-track-star-btn px-1.5 py-0.5 rounded text-xs leading-none hover:bg-studio-800', t.playlist_ids);
 
                                     if (!isPlayable) {
                                         return `
@@ -4985,7 +5395,6 @@
                                                 <div class="flex items-center space-x-1.5 text-[11px] text-zinc-600 font-mono flex-shrink-0 ml-1">
                                                     <span>無試聽 🔒</span>
                                                     ${starBtnHtml}
-                                                    ${playlistBtnHtml}
                                                 </div>
                                             </div>
                                         `;
@@ -5010,7 +5419,6 @@
                                                 <span>${formatTime(t.duration)}</span>
                                                 <span class="track-play-icon w-3 text-center text-[10px] ${isCurrentPlaying ? 'text-bc-400 font-bold' : 'text-zinc-500'}">${isCurrentPlaying && !audio.paused ? '⏸' : '▶'}</span>
                                                 ${starBtnHtml}
-                                                ${playlistBtnHtml}
                                             </div>
                                         </div>
                                     `;
@@ -5056,9 +5464,13 @@
                             ${renderReleaseCompletenessBadgeHtml(rel)}
                             <span class="text-[11px] px-1.5 py-0.2 rounded-md bg-studio-800 text-bc-400 border border-studio-border flex-shrink-0 font-mono">${trackCount} 首</span>
                         </div>
-                        <span class="text-xs text-zinc-400 hover:text-zinc-200 truncate mb-1 block transition font-sans cursor-pointer" title="藝人: ${rel.artist}">
+                        <span class="text-xs text-zinc-400 hover:text-zinc-200 truncate mb-0.5 block transition font-sans cursor-pointer" title="藝人: ${rel.artist}">
                             ${rel.artist}
                         </span>
+                        <div class="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500 mb-1">
+                            <span aria-hidden="true">📅</span>
+                            <span class="release-date-label" title="發行日期">${formatReleaseDateDisplay(rel.release_date)}</span>
+                        </div>
                         
                         <!-- 內嵌多軌清單 -->
                         ${tracksHtml}
@@ -5066,13 +5478,13 @@
                         <!-- 底部功能列 -->
                         <div class="mt-auto flex justify-between items-center pt-3 border-t border-studio-border/80 text-xs font-mono">
                             <div class="flex items-center gap-2">
-                                <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽 (L)'}">
+                                <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
                                     ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
                                 </button>
                                 ${renderReleaseSourceBadgeHtml(rel)}
                             </div>
                             <div class="flex items-center gap-2">
-                                <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟 (O)">
+                                <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
                                     ${BC_LOGO_SVG}
                                 </a>
                             </div>
@@ -5144,7 +5556,11 @@
                 return;
             }
             try {
-                await fetch(`/api/releases/${targetId}/listened`, { method: 'PATCH' });
+                await fetch(`/api/releases/${targetId}/listened`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ is_listened: true })
+                });
                 hubChannel.postMessage({ action: 'UPDATE_STATE' });
                 if (r) r.is_listened = 1;
                 fetchReleases();
@@ -5251,7 +5667,10 @@
 
             const dock = document.getElementById('player-dock');
             document.getElementById('dock-cover').src = rel.cover_image_url || SVG_FALLBACK;
-            document.getElementById('dock-cover-link').href = rel.url;
+            const preferredTrackUrl = (track && track.track_url) ? track.track_url : rel.url;
+            const dockCoverLink = document.getElementById('dock-cover-link');
+            dockCoverLink.href = preferredTrackUrl || rel.url;
+            dockCoverLink.title = (track && track.track_url) ? '在 Bandcamp 開啟此單曲頁面' : '在 Bandcamp 開啟';
             const vinylLink = document.getElementById('dock-vinyl-link');
             if (vinylLink) vinylLink.href = rel.url;
             
@@ -5328,15 +5747,11 @@
         }
 
         function renderMultiTrackDrawer(rel, activeIdx) {
-            const drawerTitle = document.getElementById('drawer-release-title');
             const drawerList = document.getElementById('drawer-track-list');
             if (!drawerList) return;
 
             if (activePlaylistQueue) {
                 const qItems = Array.isArray(activePlaylistQueue.items) ? activePlaylistQueue.items : [];
-                if (drawerTitle) {
-                    drawerTitle.innerText = `📋 ${activePlaylistQueue.playlistName} (${qItems.length} 首)`;
-                }
                 if (qItems.length === 0) {
                     drawerList.innerHTML = `<div class="text-xs deck-muted font-mono py-1">此播放清單目前無其他曲目</div>`;
                     return;
@@ -5348,8 +5763,8 @@
                     const isPlayable = Boolean(t.stream_url);
                     const isCurrent = activePlaylistQueue.currentItemId !== null && Number(item.item_id) === Number(activePlaylistQueue.currentItemId);
                     const compState = getTrackCompletenessState(t);
-                    const starBtnHtml = buildTrackStarButtonHtml(itemRel.id, tidx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none');
-                    const playlistBtnHtml = buildTrackPlaylistButtonHtml(itemRel.id, tidx, t.playlist_ids, 'deck-track-playlist-btn text-center text-xs leading-none px-0.5');
+                    const starBtnHtml = buildTrackStarButtonHtml(itemRel.id, tidx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none px-1', t.playlist_ids);
+                    const bcLinkHtml = buildDeckTrackLinkHtml(t, itemRel);
                     const label = `${t.title || ''}${itemRel.artist ? ` — ${itemRel.artist}` : ''}`;
 
                     if (!isPlayable) {
@@ -5362,7 +5777,8 @@
                                 <span class="deck-track-key text-center">---</span>
                                 <span class="text-right">---</span>
                                 <span class="text-right">🔒</span>
-                                <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                                <span class="flex items-center justify-center">${starBtnHtml}</span>
+                                <span class="flex items-center justify-center">${bcLinkHtml}</span>
                             </div>
                         `;
                     }
@@ -5385,14 +5801,13 @@
                             <span class="deck-track-key text-center text-[10px]" title="${escapeHtml(k1Tooltip)}">${k1Text}</span>
                             <span class="text-right">${bpmCell}</span>
                             <span class="text-right deck-muted text-[10px]">${formatTime(t.duration)}</span>
-                            <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                            <span class="flex items-center justify-center">${starBtnHtml}</span>
+                            <span class="flex items-center justify-center">${bcLinkHtml}</span>
                         </div>
                     `;
                 }).join('');
                 return;
             }
-
-            if (drawerTitle) drawerTitle.innerText = `${rel.artist} - ${rel.title}`;
 
             const tracks = rel.tracks || [];
             if (tracks.length === 0) {
@@ -5414,8 +5829,8 @@
                     analysisQueueState.currentJob.trackIdx === idx
                 );
 
-                const starBtnHtml = buildTrackStarButtonHtml(rel.id, idx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none');
-                const playlistBtnHtml = buildTrackPlaylistButtonHtml(rel.id, idx, t.playlist_ids, 'deck-track-playlist-btn text-center text-xs leading-none px-0.5');
+                const starBtnHtml = buildTrackStarButtonHtml(rel.id, idx, Boolean(t.is_starred), 'deck-track-star-btn text-center text-xs leading-none px-1', t.playlist_ids);
+                const bcLinkHtml = buildDeckTrackLinkHtml(t, rel);
                 if (!isPlayable) {
                     return `
                         <div data-orig-track-idx="${idx}" data-track-completeness="unanalyzed" data-track-queued="false"
@@ -5426,7 +5841,8 @@
                             <span class="deck-track-key text-center">---</span>
                             <span class="text-right">---</span>
                             <span class="text-right">🔒</span>
-                            <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                            <span class="flex items-center justify-center">${starBtnHtml}</span>
+                            <span class="flex items-center justify-center">${bcLinkHtml}</span>
                         </div>
                     `;
                 }
@@ -5458,7 +5874,8 @@
                         <span class="deck-track-key text-center text-[10px]" title="${k1Tooltip}">${k1Text}</span>
                         <span class="text-right">${bpmCell}</span>
                         <span class="text-right deck-muted text-[10px]">${formatTime(t.duration)}</span>
-                        <span class="flex items-center justify-center gap-1">${starBtnHtml}${playlistBtnHtml}</span>
+                        <span class="flex items-center justify-center">${starBtnHtml}</span>
+                        <span class="flex items-center justify-center">${bcLinkHtml}</span>
                     </div>
                 `;
             }).join('');
@@ -5477,6 +5894,7 @@
             cancelOutgoingReleasePreloads(null, true);
             flushDeferredPlayerState();
             const dock = document.getElementById('player-dock');
+            setDeckFocused(false);
             dock.classList.remove('translate-y-0');
             dock.classList.add('translate-y-full', 'hidden');
             const drawer = document.getElementById('multi-track-drawer');
@@ -5500,15 +5918,14 @@
         // === [SECTION 8] Curation Actions, Starred Playlists, Specific Playlist View, Add Popup & Targeted Export ===
         function syncReleaseCurationUI(id, isListened, isStarred, listenTitleOverride = null) {
             const checked = Boolean(isListened);
-            const listenTitle = listenTitleOverride || (checked ? '已聽 (點擊標記未聽)' : '標記已聽 (L)');
+            const listenTitle = listenTitleOverride || (checked ? '已聽 (點擊標記未聽)' : '標記已聽');
             const relObj = resolveReleaseById(id);
             const starredCount = relObj ? getReleaseStarredCount(relObj) : (isStarred ? 1 : 0);
             const starBadgeText = formatReleaseStarBadgeText(starredCount);
 
             if (activeRelease && activeRelease.id === id) {
                 const activeTrack = getActiveTrackObj();
-                updateDockStarButton(Boolean(activeTrack && activeTrack.is_starred), id, activeTrackIndex);
-                updateDockPlaylistButton(id, activeTrackIndex, activeTrack && activeTrack.playlist_ids);
+                updateDockStarButton(Boolean(activeTrack && activeTrack.is_starred), id, activeTrackIndex, activeTrack && activeTrack.playlist_ids);
                 const listenBtn = document.getElementById('dock-btn-listen');
                 if (listenBtn) {
                     listenBtn.innerHTML = checked ? DOCK_ICON_CHECKED : DOCK_ICON_UNCHECKED;
@@ -5537,22 +5954,17 @@
                     card.querySelectorAll('.card-track-star-btn[data-orig-track-idx], .list-track-star-btn[data-orig-track-idx]').forEach(btn => {
                         const idx = parseInt(btn.dataset.origTrackIdx, 10);
                         if (!isNaN(idx) && relObj.tracks[idx]) {
-                            const trStarred = Boolean(relObj.tracks[idx].is_starred);
-                            btn.innerText = trStarred ? '⭐' : '☆';
-                            btn.classList.toggle('text-amber-400', trStarred);
-                            btn.classList.toggle('text-zinc-500', !trStarred);
-                            btn.title = trStarred ? '取消收藏此單曲' : '收藏此單曲';
-                        }
-                    });
-                    card.querySelectorAll('.card-track-playlist-btn[data-orig-track-idx], .list-track-playlist-btn[data-orig-track-idx]').forEach(btn => {
-                        const idx = parseInt(btn.dataset.origTrackIdx, 10);
-                        if (!isNaN(idx) && relObj.tracks[idx]) {
-                            const pCount = Array.isArray(relObj.tracks[idx].playlist_ids) ? relObj.tracks[idx].playlist_ids.length : 0;
-                            btn.dataset.playlistCount = String(pCount);
-                            btn.classList.toggle('text-bc-400', pCount > 0);
-                            btn.classList.toggle('font-bold', pCount > 0);
-                            btn.classList.toggle('text-zinc-500', pCount === 0);
-                            btn.title = pCount > 0 ? `加入播放清單（已收錄於 ${pCount} 份清單）` : '加入播放清單';
+                            const tr = relObj.tracks[idx];
+                            const trStarred = Boolean(tr.is_starred);
+                            const customCount = getCustomPlaylistIdsForTrack(tr).length;
+                            btn.innerText = trStarred ? '✓' : '+';
+                            btn.dataset.starred = trStarred ? 'true' : 'false';
+                            btn.dataset.customPlaylistCount = String(customCount);
+                            btn.classList.toggle('text-emerald-400', trStarred);
+                            btn.classList.toggle('text-zinc-400', !trStarred);
+                            btn.title = trStarred
+                                ? (customCount > 0 ? `已收錄於 ${customCount} 份自訂清單（點擊取消收藏；右鍵調整清單）` : '已收藏於未分類（點擊取消收藏；右鍵指派清單）')
+                                : '加入收藏（歸入未分類；右鍵指派清單）';
                         }
                     });
                 }
@@ -5565,6 +5977,7 @@
                 activeRelease.is_listened = 0;
                 if (relObj) relObj.is_listened = 0;
                 resetTrackAuditionTimer();
+                trackAuditionTimer.thresholdReached = true;
                 syncReleaseCurationUI(id, false, activeRelease.is_starred);
             }
         }
@@ -5603,30 +6016,28 @@
             }
         }
 
-        function updateDockStarButton(isStarred, relId = null, trackIdx = null) {
+        function updateDockStarButton(isStarred, relId = null, trackIdx = null, playlistIds = null) {
             const starBtn = document.getElementById('dock-btn-star');
             if (!starBtn) return;
-            starBtn.innerText = isStarred ? '⭐' : '☆';
-            starBtn.className = isStarred ? "w-8 h-8 flex items-center justify-center flex-shrink-0 text-amber-400 text-lg transition shadow-amber-glow" : "w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-500 hover:text-amber-400 text-lg transition";
-            starBtn.title = isStarred ? '取消收藏目前播放單曲 (S)' : '收藏目前播放單曲 (S)';
+            const uncatId = getUncategorizedPlaylistId();
+            const customCount = (Array.isArray(playlistIds) ? playlistIds.map(Number) : []).filter(pid => uncatId === null || pid !== uncatId).length;
+            starBtn.innerText = isStarred ? '✓' : '+';
+            starBtn.dataset.starred = isStarred ? 'true' : 'false';
+            starBtn.dataset.customPlaylistCount = String(customCount);
+            starBtn.className = isStarred
+                ? "w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-emerald-400 hover:text-rose-400 hover:bg-white/10 font-mono text-lg font-bold transition"
+                : "w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-lg font-bold transition";
+            starBtn.title = isStarred
+                ? (customCount > 0 ? `已收錄於 ${customCount} 份自訂清單（點擊取消收藏；右鍵調整清單）` : '已收藏於未分類（點擊取消收藏；右鍵指派清單）')
+                : '加入收藏（歸入未分類；右鍵指派清單）';
             if (relId !== null) {
                 const targetIdx = trackIdx !== null ? trackIdx : activeTrackIndex;
                 starBtn.onclick = () => toggleTrackStar(relId, targetIdx);
-            }
-        }
-
-        function updateDockPlaylistButton(relId = null, trackIdx = null, playlistIds = null) {
-            const btn = document.getElementById('dock-btn-playlist');
-            if (!btn) return;
-            const count = Array.isArray(playlistIds) ? playlistIds.length : 0;
-            btn.dataset.playlistCount = String(count);
-            btn.className = count > 0
-                ? "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-bc-400 hover:text-bc-300 hover:bg-white/10 font-mono text-base font-bold transition"
-                : "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-base font-bold transition";
-            btn.title = count > 0 ? `加入播放清單 (P)（已收錄於 ${count} 份清單）` : '加入播放清單 (P)';
-            if (relId !== null) {
-                const targetIdx = trackIdx !== null ? trackIdx : activeTrackIndex;
-                btn.onclick = () => openAddToPlaylistPopup(relId, targetIdx);
+                starBtn.oncontextmenu = (e) => {
+                    if (e && e.preventDefault) e.preventDefault();
+                    if (e && e.stopPropagation) e.stopPropagation();
+                    openAddToPlaylistPopup(relId, targetIdx);
+                };
             }
         }
 
@@ -5717,7 +6128,7 @@
             }
             if (activeRelease) {
                 const activeTrack = getActiveTrackObj();
-                updateDockPlaylistButton(activeRelease.id, activeTrackIndex, activeTrack && activeTrack.playlist_ids);
+                updateDockStarButton(Boolean(activeTrack && activeTrack.is_starred), activeRelease.id, activeTrackIndex, activeTrack && activeTrack.playlist_ids);
                 if (queueTouched || touchedReleaseIds.has(activeRelease.id)) {
                     renderMultiTrackDrawer(activeRelease, activeTrackIndex);
                 }
@@ -5746,7 +6157,11 @@
             syncStarredPlaylistNavigationUI();
             syncStarredExportUI();
             if (wasViewing) {
-                renderAccordion();
+                if (currentFilter === 'starred') {
+                    fetchAllStarredDetail();
+                } else {
+                    renderAccordion();
+                }
             }
         }
 
@@ -5773,6 +6188,12 @@
                 const data = await res.json();
                 const prevPlaylistIds = (playlistsData || []).map(p => Number(p.id));
                 playlistsData = Array.isArray(data.playlists) ? data.playlists : [];
+                if (data.uncategorized_playlist_id !== undefined && data.uncategorized_playlist_id !== null) {
+                    uncategorizedPlaylistId = Number(data.uncategorized_playlist_id);
+                } else {
+                    const sysPl = playlistsData.find(p => Boolean(p && p.is_system));
+                    uncategorizedPlaylistId = sysPl ? Number(sysPl.id) : null;
+                }
                 if (typeof data.total_starred_tracks === 'number') {
                     totalStarredTracksCount = data.total_starred_tracks;
                 }
@@ -5826,9 +6247,10 @@
 
             if (sidebarPanel) sidebarPanel.classList.toggle('hidden', !inStarred);
             if (mobileBar) mobileBar.classList.toggle('hidden', !inStarred);
-            if (weeksScroll) weeksScroll.classList.toggle('hidden', inSpecificPlaylist);
-            if (viewSwitcher) viewSwitcher.classList.toggle('hidden', inSpecificPlaylist);
-            if (loadMoreContainer && inSpecificPlaylist) loadMoreContainer.classList.add('hidden');
+            // FAV-02: In ⭐ Favorites view, NEVER display ISO Weeks timeline or Card/List view switcher
+            if (weeksScroll) weeksScroll.classList.toggle('hidden', inStarred);
+            if (viewSwitcher) viewSwitcher.classList.toggle('hidden', inStarred);
+            if (loadMoreContainer && inStarred) loadMoreContainer.classList.add('hidden');
 
             const allBtn = document.getElementById('btn-pl-nav-all');
             if (allBtn) {
@@ -5847,25 +6269,28 @@
             const listEl = document.getElementById('sidebar-playlists-list');
             if (listEl) {
                 if (!playlistsData || playlistsData.length === 0) {
-                    listEl.innerHTML = `<div class="text-[11px] font-mono text-zinc-500 py-2 px-2 text-center">尚無自訂播放清單</div>`;
+                    listEl.innerHTML = `<div class="text-[11px] font-mono text-zinc-500 py-2 px-2 text-center">尚無播放清單</div>`;
                 } else {
                     listEl.innerHTML = playlistsData.map(pl => {
+                        const isSys = Boolean(pl.is_system);
                         const isActive = inSpecificPlaylist && Number(activeStarredPlaylistId) === Number(pl.id);
                         const rowCls = isActive
                             ? 'bg-bc-500/15 border-bc-500/50 text-bc-300 font-bold'
                             : 'border-transparent hover:bg-studio-800 text-zinc-300 hover:text-white';
+                        const dragAttrs = isSys
+                            ? ''
+                            : `draggable="true" ondragstart="onSidebarPlaylistDragStart(event, ${pl.id})" ondragover="onSidebarPlaylistDragOver(event, ${pl.id})" ondragleave="onSidebarPlaylistDragLeave(event)" ondrop="onSidebarPlaylistDrop(event, ${pl.id})"`;
+                        const iconPrefix = isSys ? `<span class="text-xs flex-shrink-0" aria-hidden="true">📥</span>` : `<span class="text-zinc-500 cursor-grab select-none text-xs flex-shrink-0" aria-hidden="true" title="拖曳調整清單順序">⠿</span>`;
                         return `
-                            <div class="group flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-mono transition ${rowCls}">
+                            <div class="sidebar-playlist-row group flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-mono transition ${rowCls}"
+                                 data-sidebar-playlist-id="${pl.id}" data-is-system="${isSys ? 'true' : 'false'}" ${dragAttrs}>
+                                ${iconPrefix}
                                 <button type="button" data-nav-playlist-id="${pl.id}" data-active-playlist="${isActive ? 'true' : 'false'}"
                                         onclick="selectStarredPlaylist(${pl.id})"
                                         class="flex-1 min-w-0 flex items-center justify-between gap-1.5 text-left">
                                     <span class="truncate" title="${escapeHtml(pl.name)}">${escapeHtml(pl.name)}</span>
                                     <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-studio-950/70 text-zinc-400 flex-shrink-0">${pl.track_count}</span>
                                 </button>
-                                <button type="button" data-rename-playlist-id="${pl.id}" onclick="event.stopPropagation(); openRenamePlaylistModal(${pl.id})"
-                                        class="p-1 rounded-md text-zinc-500 hover:text-bc-300 hover:bg-studio-750 transition text-[10px] flex-shrink-0" title="重新命名">✏️</button>
-                                <button type="button" data-delete-playlist-id="${pl.id}" onclick="event.stopPropagation(); deletePlaylistWithConfirm(${pl.id})"
-                                        class="p-1 rounded-md text-zinc-500 hover:text-rose-400 hover:bg-studio-750 transition text-[10px] flex-shrink-0" title="刪除播放清單">🗑️</button>
                             </div>
                         `;
                     }).join('');
@@ -5879,6 +6304,7 @@
                     : 'bg-studio-850 text-zinc-300 hover:bg-studio-800';
                 const allChip = `<button type="button" onclick="selectStarredPlaylist(null)" class="px-2.5 py-1 rounded-lg text-xs font-mono transition ${allActiveCls}">⭐ 全部收藏 (${totalStarred})</button>`;
                 const plChips = (playlistsData || []).map(pl => {
+                    const isSys = Boolean(pl.is_system);
                     const active = inSpecificPlaylist && Number(activeStarredPlaylistId) === Number(pl.id);
                     const groupCls = active
                         ? 'bg-bc-500/20 border-bc-500/50 text-bc-200 font-bold'
@@ -5887,13 +6313,7 @@
                         <div class="inline-flex items-center gap-0.5 rounded-lg border px-1 py-0.5 text-xs font-mono transition ${groupCls}" data-mobile-playlist-id="${pl.id}">
                             <button type="button" data-mobile-nav-playlist-id="${pl.id}" data-active-playlist="${active ? 'true' : 'false'}"
                                     onclick="selectStarredPlaylist(${pl.id})"
-                                    class="px-1.5 py-0.5 text-left truncate max-w-[140px]">${escapeHtml(pl.name)} (${pl.track_count})</button>
-                            <button type="button" data-mobile-rename-playlist-id="${pl.id}"
-                                    onclick="event.stopPropagation(); openRenamePlaylistModal(${pl.id})"
-                                    class="p-0.5 rounded text-zinc-400 hover:text-bc-300 transition text-[10px]" title="重新命名">✏️</button>
-                            <button type="button" data-mobile-delete-playlist-id="${pl.id}"
-                                    onclick="event.stopPropagation(); deletePlaylistWithConfirm(${pl.id})"
-                                    class="p-0.5 rounded text-zinc-400 hover:text-rose-400 transition text-[10px]" title="刪除播放清單">🗑️</button>
+                                    class="px-1.5 py-0.5 text-left truncate max-w-[140px]">${isSys ? '📥 ' : ''}${escapeHtml(pl.name)} (${pl.track_count})</button>
                         </div>
                     `;
                 }).join('');
@@ -5901,10 +6321,32 @@
             }
         }
 
+        async function fetchAllStarredDetail() {
+            try {
+                const res = await fetch('/api/playlists/all-starred', { cache: 'no-store' });
+                if (!res.ok) return null;
+                const data = await res.json();
+                if (currentFilter === 'starred' && activeStarredPlaylistId === null) {
+                    activePlaylistDetail = data;
+                    renderSpecificPlaylistView();
+                }
+                return data;
+            } catch (err) {
+                console.error('fetchAllStarredDetail error:', err);
+                return null;
+            }
+        }
+
+        async function fetchCurrentStarredView() {
+            if (activeStarredPlaylistId === null) {
+                return fetchAllStarredDetail();
+            }
+            return fetchActivePlaylistDetail(activeStarredPlaylistId);
+        }
+
         async function fetchActivePlaylistDetail(playlistId) {
             if (playlistId === null || playlistId === undefined) {
-                activePlaylistDetail = null;
-                return null;
+                return fetchAllStarredDetail();
             }
             try {
                 const res = await fetch(`/api/playlists/${playlistId}`, { cache: 'no-store' });
@@ -5929,12 +6371,9 @@
 
         async function selectStarredPlaylist(playlistId) {
             activeStarredPlaylistId = (playlistId === null || playlistId === undefined) ? null : Number(playlistId);
-            selectedExportPlaylistId = activeStarredPlaylistId;
             syncStarredPlaylistNavigationUI();
-            syncStarredExportUI();
             if (activeStarredPlaylistId === null) {
-                activePlaylistDetail = null;
-                await fetchReleases({ preserveAnchor: false });
+                await fetchAllStarredDetail();
             } else {
                 await fetchActivePlaylistDetail(activeStarredPlaylistId);
             }
@@ -5965,33 +6404,25 @@
             if (!main) return;
             syncStarredPlaylistNavigationUI();
             if (!activePlaylistDetail || !activePlaylistDetail.playlist) {
-                main.innerHTML = `<div class="text-center py-24 text-zinc-500 font-mono text-xs">正在載入播放清單...</div>`;
+                main.innerHTML = `<div class="text-center py-24 text-zinc-500 font-mono text-xs">正在載入收藏清單...</div>`;
                 return;
             }
 
             const pl = activePlaylistDetail.playlist;
+            const isAllStarred = Boolean(pl.is_all_starred || pl.id === null);
+            const isSystemPl = Boolean(pl.is_system);
+            const canRenameOrDelete = !isAllStarred && !isSystemPl;
+            const canReorderRows = !isAllStarred && !isSpecificPlaylistFiltered();
             const allItems = Array.isArray(activePlaylistDetail.items) ? activePlaylistDetail.items : [];
             const filtered = filterPlaylistItems(allItems);
             const isFiltered = isSpecificPlaylistFiltered();
             const playableCount = allItems.filter(it => it && it.track && it.track.stream_url).length;
             flatCards = [];
 
-            const headerHtml = `
-                <div id="playlist-view-header" data-playlist-id="${pl.id}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-studio-900/85 border border-bc-500/35 glass-panel shadow-lg">
-                    <div class="min-w-0 flex-1 space-y-1">
-                        <div class="flex items-center gap-2.5 min-w-0">
-                            <span class="text-lg">📋</span>
-                            <h2 id="playlist-view-title" class="text-lg font-extrabold text-zinc-100 truncate">${escapeHtml(pl.name)}</h2>
-                            <span class="text-xs font-mono px-2 py-0.5 rounded-lg bg-studio-800 border border-studio-border text-zinc-300 flex-shrink-0">${allItems.length} 首單曲</span>
-                            ${playableCount < allItems.length ? `<span class="text-[11px] font-mono text-zinc-400 flex-shrink-0">(${playableCount} 首可試聽)</span>` : ''}
-                        </div>
-                        ${isFiltered ? `<div class="text-[11px] font-mono text-amber-300">已套用篩選顯示 ${filtered.length} / ${allItems.length} 首（篩選狀態下暫停手動調序，匯出仍輸出完整清單）</div>` : ''}
-                    </div>
-                    <div class="flex items-center gap-2 flex-shrink-0">
-                        <button id="btn-playlist-play-all" type="button" onclick="playSpecificPlaylist(${pl.id})"
-                                class="px-3.5 py-1.5 rounded-xl bg-bc-500 hover:bg-bc-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5">
-                            <span>▶</span> 播放清單
-                        </button>
+            const headerIcon = isAllStarred ? '⭐' : (isSystemPl ? '📥' : '📋');
+            const headerPlayArg = isAllStarred ? 'null' : String(pl.id);
+            const headerActionsHtml = canRenameOrDelete
+                ? `
                         <button id="btn-playlist-header-rename" type="button" onclick="openRenamePlaylistModal(${pl.id})"
                                 class="px-3 py-1.5 rounded-xl bg-studio-850 hover:bg-studio-800 border border-studio-border text-xs font-mono text-zinc-200 transition">
                             ✏️ 重新命名
@@ -6000,18 +6431,41 @@
                                 class="px-3 py-1.5 rounded-xl bg-studio-850 hover:bg-rose-950/60 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-rose-300 transition">
                             🗑️ 刪除清單
                         </button>
+                  `
+                : '';
+
+            const headerHtml = `
+                <div id="playlist-view-header" data-playlist-id="${isAllStarred ? 'all' : pl.id}" class="flex flex-wrap items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-studio-900/85 border border-bc-500/35 glass-panel shadow-lg">
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="text-lg">${headerIcon}</span>
+                            <h2 id="playlist-view-title" class="text-lg font-extrabold text-zinc-100 truncate">${escapeHtml(pl.name)}</h2>
+                            <span class="text-xs font-mono px-2 py-0.5 rounded-lg bg-studio-800 border border-studio-border text-zinc-300 flex-shrink-0">${allItems.length} 首單曲</span>
+                            ${playableCount < allItems.length ? `<span class="text-[11px] font-mono text-zinc-400 flex-shrink-0">(${playableCount} 首可試聽)</span>` : ''}
+                        </div>
+                        ${isFiltered ? `<div class="text-[11px] font-mono text-amber-300">已套用篩選顯示 ${filtered.length} / ${allItems.length} 首（篩選狀態下暫停拖拉調序）</div>` : ''}
+                    </div>
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                        <button id="btn-playlist-play-all" type="button" onclick="playSpecificPlaylist(${headerPlayArg})"
+                                class="px-3.5 py-1.5 rounded-xl bg-bc-500 hover:bg-bc-400 text-studio-950 font-bold text-xs font-mono transition shadow-sm flex items-center gap-1.5">
+                            <span>▶</span> 播放清單
+                        </button>
+                        ${headerActionsHtml}
                     </div>
                 </div>
             `;
 
             if (allItems.length === 0) {
+                const emptyHint = isAllStarred
+                    ? '在「未聽優先」或「全部發行」點擊單曲旁的「+」按鈕加入收藏，右鍵可指定自訂清單。'
+                    : (isSystemPl ? '所有尚未指定自訂清單的收藏單曲都會集中於此；拖曳單曲至左側自訂清單即可快速分類。' : '右鍵點擊單曲旁的「+ / ✓」按鈕，或直接拖曳收藏單曲至此清單即可加入。');
                 main.innerHTML = `
                     <div class="space-y-4">
                         ${headerHtml}
                         <div id="playlist-empty-state" class="text-center py-24 px-6 space-y-2.5 glass-panel rounded-3xl border border-dashed border-studio-border">
-                            <span class="text-3xl">📋</span>
-                            <div class="text-sm font-mono text-zinc-300">此播放清單尚無單曲</div>
-                            <div class="text-xs font-mono text-zinc-500">點擊任何單曲旁的「+」按鈕或於試聽時按快捷鍵 P，即可將單曲加入此播放清單。</div>
+                            <span class="text-3xl">${headerIcon}</span>
+                            <div class="text-sm font-mono text-zinc-300">此清單尚無單曲</div>
+                            <div class="text-xs font-mono text-zinc-500">${emptyHint}</div>
                         </div>
                     </div>
                 `;
@@ -6031,7 +6485,7 @@
                 return;
             }
 
-            const PLAYLIST_ROW_GRID_CLS = 'grid-cols-[36px_minmax(200px,1.7fr)_68px_minmax(120px,1.5fr)_76px_52px_108px]';
+            const PLAYLIST_ROW_GRID_CLS = 'grid-cols-[44px_minmax(190px,1.6fr)_62px_minmax(110px,1.3fr)_72px_88px_48px_72px]';
             const rowsHtml = filtered.map((item) => {
                 const rel = item.release || {};
                 const tr = item.track || {};
@@ -6044,32 +6498,40 @@
                 const isLockedKey = Boolean(tr.key_locked);
                 const k1Text = meta.key1 ? formatPrimaryKeyLabel(meta.key1, isLockedKey, '—') : '—';
                 const k1Tooltip = formatPrimaryKeyTooltip(meta.key1, meta.key2, isLockedKey);
-                const upDisabled = isFiltered || pos <= 0;
-                const downDisabled = isFiltered || pos >= allItems.length - 1;
-                const reorderTitle = isFiltered ? '篩選狀態下暫停調整順序' : '';
+                const addedDateText = formatReleaseDateDisplay(item.added_at);
                 const rowTone = isCur
                     ? 'bg-bc-500/15 border-bc-500/45 text-bc-200 cursor-pointer'
                     : (isPlayable ? 'bg-studio-900/80 border-studio-border hover:border-bc-500/40 text-zinc-200 cursor-pointer' : 'bg-studio-900/50 border-studio-border/70 text-zinc-500 cursor-not-allowed');
                 const rowClickAttr = isPlayable
-                    ? `onclick="playSpecificPlaylist(${pl.id}, ${item.item_id})"`
+                    ? `onclick="playSpecificPlaylist(${headerPlayArg}, ${item.item_id})"`
                     : `onclick="triggerHUD('⚠️', '此曲目未開放試聽，可前往原站收聽')"`;
+                const removeActionAttr = (isAllStarred || isSystemPl)
+                    ? `onclick="event.stopPropagation(); toggleTrackStar(${rel.id}, ${tidx})"`
+                    : `onclick="event.stopPropagation(); removePlaylistItem(${item.item_id})"`;
+                const removeTitle = (isAllStarred || isSystemPl)
+                    ? '取消收藏此單曲'
+                    : '自此播放清單移除（無其他自訂清單時自動退回未分類）';
 
                 return `
-                    <div class="playlist-track-row grid ${PLAYLIST_ROW_GRID_CLS} gap-3 items-center px-3 py-2.5 rounded-2xl border transition ${rowTone}"
+                    <div class="playlist-track-row grid ${PLAYLIST_ROW_GRID_CLS} gap-2.5 items-center px-3 py-2.5 rounded-2xl border transition ${rowTone}"
                          data-item-id="${item.item_id}" data-position="${pos}" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" data-playable="${isPlayable ? 'true' : 'false'}" data-is-current="${isCur ? 'true' : 'false'}"
                          ${rowClickAttr}
-                         draggable="${isFiltered ? 'false' : 'true'}"
-                         ondragstart="onPlaylistRowDragStart(event, ${item.item_id})"
+                         draggable="true"
+                         ondragstart="onPlaylistRowDragStart(event, ${item.item_id}, ${rel.id}, ${tidx})"
                          ondragover="onPlaylistRowDragOver(event)"
+                         ondragleave="onPlaylistRowDragLeave(event)"
                          ondrop="onPlaylistRowDrop(event, ${item.item_id})">
-                        <span class="text-center font-mono text-xs text-zinc-400 font-bold select-none">${pos + 1}</span>
+                        <div class="flex items-center justify-center gap-1 select-none font-mono text-xs text-zinc-400">
+                            ${canReorderRows ? `<span class="playlist-drag-handle text-zinc-500 hover:text-bc-300 cursor-grab" title="拖拉調整順序或拖曳至左側清單分類">⠿</span>` : `<span class="text-zinc-600 cursor-grab" title="拖曳至左側自訂清單分類">⋮</span>`}
+                            <span class="font-bold">${pos + 1}</span>
+                        </div>
                         <div class="flex items-center gap-2.5 min-w-0">
                             ${isPlayable
-                                ? `<button type="button" onclick="event.stopPropagation(); playSpecificPlaylist(${pl.id}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
+                                ? `<button type="button" onclick="event.stopPropagation(); playSpecificPlaylist(${headerPlayArg}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
                                        <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                                        <span class="playlist-row-play-icon absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition">${isCur && !audio.paused ? '⏸' : '▶'}</span>
                                    </button>`
-                                : `<a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
+                                : `<a href="${tr.track_url || rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
                                        <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                                    </a>`
                             }
@@ -6081,7 +6543,7 @@
                                 </div>
                                 <div class="flex items-center gap-1.5 text-[11px] text-zinc-400 truncate mt-0.5">
                                     <span class="truncate">${escapeHtml(rel.artist || '')} · ${escapeHtml(rel.title || '')}</span>
-                                    <a href="${rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-zinc-500 hover:text-bc-400 flex-shrink-0" title="在 Bandcamp 開啟">↗</a>
+                                    <a href="${tr.track_url || rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-zinc-500 hover:text-bc-400 flex-shrink-0" title="在 Bandcamp 開啟">↗</a>
                                 </div>
                             </div>
                         </div>
@@ -6090,14 +6552,13 @@
                         <div class="flex items-center justify-center font-mono">
                             <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-sm font-bold whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${isPlayable ? k1Text : '—'}</span>
                         </div>
+                        <span class="playlist-added-date text-center font-mono text-[11px] text-zinc-400 whitespace-nowrap" title="加入此清單日期">${addedDateText}</span>
                         <span class="text-right font-mono text-xs text-zinc-400">${formatTime(tr.duration)}</span>
                         <div class="flex items-center justify-end gap-1" onclick="event.stopPropagation()">
-                            <button type="button" data-item-id="${item.item_id}" ${upDisabled ? 'disabled' : ''} onclick="event.stopPropagation(); movePlaylistItem(${item.item_id}, -1)"
-                                    class="playlist-move-up-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '上移一位'}">↑</button>
-                            <button type="button" data-item-id="${item.item_id}" ${downDisabled ? 'disabled' : ''} onclick="event.stopPropagation(); movePlaylistItem(${item.item_id}, 1)"
-                                    class="playlist-move-down-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 disabled:opacity-30 disabled:cursor-not-allowed border border-studio-border text-xs font-mono text-zinc-300 transition" title="${reorderTitle || '下移一位'}">↓</button>
-                            <button type="button" data-item-id="${item.item_id}" onclick="event.stopPropagation(); removePlaylistItem(${item.item_id})"
-                                    class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-zinc-400 hover:text-rose-300 transition" title="自此播放清單移除（保留 ⭐ 收藏）">✕</button>
+                            <button type="button" data-release-id="${rel.id}" data-orig-track-idx="${tidx}" onclick="event.stopPropagation(); openAddToPlaylistPopup(${rel.id}, ${tidx})"
+                                    class="playlist-assign-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-amber-300 hover:text-amber-200 transition" title="指派至自訂播放清單">📋</button>
+                            <button type="button" data-item-id="${item.item_id}" ${removeActionAttr}
+                                    class="playlist-remove-item-btn w-7 h-7 rounded-lg bg-studio-850 hover:bg-rose-950/70 border border-studio-border hover:border-rose-500/40 text-xs font-mono text-zinc-400 hover:text-rose-300 transition" title="${removeTitle}">✕</button>
                         </div>
                     </div>
                 `;
@@ -6107,14 +6568,15 @@
                 <div class="space-y-4">
                     ${headerHtml}
                     <div id="playlist-track-list" class="space-y-2">
-                        <div class="grid ${PLAYLIST_ROW_GRID_CLS} gap-3 items-center px-3 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/60 select-none">
+                        <div class="grid ${PLAYLIST_ROW_GRID_CLS} gap-2.5 items-center px-3 pb-1 text-[10px] font-mono uppercase tracking-wider text-zinc-500 border-b border-studio-border/60 select-none">
                             <span class="text-center">#</span>
                             <span>單曲 / 發行</span>
                             <span class="text-right">BPM</span>
                             <span>波形</span>
                             <span class="text-center">KEY</span>
+                            <span class="text-center">新增日期</span>
                             <span class="text-right">時長</span>
-                            <span class="text-right">排序 / 移除</span>
+                            <span class="text-right">清單 / 移除</span>
                         </div>
                         ${rowsHtml}
                     </div>
@@ -6123,12 +6585,10 @@
             observeListMiniWaveforms();
         }
 
-        function onPlaylistRowDragStart(e, itemId) {
-            if (isSpecificPlaylistFiltered()) {
-                if (e && e.preventDefault) e.preventDefault();
-                return;
-            }
-            draggedPlaylistItemId = Number(itemId);
+        function onPlaylistRowDragStart(e, itemId, releaseId = null, trackIdx = null) {
+            draggedSidebarPlaylistId = null;
+            draggedPlaylistItemId = (!isSpecificPlaylistFiltered() && activeStarredPlaylistId !== null) ? Number(itemId) : null;
+            draggedTrackPayload = (releaseId !== null && trackIdx !== null) ? { releaseId: Number(releaseId), trackIndex: Number(trackIdx) } : null;
             if (e && e.dataTransfer) {
                 e.dataTransfer.effectAllowed = 'move';
                 try { e.dataTransfer.setData('text/plain', String(itemId)); } catch (err) {}
@@ -6136,16 +6596,29 @@
         }
 
         function onPlaylistRowDragOver(e) {
-            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null) return;
+            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null || activeStarredPlaylistId === null) return;
             if (e && e.preventDefault) e.preventDefault();
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.add('border-t-2', 'border-t-bc-400');
+            }
+        }
+
+        function onPlaylistRowDragLeave(e) {
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.remove('border-t-2', 'border-t-bc-400');
+            }
         }
 
         async function onPlaylistRowDrop(e, targetItemId) {
             if (e && e.preventDefault) e.preventDefault();
-            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null) return;
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.remove('border-t-2', 'border-t-bc-400');
+            }
+            if (isSpecificPlaylistFiltered() || draggedPlaylistItemId === null || activeStarredPlaylistId === null) return;
             const srcId = draggedPlaylistItemId;
             draggedPlaylistItemId = null;
-            if (srcId === Number(targetItemId) || !activePlaylistDetail) return;
+            draggedTrackPayload = null;
+            if (srcId === Number(targetItemId) || !activePlaylistDetail || !activePlaylistDetail.playlist || activePlaylistDetail.playlist.id === null) return;
             const ids = activePlaylistDetail.items.map(it => Number(it.item_id));
             const fromIdx = ids.indexOf(srcId);
             const toIdx = ids.indexOf(Number(targetItemId));
@@ -6155,15 +6628,92 @@
             await persistPlaylistOrder(activePlaylistDetail.playlist.id, ids);
         }
 
-        async function movePlaylistItem(itemId, delta) {
-            if (!activePlaylistDetail || isSpecificPlaylistFiltered()) return;
-            const ids = activePlaylistDetail.items.map(it => Number(it.item_id));
-            const idx = ids.indexOf(Number(itemId));
-            const targetIdx = idx + delta;
-            if (idx === -1 || targetIdx < 0 || targetIdx >= ids.length) return;
-            const swapped = ids.slice();
-            [swapped[idx], swapped[targetIdx]] = [swapped[targetIdx], swapped[idx]];
-            await persistPlaylistOrder(activePlaylistDetail.playlist.id, swapped);
+        function onSidebarPlaylistDragStart(e, playlistId) {
+            draggedPlaylistItemId = null;
+            draggedTrackPayload = null;
+            draggedSidebarPlaylistId = Number(playlistId);
+            if (e && e.dataTransfer) {
+                e.dataTransfer.effectAllowed = 'move';
+                try { e.dataTransfer.setData('text/plain', `playlist:${playlistId}`); } catch (err) {}
+            }
+        }
+
+        function onSidebarPlaylistDragOver(e, targetPlaylistId) {
+            if (draggedSidebarPlaylistId === null && draggedTrackPayload === null) return;
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.add('ring-1', 'ring-bc-400');
+            }
+        }
+
+        function onSidebarPlaylistDragLeave(e) {
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.remove('ring-1', 'ring-bc-400');
+            }
+        }
+
+        async function onSidebarPlaylistDrop(e, targetPlaylistId) {
+            if (e && e.preventDefault) e.preventDefault();
+            if (e && e.currentTarget && e.currentTarget.classList) {
+                e.currentTarget.classList.remove('ring-1', 'ring-bc-400');
+            }
+            const targetId = Number(targetPlaylistId);
+            const targetPl = (playlistsData || []).find(p => Number(p.id) === targetId);
+            if (!targetPl || targetPl.is_system) return;
+
+            // Case 1: Track row dropped onto a sidebar custom playlist -> assign track
+            if (draggedTrackPayload) {
+                const { releaseId, trackIndex } = draggedTrackPayload;
+                draggedTrackPayload = null;
+                draggedPlaylistItemId = null;
+                const res = await fetch(`/api/playlists/${targetId}/tracks`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ release_id: releaseId, track_index: trackIndex })
+                });
+                const body = await res.json().catch(() => ({}));
+                if (res.status === 409) {
+                    triggerHUD('📋', `單曲已在「${targetPl.name}」中`);
+                    return;
+                }
+                if (!res.ok) {
+                    triggerHUD('⚠️', body.detail || '無法將單曲加入播放清單');
+                    return;
+                }
+                applyPlaylistAddSuccessState(releaseId, body);
+                await fetchPlaylists();
+                if (currentFilter === 'starred') {
+                    await fetchCurrentStarredView();
+                }
+                triggerHUD('📋', `已加入「${targetPl.name}」`);
+                return;
+            }
+
+            // Case 2: Reorder custom playlists in sidebar
+            if (draggedSidebarPlaylistId !== null) {
+                const srcId = draggedSidebarPlaylistId;
+                draggedSidebarPlaylistId = null;
+                if (srcId === targetId) return;
+                const customIds = getCustomPlaylistsOnly().map(p => Number(p.id));
+                const fromIdx = customIds.indexOf(srcId);
+                const toIdx = customIds.indexOf(targetId);
+                if (fromIdx === -1 || toIdx === -1) return;
+                customIds.splice(fromIdx, 1);
+                customIds.splice(toIdx, 0, srcId);
+                const res = await fetch('/api/playlists/order', {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ playlist_ids: customIds })
+                });
+                if (!res.ok) {
+                    const body = await res.json().catch(() => ({}));
+                    triggerHUD('⚠️', body.detail || '無法更新播放清單排序');
+                    return;
+                }
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
+                await fetchPlaylists();
+                triggerHUD('📋', '已更新播放清單排序');
+            }
         }
 
         async function persistPlaylistOrder(playlistId, orderedItemIds) {
@@ -6213,7 +6763,10 @@
         }
 
         function playSpecificPlaylist(playlistId, startItemId = null) {
-            if (!activePlaylistDetail || Number(activePlaylistDetail.playlist.id) !== Number(playlistId)) return;
+            const isAllTarget = playlistId === null || playlistId === undefined;
+            if (!activePlaylistDetail || !activePlaylistDetail.playlist) return;
+            if (!isAllTarget && Number(activePlaylistDetail.playlist.id) !== Number(playlistId)) return;
+            if (isAllTarget && activePlaylistDetail.playlist.id !== null) return;
             const items = Array.isArray(activePlaylistDetail.items) ? activePlaylistDetail.items : [];
             let chosenIdx = -1;
             if (startItemId !== null) {
@@ -6231,14 +6784,14 @@
             }
             const chosen = items[chosenIdx];
             activePlaylistQueue = {
-                playlistId: Number(activePlaylistDetail.playlist.id),
+                playlistId: isAllTarget ? null : Number(activePlaylistDetail.playlist.id),
                 playlistName: activePlaylistDetail.playlist.name,
                 items: items.slice(),
                 currentItemId: chosen.item_id,
                 currentIndex: chosenIdx
             };
             playRelease(chosen.release, Number(chosen.track_index), { preservePlaylistQueue: true });
-            if (currentFilter === 'starred' && activeStarredPlaylistId !== null) {
+            if (currentFilter === 'starred') {
                 renderSpecificPlaylistView();
             }
         }
@@ -6358,7 +6911,11 @@
             }
             handleDeletedPlaylistLocally(playlistId);
             await fetchPlaylists();
-            await fetchReleases({ preserveAnchor: false });
+            if (currentFilter === 'starred') {
+                await fetchCurrentStarredView();
+            } else {
+                await fetchReleases({ preserveAnchor: false });
+            }
             hubChannel.postMessage({ action: 'UPDATE_STATE' });
             triggerHUD('🗑️', `已刪除播放清單「${name}」`);
         }
@@ -6395,30 +6952,28 @@
                 labelEl.innerText = artist ? `${artist} — ${trackTitle}` : trackTitle;
             }
 
-            const existingIds = new Set(Array.isArray(tr && tr.playlist_ids) ? tr.playlist_ids.map(Number) : []);
+            const existingCustomIds = new Set(getCustomPlaylistIdsForTrack(tr));
+            const customPlaylists = getCustomPlaylistsOnly();
 
-            if (!Array.isArray(playlistsData) || playlistsData.length === 0) {
-                listEl.innerHTML = `<div class="text-xs font-mono text-zinc-500 py-4 text-center border border-dashed border-studio-border rounded-xl">尚未建立任何播放清單，請於下方輸入名稱立即建立。</div>`;
+            if (customPlaylists.length === 0) {
+                listEl.innerHTML = `<div class="text-xs font-mono text-zinc-500 py-4 text-center border border-dashed border-studio-border rounded-xl">尚未建立任何自訂播放清單，請於下方輸入名稱立即建立。</div>`;
                 return;
             }
 
-            listEl.innerHTML = playlistsData.map(pl => {
-                const alreadyAdded = existingIds.has(Number(pl.id));
+            listEl.innerHTML = customPlaylists.map(pl => {
+                const alreadyAdded = existingCustomIds.has(Number(pl.id));
                 const rowCls = alreadyAdded
-                    ? 'bg-amber-500/10 border-amber-500/35 text-amber-200 hover:bg-amber-500/15'
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200 hover:bg-emerald-500/20'
                     : 'bg-studio-950/70 border-studio-border text-zinc-200 hover:bg-studio-800 hover:border-bc-500/40';
-                const badgeHtml = alreadyAdded
-                    ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono flex-shrink-0">✓ 已加入</span>`
-                    : `<span class="text-[10px] font-mono text-zinc-500 flex-shrink-0">${pl.track_count} 首</span>`;
                 return `
                     <button type="button" data-playlist-id="${pl.id}" data-already-added="${alreadyAdded ? 'true' : 'false'}"
-                            onclick="addTrackToPlaylist(${pl.id})"
+                            onclick="toggleTrackCustomPlaylistMembership(${pl.id})"
                             class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition ${rowCls}">
-                        <span class="truncate font-semibold">${escapeHtml(pl.name)}</span>
-                        <span class="flex items-center gap-1.5 flex-shrink-0">
-                            ${alreadyAdded ? `<span class="text-[10px] font-mono text-zinc-400">${pl.track_count} 首</span>` : ''}
-                            ${badgeHtml}
+                        <span class="flex items-center gap-2 min-w-0">
+                            <span class="font-mono text-sm flex-shrink-0">${alreadyAdded ? '☑' : '☐'}</span>
+                            <span class="truncate font-semibold">${escapeHtml(pl.name)}</span>
                         </span>
+                        <span class="text-[10px] font-mono text-zinc-400 flex-shrink-0">${pl.track_count} 首</span>
                     </button>
                 `;
             }).join('');
@@ -6482,36 +7037,31 @@
             }
         }
 
-        async function addTrackToPlaylist(playlistId, { createdNew = false } = {}) {
+        async function toggleTrackCustomPlaylistMembership(playlistId, { createdNew = false } = {}) {
             if (!playlistPopupTarget) return false;
             const { releaseId, trackIndex } = playlistPopupTarget;
-            const targetPl = playlistsData.find(p => Number(p.id) === Number(playlistId));
+            const targetId = Number(playlistId);
+            const targetPl = playlistsData.find(p => Number(p.id) === targetId);
             const relObj = resolveReleaseById(releaseId);
             const tr = relObj && Array.isArray(relObj.tracks) ? relObj.tracks[trackIndex] : null;
-            const existingIds = Array.isArray(tr && tr.playlist_ids) ? tr.playlist_ids.map(Number) : [];
+            const currentCustomIds = new Set(getCustomPlaylistIdsForTrack(tr));
+            const wasChecked = currentCustomIds.has(targetId);
 
-            if (!createdNew && existingIds.includes(Number(playlistId))) {
-                const dupName = targetPl ? targetPl.name : '';
-                const msg = `⚠️ 此單曲已在「${dupName}」中`;
-                setPlaylistPopupFeedback(msg, 'warn');
-                triggerHUD('⚠️', `此單曲已在「${dupName}」中`);
-                return false;
+            if (createdNew || !wasChecked) {
+                currentCustomIds.add(targetId);
+            } else {
+                currentCustomIds.delete(targetId);
             }
 
-            const res = await fetch(`/api/playlists/${playlistId}/tracks`, {
-                method: 'POST',
+            const nextCustomList = Array.from(currentCustomIds);
+            const res = await fetch(`/api/releases/${releaseId}/tracks/${trackIndex}/playlists`, {
+                method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ release_id: releaseId, track_index: trackIndex })
+                body: JSON.stringify({ playlist_ids: nextCustomList })
             });
             const body = await res.json().catch(() => ({}));
-            if (res.status === 409) {
-                const detail = body.detail || `此單曲已在「${targetPl ? targetPl.name : ''}」中`;
-                setPlaylistPopupFeedback(`⚠️ ${detail}`, 'warn');
-                triggerHUD('⚠️', detail);
-                return false;
-            }
             if (!res.ok) {
-                const errMsg = body.detail || '無法加入播放清單';
+                const errMsg = body.detail || '無法更新播放清單指派';
                 setPlaylistPopupFeedback(errMsg, 'error');
                 triggerHUD('⚠️', errMsg);
                 return false;
@@ -6519,11 +7069,26 @@
 
             applyPlaylistAddSuccessState(releaseId, body);
             await fetchPlaylists();
-            await syncActivePlaylistContexts([playlistId]);
-            const plName = body.playlist_name || (targetPl ? targetPl.name : '');
-            triggerHUD('📋', createdNew ? `已建立並加入「${plName}」` : `已加入「${plName}」`);
-            closeAddToPlaylistPopup();
+            await syncActivePlaylistContexts();
+            setPlaylistPopupFeedback('');
+            if (isPlaylistAddPopupOpen()) {
+                renderAddToPlaylistPopup();
+            }
+            const plName = targetPl ? targetPl.name : '';
+            if (createdNew) {
+                triggerHUD('📋', `已建立並勾選「${plName}」`);
+            } else if (!wasChecked) {
+                triggerHUD('📋', `已加入「${plName}」`);
+            } else if (nextCustomList.length === 0) {
+                triggerHUD('📥', `已自「${plName}」移出並退回未分類`);
+            } else {
+                triggerHUD('📋', `已自「${plName}」取消勾選`);
+            }
             return true;
+        }
+
+        async function addTrackToPlaylist(playlistId, { createdNew = false } = {}) {
+            return toggleTrackCustomPlaylistMembership(playlistId, { createdNew });
         }
 
         function validatePlaylistNameClient(rawName, excludeId = null) {
@@ -6574,10 +7139,15 @@
             const relObj = resolveReleaseById(relId);
             const prevListened = relObj ? Number(relObj.is_listened || 0) : 0;
             const targetTrack = relObj && Array.isArray(relObj.tracks) ? relObj.tracks[trackIdx] : null;
-            const targetPlaylistIds = Array.isArray(targetTrack && targetTrack.playlist_ids) ? targetTrack.playlist_ids : [];
-            if (targetTrack && targetTrack.is_starred && targetPlaylistIds.length > 0) {
+            const targetCustomIds = getCustomPlaylistIdsForTrack(targetTrack);
+            if (targetTrack && targetTrack.is_starred && targetCustomIds.length > 0) {
+                const customNames = targetCustomIds
+                    .map(pid => (playlistsData || []).find(p => Number(p.id) === Number(pid)))
+                    .filter(Boolean)
+                    .map(p => `「${p.name}」`);
+                const labelDesc = customNames.length > 0 ? customNames.join('、') : `${targetCustomIds.length} 份自訂清單`;
                 const confirmed = confirm(
-                    `此單曲已收錄於 ${targetPlaylistIds.length} 份播放清單，取消收藏將一併自這些播放清單移除，確定嗎？`
+                    `此單曲已收錄於 ${labelDesc}，取消收藏將一併自所有自訂播放清單移除，確定嗎？`
                 );
                 if (!confirmed) return;
             }
@@ -6624,17 +7194,7 @@
 
             const isActiveRel = Boolean(activeRelease && activeRelease.id === relId);
             if (currentFilter === 'starred') {
-                if (data.starred_track_count === 0) {
-                    if (isActiveRel) {
-                        pendingTimelineRefresh = true;
-                    } else {
-                        fetchReleases();
-                    }
-                } else {
-                    // Sibling starred track added or one of multiple starred tracks removed:
-                    // re-render browse cards/list rows immediately so ⭐ view tracklists stay in sync.
-                    renderAccordion();
-                }
+                await fetchCurrentStarredView();
             } else if (currentFilter === 'unlistened' && Boolean(data.is_listened)) {
                 if (isActiveRel) {
                     pendingTimelineRefresh = true;
@@ -6644,63 +7204,125 @@
             }
         }
 
-        function parseExportTargetPlaylistId(rawVal) {
-            const val = String(rawVal || 'all');
-            if (!val.startsWith('playlist:')) return null;
-            const pid = parseInt(val.slice('playlist:'.length), 10);
-            return (!isNaN(pid) && pid > 0) ? pid : null;
+        function isPlaylistExportModalOpen() {
+            const modal = document.getElementById('playlist-export-modal');
+            return Boolean(modal && !modal.classList.contains('hidden'));
         }
 
-        function onStarredExportTargetChange(val) {
-            selectedExportPlaylistId = parseExportTargetPlaylistId(val);
-        }
-
-        function getStarredExportUrl() {
-            const notation = keyNotationMode === 'musical' ? 'musical' : 'camelot';
-            if (selectedExportPlaylistId !== null) {
-                return `/api/export/csv?playlist_id=${selectedExportPlaylistId}&key_notation=${encodeURIComponent(notation)}`;
-            }
-            return `/api/export/csv?filter=starred&key_notation=${encodeURIComponent(notation)}`;
-        }
-
-        function exportStarredCsv() {
-            if (selectedExportPlaylistId !== null) {
-                const pl = (playlistsData || []).find(p => Number(p.id) === Number(selectedExportPlaylistId));
-                if (pl && Number(pl.track_count || 0) === 0) {
-                    triggerHUD('⚠️', '此播放清單尚無單曲可匯出');
-                    return;
+        function openPlaylistExportModal() {
+            const modal = document.getElementById('playlist-export-modal');
+            if (!modal) return;
+            selectedExportPlaylistIds.clear();
+            if (activeStarredPlaylistId !== null) {
+                selectedExportPlaylistIds.add(Number(activeStarredPlaylistId));
+            } else {
+                for (const pl of (playlistsData || [])) {
+                    if (pl && pl.id !== null && pl.id !== undefined) {
+                        selectedExportPlaylistIds.add(Number(pl.id));
+                    }
                 }
             }
-            window.location.href = getStarredExportUrl();
+            modal.classList.remove('hidden');
+            renderPlaylistExportModal();
         }
 
-        function syncStarredExportUI() {
-            const bar = document.getElementById('starred-export-bar');
-            if (bar) {
-                bar.classList.toggle('hidden', currentFilter !== 'starred');
+        function closePlaylistExportModal() {
+            closeModalBlurringFocus('playlist-export-modal');
+        }
+
+        function selectAllExportPlaylists(checked) {
+            selectedExportPlaylistIds.clear();
+            if (checked) {
+                for (const pl of (playlistsData || [])) {
+                    if (pl && pl.id !== null && pl.id !== undefined) {
+                        selectedExportPlaylistIds.add(Number(pl.id));
+                    }
+                }
             }
-            const notationEl = document.getElementById('starred-export-notation');
+            renderPlaylistExportModal();
+        }
+
+        function toggleExportPlaylistSelection(playlistId) {
+            const pid = Number(playlistId);
+            if (selectedExportPlaylistIds.has(pid)) {
+                selectedExportPlaylistIds.delete(pid);
+            } else {
+                selectedExportPlaylistIds.add(pid);
+            }
+            renderPlaylistExportModal();
+        }
+
+        function renderPlaylistExportModal() {
+            const notationEl = document.getElementById('playlist-export-notation');
             if (notationEl) {
                 notationEl.innerText = keyNotationMode === 'musical' ? '樂理' : 'Camelot';
             }
-            const sel = document.getElementById('starred-export-target');
-            if (sel) {
-                const validPlaylistIds = new Set();
-                const optsHtml = [
-                    `<option value="all">⭐ 全部收藏</option>`,
-                    ...(playlistsData || []).map(pl => {
+            const listEl = document.getElementById('playlist-export-list');
+            const summaryEl = document.getElementById('playlist-export-summary');
+            const confirmBtn = document.getElementById('btn-export-confirm');
+            const available = (playlistsData || []).filter(pl => pl && pl.id !== null && pl.id !== undefined);
+            const validIds = new Set(available.map(pl => Number(pl.id)));
+            for (const pid of Array.from(selectedExportPlaylistIds)) {
+                if (!validIds.has(pid)) selectedExportPlaylistIds.delete(pid);
+            }
+
+            if (listEl) {
+                if (available.length === 0) {
+                    listEl.innerHTML = `<div class="text-xs font-mono text-zinc-500 py-4 text-center">尚無可匯出的播放清單</div>`;
+                } else {
+                    listEl.innerHTML = available.map(pl => {
                         const pid = Number(pl.id);
-                        validPlaylistIds.add(pid);
-                        return `<option value="playlist:${pid}">📋 ${escapeHtml(pl.name)} (${pl.track_count} 首)</option>`;
-                    })
-                ].join('');
-                sel.innerHTML = optsHtml;
-                if (selectedExportPlaylistId !== null && !validPlaylistIds.has(Number(selectedExportPlaylistId))) {
-                    selectedExportPlaylistId = (activeStarredPlaylistId !== null && validPlaylistIds.has(Number(activeStarredPlaylistId)))
-                        ? Number(activeStarredPlaylistId)
-                        : null;
+                        const checked = selectedExportPlaylistIds.has(pid);
+                        const isSys = Boolean(pl.is_system);
+                        return `
+                            <label data-export-playlist-id="${pid}" class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer text-xs font-mono transition ${checked ? 'bg-amber-500/10 border-amber-500/45 text-zinc-100' : 'bg-studio-950/70 border-studio-border text-zinc-400 hover:text-zinc-200'}">
+                                <span class="flex items-center gap-2 min-w-0">
+                                    <input type="checkbox" data-export-checkbox-id="${pid}" ${checked ? 'checked' : ''} onchange="toggleExportPlaylistSelection(${pid})" class="rounded border-studio-border bg-studio-900 text-amber-500 focus:ring-amber-500 cursor-pointer">
+                                    <span class="truncate">${isSys ? '📥 ' : '📋 '}${escapeHtml(pl.name)}</span>
+                                </span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-studio-800 text-zinc-300 flex-shrink-0">${pl.track_count} 首</span>
+                            </label>
+                        `;
+                    }).join('');
                 }
-                sel.value = selectedExportPlaylistId === null ? 'all' : `playlist:${selectedExportPlaylistId}`;
+            }
+
+            let selectedCount = 0;
+            let totalRows = 0;
+            for (const pl of available) {
+                if (selectedExportPlaylistIds.has(Number(pl.id))) {
+                    selectedCount++;
+                    totalRows += Number(pl.track_count || 0);
+                }
+            }
+            if (summaryEl) {
+                summaryEl.innerText = `已選 ${selectedCount} 份清單 · 共 ${totalRows} 筆單曲列`;
+            }
+            if (confirmBtn) {
+                confirmBtn.disabled = selectedCount === 0 || totalRows === 0;
+            }
+        }
+
+        function confirmPlaylistExportCsv() {
+            const orderedSelected = (playlistsData || [])
+                .filter(pl => pl && selectedExportPlaylistIds.has(Number(pl.id)))
+                .map(pl => Number(pl.id));
+            const totalRows = (playlistsData || [])
+                .filter(pl => pl && selectedExportPlaylistIds.has(Number(pl.id)))
+                .reduce((acc, pl) => acc + Number(pl.track_count || 0), 0);
+            if (orderedSelected.length === 0 || totalRows === 0) {
+                triggerHUD('⚠️', '請勾選至少一份含單曲的播放清單');
+                return;
+            }
+            const notation = keyNotationMode === 'musical' ? 'musical' : 'camelot';
+            const url = `/api/export/csv?playlist_ids=${orderedSelected.join(',')}&key_notation=${encodeURIComponent(notation)}`;
+            closePlaylistExportModal();
+            window.location.href = url;
+        }
+
+        function syncStarredExportUI() {
+            if (isPlaylistExportModalOpen()) {
+                renderPlaylistExportModal();
             }
         }
 
@@ -6719,9 +7341,6 @@
             if (flt !== 'starred') {
                 activeStarredPlaylistId = null;
                 activePlaylistDetail = null;
-                selectedExportPlaylistId = null;
-            } else if (activeStarredPlaylistId === null) {
-                selectedExportPlaylistId = null;
             }
             limitWeeks = 12;
             syncStarredExportUI();
@@ -6745,8 +7364,10 @@
             });
             if (flt === 'starred') {
                 fetchPlaylists();
+                fetchCurrentStarredView();
+            } else {
+                fetchReleases({ preserveAnchor: false });
             }
-            fetchReleases({ preserveAnchor: false });
         }
 
         function setupSearch() {
@@ -6775,7 +7396,8 @@
                 (settingsModal && !settingsModal.classList.contains('hidden')) ||
                 (helpModal && !helpModal.classList.contains('hidden')) ||
                 isPlaylistAddPopupOpen() ||
-                isPlaylistNameModalOpen()
+                isPlaylistNameModalOpen() ||
+                isPlaylistExportModalOpen()
             );
         }
 
@@ -6839,6 +7461,10 @@
                     return;
                 }
 
+                if (e.ctrlKey || e.metaKey || e.altKey) {
+                    return;
+                }
+
                 if (e.key !== 'Escape' && (isPlaylistAddPopupOpen() || isPlaylistNameModalOpen())) {
                     return;
                 }
@@ -6891,52 +7517,6 @@
                         updateCardHighlights({ scrollToSelected: true });
                         triggerHUD('↑', `RELEASE: 1/${flatCards.length}`);
                     }
-                } else if (e.key === 'Enter') {
-                    const curIdx = getSelectedCardIndex();
-                    if (curIdx >= 0 && curIdx < flatCards.length) {
-                        const chosen = flatCards[curIdx].data;
-                        selectedReleaseId = chosen.id;
-                        if (browseViewMode === 'list') {
-                            e.preventDefault();
-                            if (hasExpandableTracks(chosen)) {
-                                toggleReleaseExpanded(chosen.id);
-                                const nowOpen = expandedReleaseIds.has(chosen.id);
-                                triggerHUD(nowOpen ? '▾' : '▸', nowOpen ? 'EXPAND' : 'COLLAPSE');
-                            }
-                        } else {
-                            playRelease(chosen);
-                            updateCardHighlights();
-                            triggerHUD('▶', 'PLAY SELECTED');
-                        }
-                    }
-                } else if (e.key === 'l' || e.key === 'L') {
-                    const curIdx = getSelectedCardIndex();
-                    if (activeRelease) toggleListen(activeRelease.id);
-                    else if (curIdx >= 0) toggleListen(flatCards[curIdx].data.id);
-                } else if (e.key === 's' || e.key === 'S') {
-                    if (isAnyTopModalOpen()) return;
-                    dispatchKeyboardTrackAction(
-                        (relId, trackIdx) => toggleTrackStar(relId, trackIdx),
-                        '⭐', '請先播放或點選單曲進行收藏',
-                        '此發行無曲目資料，無法單曲收藏'
-                    );
-                } else if (e.key === 'p' || e.key === 'P') {
-                    if (isAnyTopModalOpen()) return;
-                    e.preventDefault();
-                    dispatchKeyboardTrackAction(
-                        (relId, trackIdx) => openAddToPlaylistPopup(relId, trackIdx),
-                        '📋', '請先播放或點選單曲加入播放清單',
-                        '此發行無曲目資料，無法加入播放清單'
-                    );
-                } else if (e.key === 'o' || e.key === 'O') {
-                    const curIdx = getSelectedCardIndex();
-                    if (activeRelease) {
-                        window.open(activeRelease.url, '_blank');
-                        triggerHUD('↗', 'OPEN BANDCAMP');
-                    } else if (curIdx >= 0) {
-                        window.open(flatCards[curIdx].data.url, '_blank');
-                        triggerHUD('↗', 'OPEN BANDCAMP');
-                    }
                 } else if (e.key === 'm' || e.key === 'M') {
                     toggleMute();
                 } else if (e.key === '?') {
@@ -6962,7 +7542,10 @@
                     const keyEditor = document.getElementById('deck-key-editor');
                     const dock = document.getElementById('player-dock');
 
-                    if (isPlaylistNameModalOpen()) {
+                    if (isPlaylistExportModalOpen()) {
+                        e.preventDefault();
+                        closePlaylistExportModal();
+                    } else if (isPlaylistNameModalOpen()) {
                         e.preventDefault();
                         closePlaylistNameModal();
                     } else if (isPlaylistAddPopupOpen()) {
@@ -7086,6 +7669,160 @@
                 : 'text-[11px] font-mono text-zinc-400 leading-snug';
         }
 
+        let feedCalViewYear = new Date().getFullYear();
+        let feedCalViewMonth = new Date().getMonth();
+        let feedCalPendingStart = null;
+        let feedCalHoverIso = null;
+
+        function syncFeedRangeDisplayLabel() {
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            const displayEl = document.getElementById('bc-feed-range-display');
+            if (!displayEl) return;
+            const s = startEl ? startEl.value.trim() : '';
+            const e = endEl ? endEl.value.trim() : '';
+            if (feedCalPendingStart) {
+                displayEl.innerText = `${feedCalPendingStart} ~ 請點選結束日`;
+            } else if (s && e) {
+                displayEl.innerText = s === e ? `${s}（單日）` : `${s} ~ ${e}`;
+            } else {
+                displayEl.innerText = '選擇起始 ~ 結束日期';
+            }
+        }
+
+        function closeFeedCalendar() {
+            const panel = document.getElementById('bc-feed-calendar-panel');
+            const chev = document.getElementById('bc-feed-cal-chevron');
+            feedCalPendingStart = null;
+            feedCalHoverIso = null;
+            if (panel) panel.classList.add('hidden');
+            if (chev) chev.classList.remove('rotate-180');
+            syncFeedRangeDisplayLabel();
+        }
+
+        function toggleFeedCalendar() {
+            const trigger = document.getElementById('bc-feed-range-trigger');
+            const panel = document.getElementById('bc-feed-calendar-panel');
+            const chev = document.getElementById('bc-feed-cal-chevron');
+            if (!panel || (trigger && trigger.disabled)) return;
+            const willOpen = panel.classList.contains('hidden');
+            if (!willOpen) {
+                closeFeedCalendar();
+                return;
+            }
+            const endEl = document.getElementById('bc-feed-end-date');
+            const refIso = (endEl && endEl.value) ? endEl.value : formatLocalDateIso(new Date());
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(refIso);
+            if (m) {
+                feedCalViewYear = Number(m[1]);
+                feedCalViewMonth = Number(m[2]) - 1;
+            }
+            feedCalPendingStart = null;
+            feedCalHoverIso = null;
+            panel.classList.remove('hidden');
+            if (chev) chev.classList.add('rotate-180');
+            renderFeedCalendar();
+        }
+
+        function shiftFeedCalendarMonth(delta) {
+            const next = new Date(feedCalViewYear, feedCalViewMonth + delta, 1);
+            feedCalViewYear = next.getFullYear();
+            feedCalViewMonth = next.getMonth();
+            renderFeedCalendar();
+        }
+
+        function onFeedCalendarDayClick(isoDate) {
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            if (!startEl || !endEl || startEl.disabled || endEl.disabled) return;
+            const clickedMs = parseIsoDateToUtcDayMs(isoDate);
+            if (isNaN(clickedMs)) return;
+
+            if (!feedCalPendingStart) {
+                feedCalPendingStart = isoDate;
+                feedCalHoverIso = null;
+                setBandcampFeedRangeFeedback(`已選起日 ${isoDate}：請點選結束日（再點同日即單日掃描）`, false);
+                syncFeedRangeDisplayLabel();
+                renderFeedCalendar();
+                return;
+            }
+
+            const startMs = parseIsoDateToUtcDayMs(feedCalPendingStart);
+            if (clickedMs < startMs) {
+                feedCalPendingStart = isoDate;
+                setBandcampFeedRangeFeedback(`已重設起日 ${isoDate}：請點選結束日`, false);
+                syncFeedRangeDisplayLabel();
+                renderFeedCalendar();
+                return;
+            }
+
+            const spanDays = Math.round((clickedMs - startMs) / 86400000);
+            if (spanDays > 30) {
+                setBandcampFeedRangeFeedback('單次掃描日期區間不可超過 30 天。', true);
+                return;
+            }
+
+            startEl.value = feedCalPendingStart;
+            endEl.value = isoDate;
+            feedCalPendingStart = null;
+            feedCalHoverIso = null;
+            onBandcampFeedDateChange();
+            closeFeedCalendar();
+        }
+
+        function renderFeedCalendar() {
+            const labelEl = document.getElementById('bc-cal-month-label');
+            const gridEl = document.getElementById('bc-cal-days-grid');
+            if (!gridEl) return;
+            const monthNum = String(feedCalViewMonth + 1).padStart(2, '0');
+            if (labelEl) labelEl.innerText = `${feedCalViewYear} 年 ${monthNum} 月`;
+
+            const now = new Date();
+            const todayIso = formatLocalDateIso(now);
+            const todayMs = parseIsoDateToUtcDayMs(todayIso);
+            const minMs = todayMs - 90 * 86400000;
+            const startEl = document.getElementById('bc-feed-start-date');
+            const endEl = document.getElementById('bc-feed-end-date');
+            const selStart = feedCalPendingStart || (startEl ? startEl.value.trim() : '');
+            const selEnd = feedCalPendingStart ? (feedCalHoverIso || feedCalPendingStart) : (endEl ? endEl.value.trim() : '');
+            const selStartMs = parseIsoDateToUtcDayMs(selStart);
+            const selEndMs = parseIsoDateToUtcDayMs(selEnd);
+            const pendingStartMs = feedCalPendingStart ? parseIsoDateToUtcDayMs(feedCalPendingStart) : NaN;
+
+            const firstOfMonth = new Date(feedCalViewYear, feedCalViewMonth, 1);
+            const firstWeekday = firstOfMonth.getDay();
+            const daysInMonth = new Date(feedCalViewYear, feedCalViewMonth + 1, 0).getDate();
+
+            const cells = [];
+            for (let pad = 0; pad < firstWeekday; pad++) {
+                cells.push(`<span></span>`);
+            }
+            for (let day = 1; day <= daysInMonth; day++) {
+                const iso = `${feedCalViewYear}-${monthNum}-${String(day).padStart(2, '0')}`;
+                const dayMs = parseIsoDateToUtcDayMs(iso);
+                const outOfBounds = dayMs > todayMs || dayMs < minMs;
+                const exceedsPendingSpan = !isNaN(pendingStartMs) && dayMs > pendingStartMs && Math.round((dayMs - pendingStartMs) / 86400000) > 30;
+                const isDisabled = outOfBounds || exceedsPendingSpan;
+                const isEdge = (!isNaN(selStartMs) && dayMs === selStartMs) || (!isNaN(selEndMs) && dayMs === selEndMs);
+                const inRange = !isNaN(selStartMs) && !isNaN(selEndMs) && dayMs >= Math.min(selStartMs, selEndMs) && dayMs <= Math.max(selStartMs, selEndMs);
+
+                let cls = 'h-7 rounded-lg flex items-center justify-center transition ';
+                if (isDisabled) {
+                    cls += 'text-zinc-600 opacity-35 cursor-not-allowed';
+                } else if (isEdge) {
+                    cls += 'bg-bc-500 text-studio-950 font-bold shadow-sm cursor-pointer';
+                } else if (inRange) {
+                    cls += 'bg-bc-500/20 text-bc-200 cursor-pointer hover:bg-bc-500/35';
+                } else {
+                    cls += 'text-zinc-300 hover:bg-studio-800 cursor-pointer';
+                }
+                cells.push(
+                    `<button type="button" data-cal-date="${iso}" ${isDisabled ? 'disabled' : ''} onclick="onFeedCalendarDayClick('${iso}')" class="${cls}">${day}</button>`
+                );
+            }
+            gridEl.innerHTML = cells.join('');
+        }
+
         function initBandcampFeedDateInputs(forceReset = false) {
             const startEl = document.getElementById('bc-feed-start-date');
             const endEl = document.getElementById('bc-feed-end-date');
@@ -7093,18 +7830,14 @@
             const now = new Date();
             const todayIso = formatLocalDateIso(now);
             const sevenDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
-            const ninetyDaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 90);
-            const minIso = formatLocalDateIso(ninetyDaysAgo);
 
-            startEl.min = minIso;
-            startEl.max = todayIso;
-            endEl.min = minIso;
-            endEl.max = todayIso;
             if (forceReset || !startEl.value) startEl.value = formatLocalDateIso(sevenDaysAgo);
             if (forceReset || !endEl.value) endEl.value = todayIso;
             if (forceReset) {
+                feedCalPendingStart = null;
                 setBandcampFeedRangeFeedback('預設掃描最近 7 天動態（最寬 30 天 · 最早 90 天）', false);
             }
+            syncFeedRangeDisplayLabel();
         }
 
         function applyFeedDatePreset(days) {
@@ -7116,7 +7849,14 @@
             const startObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - span);
             startEl.value = formatLocalDateIso(startObj);
             endEl.value = formatLocalDateIso(now);
+            feedCalPendingStart = null;
+            feedCalViewYear = now.getFullYear();
+            feedCalViewMonth = now.getMonth();
             onBandcampFeedDateChange();
+            const panel = document.getElementById('bc-feed-calendar-panel');
+            if (panel && !panel.classList.contains('hidden')) {
+                renderFeedCalendar();
+            }
         }
 
         function initSyncPopover() {
@@ -7196,6 +7936,9 @@
 
             if (startEl) startEl.disabled = !feedEnabled;
             if (endEl) endEl.disabled = !feedEnabled;
+            const calTrigger = document.getElementById('bc-feed-range-trigger');
+            if (calTrigger) calTrigger.disabled = !feedEnabled;
+            if (!feedEnabled) closeFeedCalendar();
             presetBtns.forEach(btn => { btn.disabled = !feedEnabled; });
             if (feedControls) feedControls.classList.toggle('opacity-50', !feedEnabled);
 
@@ -7222,6 +7965,7 @@
         }
 
         function closeSyncPopover() {
+            closeFeedCalendar();
             const popover = document.getElementById('sync-popover');
             const btn = document.getElementById('sync-btn');
             const chevron = document.getElementById('sync-chevron');
@@ -7269,6 +8013,7 @@
             const startEl = document.getElementById('bc-feed-start-date');
             const endEl = document.getElementById('bc-feed-end-date');
             if (!startEl || !endEl) return;
+            syncFeedRangeDisplayLabel();
             const check = validateBandcampFeedDateRange(startEl.value, endEl.value);
             if (!check.ok) {
                 setBandcampFeedRangeFeedback(check.error, true);
@@ -7568,6 +8313,55 @@
                 const err = await res.json();
                 alert(`錯誤: ${err.detail}`);
             }
+        }
+
+        let isBackfillingDates = false;
+        function startReleaseDateBackfill() {
+            if (isBackfillingDates) return;
+            const btn = document.getElementById('btn-backfill-release-dates');
+            const fb = document.getElementById('backfill-dates-feedback');
+            isBackfillingDates = true;
+            if (btn) btn.disabled = true;
+            if (fb) {
+                fb.innerText = '正在掃描缺少發行日期的歷史作品...';
+                fb.className = 'text-[11px] font-mono text-bc-400';
+                fb.classList.remove('hidden');
+            }
+            const evtSource = new EventSource('/api/releases/backfill-dates/stream');
+            const finish = (msg, isWarn = false) => {
+                isBackfillingDates = false;
+                if (btn) btn.disabled = false;
+                if (fb && msg) {
+                    fb.innerText = msg;
+                    fb.className = isWarn ? 'text-[11px] font-mono text-amber-300' : 'text-[11px] font-mono text-emerald-400';
+                    fb.classList.remove('hidden');
+                }
+            };
+            evtSource.onmessage = async (e) => {
+                try {
+                    const data = JSON.parse(e.data);
+                    if (data.status === 'start' || data.status === 'progress') {
+                        if (fb) fb.innerText = data.message || `正在補齊 (${data.current}/${data.total})...`;
+                    } else if (data.status === 'complete') {
+                        evtSource.close();
+                        finish(data.message || '歷史發行日期補齊完成！', false);
+                        await fetchReleases();
+                        hubChannel.postMessage({ action: 'UPDATE_STATE' });
+                    } else if (data.status === 'rate_limited' || data.status === 'conflict') {
+                        evtSource.close();
+                        finish(data.message || '已暫停回填', true);
+                        await fetchReleases();
+                    }
+                } catch (err) {
+                    console.error('Backfill stream parse error:', err);
+                }
+            };
+            evtSource.onerror = () => {
+                evtSource.close();
+                if (isBackfillingDates) {
+                    finish('歷史發行日期回填連線中斷，請稍後再試。', true);
+                }
+            };
         }
 
         function openSettings() {
