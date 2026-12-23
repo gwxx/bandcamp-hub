@@ -382,10 +382,57 @@ def check_inline_script_syntax() -> list[str]:
     return errors
 
 
+_REGEX_PREFIX_CHARS = set("(,=:[!&|?{};\n")
+_REGEX_PREFIX_KEYWORDS = ("return", "case", "throw", "in", "of", "typeof", "void", "delete", "new")
+
+
+def _can_start_js_regex(out: list[str]) -> bool:
+    """Return True if a `/` at the current position can legally start a JS RegExp literal."""
+    j = len(out) - 1
+    while j >= 0 and out[j] in (" ", "\t", "\r"):
+        j -= 1
+    if j < 0:
+        return True
+    prev = out[j]
+    if prev in _REGEX_PREFIX_CHARS:
+        return True
+    if prev.isalnum() or prev in ("_", "$"):
+        k = j
+        while k >= 0 and (out[k].isalnum() or out[k] in ("_", "$")):
+            k -= 1
+        word = "".join(out[k + 1 : j + 1])
+        return word in _REGEX_PREFIX_KEYWORDS
+    return False
+
+
 def _strip_js_comments_and_strings(src: str) -> str:
-    """Replace JS comments and quoted/template literals with whitespace/quotes while preserving line numbers."""
+    """Strip JS comments, quoted strings, regex bodies, and static template text while preserving `${...}` code and line numbers."""
     out: list[str] = []
     i, n = 0, len(src)
+    # Stack of brace depths for active template-literal `${ ... }` interpolations
+    tpl_brace_stack: list[int] = []
+
+    def _consume_template_body(pos: int) -> int:
+        out.append("`")
+        while pos < n:
+            c = src[pos]
+            if c == "\\" and pos + 1 < n:
+                if src[pos + 1] == "\n":
+                    out.append("\n")
+                pos += 2
+                continue
+            if c == "$" and pos + 1 < n and src[pos + 1] == "{":
+                out.append("` ")
+                tpl_brace_stack.append(0)
+                return pos + 2
+            if c == "`":
+                out.append("`")
+                return pos + 1
+            if c == "\n":
+                out.append("\n")
+            pos += 1
+        return pos
+
     while i < n:
         ch = src[i]
         nxt = src[i + 1] if i + 1 < n else ""
@@ -401,18 +448,63 @@ def _strip_js_comments_and_strings(src: str) -> str:
                 i += 1
             i += 2
             continue
-        if ch in ("'", '"', "`"):
+        if ch == "/" and _can_start_js_regex(out):
+            # Skip JS regex literal (respecting escapes and [...] character classes)
+            out.append(" /_/ ")
+            i += 1
+            in_class = False
+            while i < n:
+                rc = src[i]
+                if rc == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if rc == "[":
+                    in_class = True
+                elif rc == "]":
+                    in_class = False
+                elif rc == "/" and not in_class:
+                    i += 1
+                    while i < n and src[i].isalpha():
+                        i += 1
+                    break
+                elif rc == "\n":
+                    out.append("\n")
+                    i += 1
+                    break
+                i += 1
+            continue
+        if ch in ("'", '"'):
             quote = ch
             out.append(quote)
             i += 1
             while i < n and src[i] != quote:
                 if src[i] == "\\" and i + 1 < n:
+                    if src[i + 1] == "\n":
+                        out.append("\n")
                     i += 2
                     continue
                 if src[i] == "\n":
                     out.append("\n")
                 i += 1
             out.append(quote)
+            i += 1
+            continue
+        if ch == "`":
+            i = _consume_template_body(i + 1)
+            continue
+        if ch == "{" and tpl_brace_stack:
+            tpl_brace_stack[-1] += 1
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "}" and tpl_brace_stack:
+            if tpl_brace_stack[-1] == 0:
+                tpl_brace_stack.pop()
+                out.append(" ")
+                i = _consume_template_body(i + 1)
+                continue
+            tpl_brace_stack[-1] -= 1
+            out.append(ch)
             i += 1
             continue
         out.append(ch)
@@ -475,6 +567,18 @@ def check_inline_script_semantics(html_text: str | None = None, harness_text: st
 
     for start_line, body, cleaned in cleaned_blocks:
         body_lines = body.splitlines()
+        cleaned_lines = cleaned.splitlines()
+        # Track brace depth per line to identify true top-level `let` state declarations
+        brace_depth = 0
+        top_level_lets: list[tuple[str, int]] = []
+        for idx, clean_line in enumerate(cleaned_lines):
+            raw_line = body_lines[idx] if idx < len(body_lines) else ""
+            if brace_depth == 0 and "@compat-alias" not in raw_line:
+                let_m = re.match(r"^\s*let\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\b", clean_line)
+                if let_m:
+                    top_level_lets.append((let_m.group(1), start_line + idx))
+            brace_depth = max(0, brace_depth + clean_line.count("{") - clean_line.count("}"))
+
         for idx, raw_line in enumerate(body_lines):
             fn_m = re.match(r"^\s*(?:async\s+)?function\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*\(", raw_line)
             if fn_m and "@compat-alias" not in raw_line:
@@ -484,7 +588,38 @@ def check_inline_script_semantics(html_text: str | None = None, harness_text: st
                         f"app/templates/index.html:{start_line + idx}: unused inline function '{fn_name}' "
                         "(remove dead code or mark intentional alias with '// @compat-alias')"
                     )
-        for idx, clean_line in enumerate(cleaned.splitlines()):
+
+        # Strip HTML comments and JS comments from script bodies to count genuine reads of top-level `let` vars
+        all_cleaned_js = "\n".join(c for _, _, c in cleaned_blocks)
+        html_outside_scripts = INLINE_SCRIPT_RE.sub("", html_text)
+        read_corpus = all_cleaned_js + "\n" + html_outside_scripts + "\n" + harness_text
+        for var_name, decl_lineno in top_level_lets:
+            # Count every occurrence in read_corpus excluding its `let <var>` declaration and bare LHS `<var> = ...` writes
+            total_hits = len(re.findall(rf"\b{re.escape(var_name)}\b", read_corpus))
+            decl_hits = len(re.findall(rf"^\s*let\s+{re.escape(var_name)}\b", all_cleaned_js, re.MULTILINE))
+            bare_assign_hits = len(
+                re.findall(rf"^\s*{re.escape(var_name)}\s*=(?!=|>)", all_cleaned_js, re.MULTILINE)
+            )
+            if total_hits - decl_hits - bare_assign_hits <= 0:
+                errors.append(
+                    f"app/templates/index.html:{decl_lineno}: unused/write-only top-level variable '{var_name}' "
+                    "(remove dead state or mark intentional alias with '// @compat-alias')"
+                )
+
+        # Catch eager async IIFE chained onto a serialization promise (runs concurrently instead of queuing)
+        for iife_m in re.finditer(
+            r"\b(?:const|let)\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\s*=\s*\(\s*async\s*\(\s*\)\s*=>",
+            cleaned,
+        ):
+            iife_var = iife_m.group(1)
+            if re.search(rf"\.then\s*\(\s*\(\s*\)\s*=>\s*{re.escape(iife_var)}\b", cleaned[iife_m.end():]):
+                lineno = start_line + cleaned[: iife_m.start()].count("\n")
+                errors.append(
+                    f"app/templates/index.html:{lineno}: eager async IIFE '{iife_var}' chained via .then() "
+                    "starts executing immediately instead of serializing (pass a deferred task function to .then())"
+                )
+
+        for idx, clean_line in enumerate(cleaned_lines):
             assign_m = re.match(r"^\s*([a-zA-Z_$][a-zA-Z0-9_$]*)\s*(?:\+|-|\*|\/)?=(?!=|>)", clean_line)
             if assign_m:
                 ident = assign_m.group(1)

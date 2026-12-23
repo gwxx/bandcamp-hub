@@ -5,11 +5,11 @@ from pathlib import Path
 from unittest.mock import patch
 from fastapi.testclient import TestClient
 
-from scripts import check_repo_hygiene, cleanup_404_shells
+from scripts import check_repo_hygiene, cleanup_404_shells, export_review_diff
 
 
 class TestRepoHygieneAndMaintenance(unittest.TestCase):
-    def test_inline_script_semantics_catches_undeclared_assign_and_dead_function(self):
+    def test_inline_script_semantics_catches_undeclared_assign_dead_vars_and_eager_iife(self):
         # Live index.html must pass with zero semantic hygiene errors
         self.assertEqual(check_repo_hygiene.check_inline_script_semantics(), [])
 
@@ -18,9 +18,18 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
         <button onclick="liveHandler()">Go</button>
         <script>
             let knownVar = 1;
+            let writeOnlyStaleVar = null;
+            let serializeChain = Promise.resolve();
+            function escapeSample(s) {
+                return String(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+            }
             function liveHandler() {
                 knownVar = 2;
+                writeOnlyStaleVar = 99;
                 deletedStaleVar = null;
+                const eagerJob = (async () => escapeSample(`${knownVar}`))();
+                serializeChain = serializeChain.then(() => eagerJob, () => eagerJob);
+                return serializeChain;
             }
             function deadHelperFn() {
                 return 42;
@@ -35,6 +44,8 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
         joined = "\n".join(errs)
         self.assertIn("deletedStaleVar", joined)
         self.assertIn("deadHelperFn", joined)
+        self.assertIn("writeOnlyStaleVar", joined)
+        self.assertIn("eagerJob", joined)
         self.assertNotIn("knownVar", joined)
         self.assertNotIn("liveHandler", joined)
         self.assertNotIn("intentionalCompatFn", joined)
@@ -63,7 +74,26 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
                 with DeckHarnessSession(client) as session:
                     self.assertFalse(session._closed)
                     self.assertIn("cards", session.state)
+                    # Unknown harness actions must fail loudly instead of silently returning stale state
+                    with self.assertRaises(AssertionError) as ctx:
+                        session.act("nonexistent_typo_action")
+                    self.assertIn("Unknown harness action", str(ctx.exception))
                 self.assertTrue(session._closed)
+
+    def test_export_review_diff_writes_outside_scratch_and_refuses_scratch_target(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        with self.assertRaises(ValueError):
+            export_review_diff.export_review_diffs("HEAD~1", out_dir=repo_root / ".scratch" / "bad-target")
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = Path(td)
+            info = export_review_diff.export_review_diffs("HEAD~1", out_dir=out_dir)
+            full_path = Path(info["review_diff_path"])
+            prod_path = Path(info["review_prod_diff_path"])
+            self.assertTrue(full_path.is_file())
+            self.assertTrue(prod_path.is_file())
+            self.assertGreater(info["full_lines"], 0)
+            self.assertIn("diff --git", full_path.read_text(encoding="utf-8"))
 
     def test_cleanup_404_shells_dry_run_and_execute_skips_fk_referenced_rows(self):
         with tempfile.TemporaryDirectory() as td:

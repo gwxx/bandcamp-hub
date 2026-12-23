@@ -2397,6 +2397,8 @@ rl.on('line', async (line) => {
                 input.value = String(msg.query ?? '');
                 input.dispatchEvent('input');
                 await advanceTime(350);
+            } else {
+                throw new Error(`Unknown harness action: ${act}`);
             }
 
             await flushMicrotasks(12);
