@@ -5,6 +5,7 @@ API Response Shapes (Quick Reference):
 - GET /api/playlists -> {playlists: [{id, name, is_system, position, track_count, playable_track_count}], uncategorized_playlist_id, total_starred_tracks}
 - GET /api/playlists/all-starred | GET /api/playlists/{id} -> {playlist: {id, name, is_system, is_all_starred?, position, track_count, playable_track_count}, items: [{item_id, position, added_at, release_id, track_index, track, release}]}
 - PATCH /api/releases/{id}/tracks/{idx}/star | PUT /api/releases/{id}/tracks/{idx}/playlists -> {release_id, track_index, is_starred, is_listened, starred_track_count, tracks, playlist_ids, uncategorized_playlist_id}
+- PUT /api/releases/{id}/playlists -> {status, release_id, is_starred, starred_track_count, is_listened, removed_playlist_ids, tracks}
 """
 
 import asyncio
@@ -469,6 +470,13 @@ class PlaylistsOrderRequest(BaseModel):
 
 class TrackPlaylistsSetRequest(BaseModel):
     playlist_ids: list[int]
+
+
+class ReleaseBatchPlaylistsRequest(BaseModel):
+    add_playlist_ids: list[int] = []
+    remove_playlist_ids: list[int] = []
+    set_uncategorized: bool = False
+    unstar_all: bool = False
 
 
 def _attach_playlist_ids_to_tracks(
@@ -1304,6 +1312,185 @@ def set_track_custom_playlists(release_id: int, track_index: int, payload: Track
         "is_listened": star_result["is_listened"],
         "custom_playlist_ids": desired_custom_ids,
         "playlist_ids": playlist_map.get((release_id, track_index), []),
+        "tracks": enriched_tracks,
+    }
+
+
+@router.put("/releases/{release_id}/playlists")
+def batch_update_release_playlists(release_id: int, payload: ReleaseBatchPlaylistsRequest):
+    """ADR 0009: Atomic Release-level tri-state playlist curation preserving ADR 0008 partition & ADR 0005 selective Listened promotion."""
+    now_iso = get_now_iso()
+    with get_db_connection() as conn:
+        uncat_id = ensure_uncategorized_playlist(conn)
+        rel_row = _fetch_release_for_star(conn, release_id)
+        tracks = parse_release_tracks(rel_row)
+        if len(tracks) == 0:
+            raise HTTPException(status_code=400, detail="此發行無曲目資料，無法批次管理播放清單")
+
+        raw_add = [int(pid) for pid in (payload.add_playlist_ids or [])]
+        raw_rem = [int(pid) for pid in (payload.remove_playlist_ids or [])]
+        if uncat_id in raw_add or uncat_id in raw_rem:
+            raise HTTPException(
+                status_code=400,
+                detail="系統預設「未分類」清單不可直接以自訂清單 ID 批次指派，請改用 set_uncategorized",
+            )
+        add_ids = sorted(set(raw_add))
+        rem_ids = sorted(set(raw_rem))
+        add_set = set(add_ids)
+        rem_set = set(rem_ids)
+        if add_set & rem_set:
+            raise HTTPException(status_code=400, detail="加入與移出的播放清單 ID 不可重疊")
+
+        all_target_ids = sorted(add_set | rem_set)
+        if all_target_ids:
+            placeholders = ",".join("?" for _ in all_target_ids)
+            valid_rows = conn.execute(
+                f"SELECT id FROM playlists WHERE is_system = 0 AND id IN ({placeholders});",
+                all_target_ids,
+            ).fetchall()
+            valid_set = {int(r["id"]) for r in valid_rows}
+            if valid_set != set(all_target_ids):
+                raise HTTPException(status_code=404, detail="包含無效的自訂播放清單 ID")
+
+        prev_single_starred = len(tracks) == 1 and bool(tracks[0].get("is_starred"))
+        updated_tracks = [
+            {k: v for k, v in tr.items() if k != "playlist_ids"} if isinstance(tr, dict) else {}
+            for tr in tracks
+        ]
+        touched_playlist_ids: set[int] = set()
+        removed_playlist_ids: set[int] = set()
+
+        if payload.unstar_all:
+            for idx, tr in enumerate(updated_tracks):
+                tr["is_starred"] = False
+                for pid in remove_track_from_all_playlists(conn, release_id, idx):
+                    removed_playlist_ids.add(int(pid))
+                    touched_playlist_ids.add(int(pid))
+        elif payload.set_uncategorized:
+            existing_custom_rows = conn.execute(
+                """SELECT pt.id, pt.playlist_id, pt.track_index, pt.added_at
+                   FROM playlist_tracks pt
+                   JOIN playlists p ON p.id = pt.playlist_id
+                   WHERE pt.release_id = ? AND p.is_system = 0;""",
+                (release_id,),
+            ).fetchall()
+            earliest_by_track: dict[int, str] = {}
+            for r in existing_custom_rows:
+                tidx = int(r["track_index"])
+                pid = int(r["playlist_id"])
+                conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (r["id"],))
+                removed_playlist_ids.add(pid)
+                touched_playlist_ids.add(pid)
+                if r["added_at"] and (tidx not in earliest_by_track or r["added_at"] < earliest_by_track[tidx]):
+                    earliest_by_track[tidx] = r["added_at"]
+            for pid in touched_playlist_ids:
+                compact_playlist_positions(conn, pid)
+                conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?;", (now_iso, pid))
+            for idx, tr in enumerate(updated_tracks):
+                tr["is_starred"] = True
+                enforce_track_uncategorized_invariant(
+                    conn,
+                    release_id,
+                    idx,
+                    is_starred=True,
+                    track_obj=tr,
+                    added_at=earliest_by_track.get(idx) or now_iso,
+                )
+        else:
+            existing_custom_rows = conn.execute(
+                """SELECT pt.id, pt.playlist_id, pt.track_index, pt.added_at
+                   FROM playlist_tracks pt
+                   JOIN playlists p ON p.id = pt.playlist_id
+                   WHERE pt.release_id = ? AND p.is_system = 0;""",
+                (release_id,),
+            ).fetchall()
+            existing_by_track: dict[int, dict[int, object]] = {}
+            for r in existing_custom_rows:
+                existing_by_track.setdefault(int(r["track_index"]), {})[int(r["playlist_id"])] = r
+
+            for idx, tr in enumerate(updated_tracks):
+                was_starred = bool(tr.get("is_starred"))
+                cur_map = existing_by_track.get(idx, {})
+                earliest_added = None
+                for r in cur_map.values():
+                    if r["added_at"] and (earliest_added is None or r["added_at"] < earliest_added):
+                        earliest_added = r["added_at"]
+
+                # Remove requested custom playlists
+                for pid in rem_ids:
+                    if pid in cur_map:
+                        conn.execute("DELETE FROM playlist_tracks WHERE id = ?;", (cur_map[pid]["id"],))
+                        removed_playlist_ids.add(pid)
+                        touched_playlist_ids.add(pid)
+
+                # Add requested custom playlists
+                for pid in add_ids:
+                    if pid not in cur_map:
+                        max_pos_row = conn.execute(
+                            "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlist_tracks WHERE playlist_id = ?;",
+                            (pid,),
+                        ).fetchone()
+                        next_pos = int(max_pos_row["max_pos"]) + 1
+                        conn.execute(
+                            """INSERT INTO playlist_tracks (
+                                   playlist_id, release_id, track_index,
+                                   track_entity_id, track_num, track_title,
+                                   position, added_at
+                               )
+                               VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                            (
+                                pid,
+                                release_id,
+                                idx,
+                                str(tr.get("entity_id") or ""),
+                                int(tr.get("track_num") or (idx + 1)),
+                                str(tr.get("title") or ""),
+                                next_pos,
+                                now_iso,
+                            ),
+                        )
+                        touched_playlist_ids.add(pid)
+
+                # Key invariant: adding playlists stars all tracks; remove-only NEVER stars previously unstarred tracks
+                next_starred = True if add_ids else was_starred
+                tr["is_starred"] = next_starred
+                if next_starred:
+                    enforce_track_uncategorized_invariant(
+                        conn,
+                        release_id,
+                        idx,
+                        is_starred=True,
+                        track_obj=tr,
+                        added_at=earliest_added or now_iso,
+                    )
+
+            for pid in touched_playlist_ids:
+                compact_playlist_positions(conn, pid)
+                conn.execute("UPDATE playlists SET updated_at = ? WHERE id = ?;", (now_iso, pid))
+
+        starred_count = compute_starred_track_count(updated_tracks)
+        derived_release_starred = 1 if starred_count > 0 else 0
+        new_listened = rel_row["is_listened"]
+        if len(updated_tracks) == 1 and not prev_single_starred and bool(updated_tracks[0].get("is_starred")):
+            new_listened = 1
+
+        conn.execute(
+            """UPDATE releases
+               SET tracks_json = ?, is_starred = ?, is_listened = ?, updated_at = ?
+               WHERE id = ?;""",
+            (json.dumps(updated_tracks, ensure_ascii=False), derived_release_starred, new_listened, now_iso, release_id),
+        )
+        conn.commit()
+        playlist_map = get_track_playlist_map(conn, [release_id])
+        enriched_tracks = _attach_playlist_ids_to_tracks(updated_tracks, release_id, playlist_map)
+
+    return {
+        "status": "ok",
+        "release_id": release_id,
+        "is_starred": derived_release_starred,
+        "starred_track_count": starred_count,
+        "is_listened": new_listened,
+        "removed_playlist_ids": sorted(removed_playlist_ids),
         "tracks": enriched_tracks,
     }
 

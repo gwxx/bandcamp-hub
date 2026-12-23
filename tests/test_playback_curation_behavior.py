@@ -119,6 +119,7 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
 
         ui.act("click_card", releaseId=3)
         ui.act("click_card_star", releaseId=3)
+        ui.act("click_playlist_popup_done")
 
         # Card 3 must stay mounted in unlistened view at 100% brightness with both Star and Listened indicators active
         self.assertEqual([c["id"] for c in ui.state["cards"]], [3, 2])
@@ -478,9 +479,10 @@ class TestPlaybackCurationBehavior(unittest.TestCase):
         ])
         ui = self._open_player_session()
 
-        # Start playing Release 3 and star it (marks is_listened=1 on backend)
+        # Start playing Release 3 and star it via ADR-0009 Floating Popover (marks is_listened=1 on backend)
         ui.act("click_card", releaseId=3)
         ui.act("click_dock_star")
+        ui.act("click_playlist_popup_done")
         self.assertIsNotNone(ui.card_by_id(3))
         self.assertTrue(ui.card_by_id(3)["isStarred"])
         self.assertFalse(ui.card_by_id(3)["isDimmed"])

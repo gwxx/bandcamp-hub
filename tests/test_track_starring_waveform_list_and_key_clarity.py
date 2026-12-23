@@ -373,13 +373,17 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             st_s_deg = s.act("press_key", key="s")
             self.assertNotIn("無曲目資料", st_s_deg["hudText"])
 
-            # 3. Clicking single-track Release 2's track star button stars sole track & promotes Listened!
-            st_s_single = s.act("click_card_track_star", releaseId=2, trackIndex=0)
+            # 3. Clicking single-track Release 2's track star button opens ADR-0009 Popover -> clicking Done stars sole track & promotes Listened!
+            s.act("click_card_track_star", releaseId=2, trackIndex=0)
+            st_s_single = s.act("click_playlist_popup_done")
             self.assertNotIn(2, [c["id"] for c in st_s_single["cards"]])
 
-            # 5. Click Card track star on Release 1 Track 0 -> does NOT start playback, shows read-only ⭐ badge, stays unlistened
-            st_star0 = s.act("click_card_track_star", releaseId=1, trackIndex=0)
-            self.assertFalse(st_star0["dockOpen"], "Clicking track star must stopPropagation and not open playback")
+            # 5. Click Card track star on Release 1 Track 0 -> opens Popover (does NOT start playback), Done shows read-only ⭐ badge, stays unlistened
+            st_pop0 = s.act("click_card_track_star", releaseId=1, trackIndex=0)
+            self.assertFalse(st_pop0["dockOpen"], "Clicking track star must stopPropagation and not open playback")
+            self.assertTrue(st_pop0["playlistPopupOpen"])
+            st_star0 = s.act("click_playlist_popup_done")
+            self.assertFalse(st_star0["dockOpen"])
             c1_s1 = next(c for c in st_star0["cards"] if c["id"] == 1)
             self.assertTrue(c1_s1["starBadgeVisible"])
             self.assertEqual(c1_s1["starBadgeText"], "⭐")
@@ -394,26 +398,30 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertEqual(r1_list["starBadgeText"], "⭐")
             self.assertTrue(r1_list["tracks"][2]["hasStarBtn"], "Unplayable track row must include star button")
 
-            st_star2 = s.act("click_list_track_star", releaseId=1, trackIndex=2)
+            s.act("click_list_track_star", releaseId=1, trackIndex=2)
+            st_star2 = s.act("click_playlist_popup_done")
             r1_list2 = next(r for r in st_star2["listReleases"] if r["id"] == 1)
             self.assertEqual(r1_list2["starBadgeText"], "⭐ 2")
             self.assertTrue(r1_list2["tracks"][2]["isStarred"])
 
-            # 7. Play Release 1 Track 0 in Floating Deck -> dockStarred True, Deck track table shows star toggles; click Dock star to unstar Track 0
+            # 7. Play Release 1 Track 0 in Floating Deck -> dockStarred True, Deck track table shows star toggles; unstar Track 0 via Deck track popover
             st_play = s.act("click_list_track", releaseId=1, trackIndex=0)
             self.assertTrue(st_play["dockStarred"])
             self.assertTrue(st_play["deckTrackRows"][0]["isStarred"])
             self.assertFalse(st_play["deckTrackRows"][1]["isStarred"])
             self.assertTrue(st_play["deckTrackRows"][2]["isStarred"])
 
-            st_unstar0 = s.act("click_dock_star")
-            self.assertFalse(st_unstar0["dockStarred"])
+            s.act("click_deck_track_star", trackIndex=0)
+            st_unstar0 = s.act("click_playlist_popup_unstar")
+            self.assertTrue(st_unstar0["dockStarred"])  # Release still has Track 2 starred (Release-level tri-state)
+            self.assertEqual(st_unstar0["dockStarState"], "partial")
             self.assertFalse(st_unstar0["deckTrackRows"][0]["isStarred"])
             r1_after_s = next(r for r in st_unstar0["listReleases"] if r["id"] == 1)
             self.assertEqual(r1_after_s["starBadgeText"], "⭐")
 
-            # 8. Click Deck track star on Track 1 -> stars Track 1 without switching away from Track 0
-            st_deck_star1 = s.act("click_deck_track_star", trackIndex=1)
+            # 8. Click Deck track star on Track 1 -> Done stars Track 1 without switching away from Track 0
+            s.act("click_deck_track_star", trackIndex=1)
+            st_deck_star1 = s.act("click_playlist_popup_done")
             self.assertEqual(st_deck_star1["audioSrc"], "https://test.stream/r1-t1.mp3")
             self.assertTrue(st_deck_star1["deckTrackRows"][1]["isStarred"])
             r1_after_deck = next(r for r in st_deck_star1["listReleases"] if r["id"] == 1)
@@ -441,8 +449,9 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertEqual(st_play["audioSrc"], "https://test.stream/r1-t2.mp3")
             self.assertTrue(st_play["playlistTrackRows"][0]["isCurrent"])
 
-            # 3. Unstar active track via Dock star -> removes from flat ⭐ list
-            st_unstar_active = s.act("click_dock_star")
+            # 3. Unstar active Release via Dock Release Batch popover -> removes from flat ⭐ list
+            s.act("click_dock_star")
+            st_unstar_active = s.act("click_playlist_popup_unstar")
             self.assertFalse(st_unstar_active["dockStarred"])
             self.assertEqual(st_unstar_active["playlistTrackRows"], [])
             s.act("click_deck_close")
@@ -457,8 +466,9 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertFalse(st_click["dockOpen"])
             self.assertIn("未開放試聽", st_click["hudText"])
 
-            # Removing unplayable track from 全部收藏 unstars it cleanly
-            st_removed = s.act("click_playlist_remove_item", itemId=unp_row["itemId"])
+            # Unstarring unplayable track from 全部收藏 via its [✓] Popover removes it cleanly
+            s.act("click_playlist_row_star", releaseId=unp_row["releaseId"], trackIndex=unp_row["trackIndex"])
+            st_removed = s.act("click_playlist_popup_unstar")
             self.assertEqual(st_removed["playlistTrackRows"], [])
         finally:
             s.close()
@@ -549,7 +559,8 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertTrue(r4["isExpanded"])
             self.assertEqual(len(r4["tracks"]), 1)
             self.assertTrue(r4["tracks"][0]["hasStarBtn"])
-            st_star4 = s.act("click_list_track_star", releaseId=4, trackIndex=0)
+            s.act("click_list_track_star", releaseId=4, trackIndex=0)
+            st_star4 = s.act("click_playlist_popup_done")
             # Release 4 is a single-track Release (not active) -> ADR-0005 promotes Listened & removes from unlistened view
             self.assertNotIn(4, [r["id"] for r in st_star4["listReleases"]])
 

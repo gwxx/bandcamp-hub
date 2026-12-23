@@ -129,55 +129,71 @@ class TestUnifiedCurationAndUncategorizedPlaylist(unittest.TestCase):
             self.assertFalse(t0["isStarred"])
             self.assertFalse(t0["hasPlaylistBtn"])
 
-            # Left-click '+' -> starred into Uncategorized (no popup)
+            # ADR-0009: Left-click '+' opens Floating Popover with 📥 未分類 pre-checked; Done commits into Uncategorized
             session.act("click_card_track_star", releaseId=1, trackIndex=0)
+            self.assertTrue(session.state["playlistPopupOpen"])
+            session.act("click_playlist_popup_done")
             self.assertTrue(session.state["cards"][0]["tracks"][0]["isStarred"])
             self.assertFalse(session.state["playlistPopupOpen"])
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 1)
 
-            # Left-click '✓' while ONLY in Uncategorized -> immediately unstars with NO confirm prompt!
+            # Left-click '✓' -> Popover '取消收藏' while ONLY in Uncategorized -> immediately unstars with NO confirm prompt!
             session.act("click_card_track_star", releaseId=1, trackIndex=0)
+            session.act("click_playlist_popup_unstar")
             self.assertFalse(session.state["cards"][0]["tracks"][0]["isStarred"])
             self.assertEqual(len(session.state["confirms"]), 0)
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 0)
 
-            # Right-click '+' opens two-way multi-select checklist popover
+            # Right-click '+' MUST NOT hijack browser context menu (ADR-0009)
             session.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
+            self.assertFalse(session.state["playlistPopupOpen"])
+
+            # Left-click '+' -> check PSYTECH -> Done auto-stars track and keeps it OUT of Uncategorized
+            session.act("click_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(session.state["playlistPopupOpen"])
-            # Check PSYTECH -> auto-stars track and keeps it OUT of Uncategorized
             session.act("click_playlist_popup_item", playlistId=p1["id"])
-            self.assertTrue(session.state["playlistPopupOpen"])
+            session.act("click_playlist_popup_done")
             self.assertEqual(client.get(f"/api/playlists/{p1['id']}").json()["playlist"]["track_count"], 1)
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 0)
 
-            # Uncheck PSYTECH -> stays starred and automatically returns to Uncategorized!
+            # Re-open, uncheck PSYTECH -> stays starred and automatically returns to Uncategorized on Done!
+            session.act("click_card_track_star", releaseId=1, trackIndex=0)
             session.act("click_playlist_popup_item", playlistId=p1["id"])
+            session.act("click_playlist_popup_done")
             self.assertEqual(client.get(f"/api/playlists/{p1['id']}").json()["playlist"]["track_count"], 0)
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 1)
 
-            # Check PSYTECH & HiTech, close popup, then click '✓' -> MUST prompt confirm!
+            # Check PSYTECH & HiTech, Done, then re-open & click 取消收藏 -> MUST prompt confirm!
+            session.act("click_card_track_star", releaseId=1, trackIndex=0)
             session.act("click_playlist_popup_item", playlistId=p1["id"])
             session.act("click_playlist_popup_item", playlistId=p2["id"])
-            session.act("click_playlist_popup_close")
-            session.act("set_next_confirm", result=False)
+            session.act("click_playlist_popup_done")
             session.act("click_card_track_star", releaseId=1, trackIndex=0)
+            session.act("set_next_confirm", result=False)
+            session.act("click_playlist_popup_unstar")
             self.assertEqual(len(session.state["confirms"]), 1)
             self.assertTrue(session.state["cards"][0]["tracks"][0]["isStarred"])
+            session.act("click_playlist_popup_cancel")
 
             # Delete p1 & p2 -> track automatically returns to Uncategorized!
             client.delete(f"/api/playlists/{p1['id']}")
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 0)
             client.delete(f"/api/playlists/{p2['id']}")
             self.assertEqual(client.get(f"/api/playlists/{uncat_id}").json()["playlist"]["track_count"], 1)
-            # Verify right-click checklist also works from List view, Deck tracklist, and Dock header
+
+            # Verify right-click does NOT hijack List view, Deck tracklist, or Dock header; left-click opens Popover on all
             session.act("click_view_list")
             session.act("click_list_expand", releaseId=1)
             session.act("contextmenu_list_track_star", releaseId=1, trackIndex=0)
+            self.assertFalse(session.state["playlistPopupOpen"])
+            session.act("click_list_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")
 
             session.act("click_list_cover_play", releaseId=1)
             session.act("contextmenu_deck_track_star", trackIndex=0)
+            self.assertFalse(session.state["playlistPopupOpen"])
+            session.act("click_deck_track_star", trackIndex=0)
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")
 
@@ -193,17 +209,18 @@ class TestUnifiedCurationAndUncategorizedPlaylist(unittest.TestCase):
             self.assertEqual(res_sys_post.status_code, 400)
 
             # Assign to a new custom playlist, view it in ⭐, delete it via UI confirm ->
-            # in-memory track must immediately fall back to 未分類 so dock ✓ unstars cleanly without confirm()
+            # in-memory track must immediately fall back to 未分類 so dockPlaylistCount == 0
             p3 = client.post("/api/playlists", json={"name": "Ephemeral Set"}).json()["playlist"]
             client.put("/api/releases/1/tracks/0/playlists", json={"playlist_ids": [p3["id"]]})
             session.act("click_filter", filter="starred")
             session.act("click_playlist_nav_item", playlistId=p3["id"])
             session.act("set_next_confirm", result=True)
             session.act("click_playlist_delete", playlistId=p3["id"])
-            # Active track is now back in 未分類 -> dockPlaylistCount == 0 and confirm is not needed to unstar
             self.assertEqual(session.state["dockPlaylistCount"], 0)
 
             session.act("contextmenu_dock_star")
+            self.assertFalse(session.state["playlistPopupOpen"])
+            session.act("click_dock_star")
             self.assertTrue(session.state["playlistPopupOpen"])
             session.act("click_playlist_popup_close")
         finally:

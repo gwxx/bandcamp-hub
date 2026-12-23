@@ -455,87 +455,95 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             rel3_card = next(c for c in s.state["cards"] if c["id"] == 3)
             self.assertEqual(rel3_card["tracks"], [])
 
-            # 1. Right-click + on Release 1 Track 0 (must NOT start audio playback); popup opens with empty-state guide
-            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
+            # 1. Left-click + on Release 1 Track 0 (must NOT start audio playback); ADR-0009 Popover opens with pinned 未分類 pre-checked
+            st = s.act("click_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertFalse(st["dockOpen"])
             self.assertIn("Opening Pulse", st["playlistPopupTrackLabel"])
-            self.assertEqual(st["playlistPopupItems"], [])
+            self.assertEqual(len(st["playlistPopupItems"]), 1)  # Pinned 📥 未分類
 
-            # Blank name stays open with inline validation error
+            # Open inline create: blank name stays open with inline validation error
+            s.act("click_playlist_popup_inline_create_toggle")
             st = s.act("set_playlist_popup_create_input", value="   ", submitEnter=True)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertTrue(bool(st["playlistPopupFeedback"]))
 
-            # Inline create-and-add succeeds, auto-stars track 0, broadcasts state, and keeps checklist open showing checked state
+            # Inline create creates playlist & checks it in draft; clicking Done commits, auto-stars track 0, broadcasts state
             st = s.act("set_playlist_popup_create_input", value="Warmup Set", submitEnter=True)
             self.assertTrue(st["playlistPopupOpen"])
+            st = s.act("click_playlist_popup_done")
+            self.assertFalse(st["playlistPopupOpen"])
             rel1_card = next(c for c in st["cards"] if c["id"] == 1)
             self.assertTrue(rel1_card["tracks"][0]["isStarred"])
             self.assertFalse(rel1_card["isChecked"])  # Multi-track Release does NOT promote Listened
             self.assertTrue(any(m.get("action") == "UPDATE_STATE" for m in st["broadcastMessages"]))
-            st = s.act("click_playlist_popup_close")
-            self.assertFalse(st["playlistPopupOpen"])
 
-            # Backdrop click dismisses popup cleanly
-            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
+            # Outside click dismisses popup cleanly
+            st = s.act("click_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("click_outside_playlist_popup")
             self.assertFalse(st["playlistPopupOpen"])
 
             # 2. Re-open popup on Release 1 Track 0 -> Warmup Set checked; duplicate name rejected; two-way uncheck & re-check works
-            st = s.act("contextmenu_card_track_star", releaseId=1, trackIndex=0)
+            st = s.act("click_card_track_star", releaseId=1, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
-            self.assertEqual(len(st["playlistPopupItems"]), 1)
-            pl_id = st["playlistPopupItems"][0]["id"]
-            self.assertTrue(st["playlistPopupItems"][0]["alreadyAdded"])
+            custom_items = [it for it in st["playlistPopupItems"] if not it["isSystem"]]
+            self.assertEqual(len(custom_items), 1)
+            pl_id = custom_items[0]["id"]
+            self.assertTrue(custom_items[0]["alreadyAdded"])
 
+            s.act("click_playlist_popup_inline_create_toggle")
             st = s.act("set_playlist_popup_create_input", value="warmup set", submitEnter=True)
             self.assertTrue(st["playlistPopupOpen"])
             self.assertIn("已存在", st["playlistPopupFeedback"])
+            # First Esc collapses inline create while keeping popover open; second Esc closes popover
+            st = s.act("press_key", key="Escape", code="Escape")
+            self.assertTrue(st["playlistPopupOpen"])
 
-            # Two-way checklist: uncheck returns to Uncategorized, re-check restores membership
+            # Two-way checklist in draft: uncheck returns draft to Uncategorized, re-check restores membership
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            self.assertFalse(st["playlistPopupItems"][0]["alreadyAdded"])
+            self.assertFalse(next(it for it in st["playlistPopupItems"] if it["id"] == pl_id)["alreadyAdded"])
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            self.assertTrue(st["playlistPopupItems"][0]["alreadyAdded"])
+            self.assertTrue(next(it for it in st["playlistPopupItems"] if it["id"] == pl_id)["alreadyAdded"])
 
             # Esc closes popup cleanly
             st = s.act("press_key", key="Escape", code="Escape")
             self.assertFalse(st["playlistPopupOpen"])
 
-            # 3. Release List View expanded tracks: right-click unplayable track 2 + button and assign to Warmup Set
+            # 3. Release List View expanded tracks: left-click unplayable track 2 + button and assign to Warmup Set
             st = s.act("click_view_list")
             st = s.act("click_list_expand", releaseId=1)
-            st = s.act("contextmenu_list_track_star", releaseId=1, trackIndex=2)
+            st = s.act("click_list_track_star", releaseId=1, trackIndex=2)
             self.assertTrue(st["playlistPopupOpen"])
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            st = s.act("click_playlist_popup_close")
+            st = s.act("click_playlist_popup_done")
             rel1_list = next(r for r in st["listReleases"] if r["id"] == 1)
             self.assertTrue(rel1_list["tracks"][2]["isStarred"])
 
-            # 4. Floating Deck header & drawer right-click opens checklist; adding single-track Release 2 promotes Listened=1
+            # 4. Floating Deck header & drawer left-click opens checklist; adding single-track Release 2 promotes Listened=1
             st = s.act("click_view_card")
             st = s.act("click_card", releaseId=2)
             self.assertTrue(st["dockOpen"])
             self.assertFalse(st["dockHasPlaylistBtn"])
 
-            st = s.act("contextmenu_dock_star")
+            st = s.act("click_dock_star")
             self.assertTrue(st["playlistPopupOpen"])
+            self.assertEqual(st["playlistPopupMode"], "release")
             self.assertIn("Solo Acid", st["playlistPopupTrackLabel"])
 
             st = s.act("click_playlist_popup_item", playlistId=pl_id)
-            st = s.act("click_playlist_popup_close")
+            st = s.act("click_playlist_popup_done")
             self.assertTrue(st["dockStarred"])
             self.assertTrue(st["dockChecked"])
             self.assertTrue(any(c["id"] == 2 for c in st["cards"]))
 
-            # Right-clicking Deck drawer star and submitting via Create button creates and adds cleanly
-            st = s.act("contextmenu_deck_track_star", trackIndex=0)
+            # Left-clicking Deck drawer star and submitting via Create button + Done creates and adds cleanly
+            st = s.act("click_deck_track_star", trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
+            s.act("click_playlist_popup_inline_create_toggle")
             st = s.act("set_playlist_popup_create_input", value="Afterhours Set", submitEnter=False)
             st = s.act("click_playlist_popup_create")
-            st = s.act("click_playlist_popup_close")
+            st = s.act("click_playlist_popup_done")
             self.assertEqual(st["dockPlaylistCount"], 2)
         finally:
             s.close()
@@ -548,22 +556,26 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             st = s.act("press_key", key="p", code="KeyP")
             self.assertFalse(st["playlistPopupOpen"])
 
-            # Assign Release 2 Track 0 to a custom playlist via right-click checklist
-            st = s.act("contextmenu_card_track_star", releaseId=2, trackIndex=0)
+            # Assign Release 2 Track 0 to a custom playlist via ADR-0009 Floating Popover
+            st = s.act("click_card_track_star", releaseId=2, trackIndex=0)
             self.assertTrue(st["playlistPopupOpen"])
+            s.act("click_playlist_popup_inline_create_toggle")
             st = s.act("set_playlist_popup_create_input", value="Guardrail Set", submitEnter=True)
-            st = s.act("click_playlist_popup_close")
+            st = s.act("click_playlist_popup_done")
             st = s.act("click_filter", filter="all")
 
-            # Star & unstar a track belonging ONLY to Uncategorized -> 1-click immediate without confirm
-            st = s.act("click_card_track_star", releaseId=1, trackIndex=1)
+            # Star & unstar a track belonging ONLY to Uncategorized -> Popover '取消收藏' unstars immediately without confirm
+            s.act("click_card_track_star", releaseId=1, trackIndex=1)
+            st = s.act("click_playlist_popup_done")
             self.assertEqual(len(st["confirms"]), 0)
-            st = s.act("click_card_track_star", releaseId=1, trackIndex=1)
+            s.act("click_card_track_star", releaseId=1, trackIndex=1)
+            st = s.act("click_playlist_popup_unstar")
             self.assertEqual(len(st["confirms"]), 0)
 
             # Unstar Release 2 Track 0 (belongs to 1 custom playlist): user cancels confirm -> stays starred & in playlist
+            s.act("click_card_track_star", releaseId=2, trackIndex=0)
             st = s.act("set_next_confirm", result=False)
-            st = s.act("click_card_track_star", releaseId=2, trackIndex=0)
+            st = s.act("click_playlist_popup_unstar")
             self.assertEqual(len(st["confirms"]), 1)
             self.assertIn("Guardrail Set", st["confirms"][0])
             rel2_card = next(c for c in st["cards"] if c["id"] == 2)
@@ -571,7 +583,7 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
 
             # User accepts confirm -> unstars track, cascades removal from playlist, retains Listened
             st = s.act("set_next_confirm", result=True)
-            st = s.act("click_card_track_star", releaseId=2, trackIndex=0)
+            st = s.act("click_playlist_popup_unstar")
             self.assertEqual(len(st["confirms"]), 2)
             rel2_card = next(c for c in st["cards"] if c["id"] == 2)
             self.assertFalse(rel2_card["tracks"][0]["isStarred"])
@@ -1228,13 +1240,14 @@ class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
             self.assertFalse(st["playlistTrackRows"][0]["isCurrent"])
             self.assertEqual(st["playlistTrackRows"][0]["playIcon"], "▶")
 
-            # Manual BPM edit via Deck preserves playlist_ids so subsequent unstar still prompts confirmation!
+            # Manual BPM edit via Deck preserves playlist_ids so subsequent unstar via Popover still prompts confirmation!
             st = s.act("click_playlist_play_all")
             st = s.act("click_bpm_toggle")
             st = s.act("click_tempo_tab", tab="calibrate")
             st = s.act("click_bpm_nudge", delta=1)
+            s.act("click_dock_star")
             st = s.act("set_next_confirm", result=False)
-            st = s.act("click_dock_star")
+            st = s.act("click_playlist_popup_unstar")
             self.assertEqual(len(st["confirms"]), 1)
             self.assertTrue(st["dockStarred"])
         finally:
@@ -1259,12 +1272,13 @@ class TestPlaylistSyncWaveformsAndCrossTabResilience(unittest.TestCase):
             self.assertEqual(st["dockPlaylistCount"], 2)
             self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 2)
 
-            # While playing P1, add the active track to a NEW third playlist P3 via right-click Deck checklist:
+            # While playing P1, add the active Release to a NEW third playlist P3 via ADR-0009 Deck Release Batch popover:
             # Deck queue drawer custom count and Dock custom count MUST increment live from 2 -> 3!
-            st = s.act("contextmenu_dock_star")
+            st = s.act("click_dock_star")
             self.assertTrue(st["playlistPopupOpen"])
+            s.act("click_playlist_popup_inline_create_toggle")
             st = s.act("set_playlist_popup_create_input", value="Third Set", submitEnter=True)
-            st = s.act("click_playlist_popup_close")
+            st = s.act("click_playlist_popup_done")
             self.assertFalse(st["playlistPopupOpen"])
             self.assertEqual(st["dockPlaylistCount"], 3)
             self.assertEqual(st["deckQueueRows"][0]["playlistCount"], 3)

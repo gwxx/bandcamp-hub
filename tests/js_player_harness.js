@@ -6,6 +6,7 @@
 //     click_card_track_star { releaseId, trackIndex } | click_list_track_star { releaseId, trackIndex } | click_deck_track_star { trackIndex }
 //     contextmenu_card_track_star { releaseId, trackIndex } | contextmenu_list_track_star { releaseId, trackIndex } | contextmenu_deck_track_star { trackIndex } | contextmenu_dock_star
 //     click_playlist_popup_item { playlistId } | set_playlist_popup_create_input { value, submitEnter? } | click_playlist_popup_create | click_playlist_popup_close | click_outside_playlist_popup
+//     click_playlist_popup_done | click_playlist_popup_cancel | click_playlist_popup_unstar | set_playlist_popup_search { value } | click_playlist_popup_search_create | click_playlist_popup_inline_create_toggle | click_playlist_row_star { releaseId, trackIndex }
 //     click_playlist_nav_all | click_playlist_nav_item { playlistId } | click_sidebar_create_playlist | click_playlist_rename { playlistId } | click_playlist_delete { playlistId }
 //     click_sidebar_export_playlists | click_export_select_all | click_export_deselect_all | toggle_export_playlist_checkbox { playlistId } | click_export_confirm
 //     drag_playlist_row { sourceItemId, targetItemId } | drag_playlist_row_to_sidebar { itemId, targetPlaylistId } | drag_sidebar_playlist { sourcePlaylistId, targetPlaylistId }
@@ -46,6 +47,8 @@
 //   playlistViewActive | playlistViewTitle | playlistHeaderHasRenameBtn | playlistHeaderHasDeleteBtn | hasStarredExportBar
 //   favoritesHasListenedToggle | exportModalOpen | exportModalItems | exportConfirmDisabled | sidebarAllStarredCount | playlistTrackRows
 //   playlistEmptyStateText | dockHasPlaylistBtn | dockPlaylistCount | playlistPopupOpen | playlistPopupTrackLabel
+//   playlistPopupMode | playlistPopupTitle | playlistPopupDoneDisabled | playlistPopupUnstarVisible | playlistPopupInlineCreateOpen
+//   playlistPopupSearchCreateVisible | playlistPopupSearchCreateText | playlistPopupHasBackdrop | dockStarState | dockStarDisabled | dockStarText
 //   sidebarExportBtn | mobileExportBtn | exportModalHeading | exportModalConfirmHasSvg | listColumnHeaders
 //   playlistPopupFeedback | playlistPopupEmptyText | playlistPopupItems | playlistPopupCreateInputValue | confirms | broadcastMessages
 //   hudText | sourceFilterValue | sourceFilterFeedOptionText | settingsModalOpen | bcAuthBadgeText | bcAuthFeedbackText
@@ -329,9 +332,9 @@ class ElementNode {
             this.ownerDocument._runWithEvent(evt, () => fn.call(this, evt));
         }
 
-        if ((type === 'click' || type === 'mousedown') && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
+        if ((type === 'click' || type === 'mousedown' || type === 'pointerdown') && !stopped && this.parentNode && this.parentNode.dispatchEvent) {
             this.parentNode.dispatchEvent(type, Object.assign({}, extra, { _originalTarget: originalTarget }));
-        } else if ((type === 'click' || type === 'mousedown') && !stopped && !this.parentNode && this.ownerDocument && this.ownerDocument.dispatchEvent) {
+        } else if ((type === 'click' || type === 'mousedown' || type === 'pointerdown') && !stopped && !this.parentNode && this.ownerDocument && this.ownerDocument.dispatchEvent) {
             this.ownerDocument.dispatchEvent(type, Object.assign({}, extra, { target: originalTarget, currentTarget: this.ownerDocument }));
         } else if (type === 'keydown' && !stopped && this.ownerDocument && this.ownerDocument._window) {
             const winNotPrevented = this.ownerDocument._window.dispatchEvent('keydown', Object.assign({}, extra, { target: originalTarget }));
@@ -1417,13 +1420,20 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const feedFilterOption = sourceFilterSelect ? sourceFilterSelect.querySelector('option[value="feed"]') : null;
         const dockPlaylistBtn = doc.getElementById('dock-btn-playlist');
         const playlistPopup = doc.getElementById('playlist-add-popup');
+        const playlistPopupTitleEl = doc.getElementById('playlist-add-title');
         const playlistPopupTrackLabel = doc.getElementById('playlist-add-track-label');
         const playlistPopupFeedback = doc.getElementById('playlist-add-feedback');
         const playlistPopupList = doc.getElementById('playlist-add-list');
         const playlistPopupCreateInput = doc.getElementById('playlist-add-create-input');
+        const playlistPopupDoneBtn = doc.getElementById('playlist-add-done-btn');
+        const playlistPopupUnstarBtn = doc.getElementById('playlist-add-unstar-btn');
+        const playlistPopupInlineCreateWrap = doc.getElementById('playlist-add-inline-create-wrap');
+        const playlistPopupSearchCreateBtn = doc.getElementById('playlist-add-search-create-btn');
         const playlistPopupItems = playlistPopupList ? playlistPopupList.querySelectorAll('[data-playlist-id]').map(btn => ({
             id: Number(btn.dataset.playlistId),
-            alreadyAdded: btn.dataset.alreadyAdded === 'true',
+            isSystem: btn.dataset.isSystem === 'true',
+            checkState: btn.dataset.checkState || (btn.dataset.alreadyAdded === 'true' ? 'checked' : 'unchecked'),
+            alreadyAdded: btn.dataset.alreadyAdded === 'true' || btn.dataset.checkState === 'checked',
             text: btn.innerText.trim()
         })) : [];
         const viewModeSwitcher = doc.getElementById('view-mode-switcher');
@@ -1525,7 +1535,9 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
                 source: srcBadge ? (srcBadge.dataset.releaseSource || srcBadge.innerText.trim()) : '',
                 moveUpDisabled: Boolean(upBtn && upBtn.disabled),
                 moveDownDisabled: Boolean(downBtn && downBtn.disabled),
-                hasRemoveBtn: Boolean(removeBtn)
+                hasRemoveBtn: Boolean(removeBtn),
+                hasAssignClipboardBtn: Boolean(row.querySelector('.playlist-assign-btn')),
+                hasStarPopoverBtn: Boolean(row.querySelector('.playlist-track-star-btn'))
             };
         });
         const sidebarAllStarredCountEl = doc.getElementById('sidebar-all-starred-count');
@@ -1597,11 +1609,22 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             dockHasPlaylistBtn: Boolean(dockPlaylistBtn),
             dockPlaylistCount: dockStarBtn ? Number(dockStarBtn.dataset.customPlaylistCount || 0) : 0,
             playlistPopupOpen: Boolean(playlistPopup && !playlistPopup.classList.contains('hidden')),
+            playlistPopupMode: playlistPopup ? (playlistPopup.dataset.popoverMode || 'track') : 'track',
+            playlistPopupTitle: playlistPopupTitleEl ? playlistPopupTitleEl.innerText.trim() : '',
             playlistPopupTrackLabel: playlistPopupTrackLabel ? playlistPopupTrackLabel.innerText.trim() : '',
             playlistPopupFeedback: (playlistPopupFeedback && !playlistPopupFeedback.classList.contains('hidden')) ? playlistPopupFeedback.innerText.trim() : '',
             playlistPopupEmptyText: playlistPopupList ? playlistPopupList.innerText.trim() : '',
             playlistPopupItems,
             playlistPopupCreateInputValue: playlistPopupCreateInput ? String(playlistPopupCreateInput.value || '') : '',
+            playlistPopupDoneDisabled: Boolean(playlistPopupDoneBtn && playlistPopupDoneBtn.disabled),
+            playlistPopupUnstarVisible: Boolean(playlistPopupUnstarBtn && !playlistPopupUnstarBtn.classList.contains('hidden')),
+            playlistPopupInlineCreateOpen: Boolean(playlistPopupInlineCreateWrap && !playlistPopupInlineCreateWrap.classList.contains('hidden')),
+            playlistPopupSearchCreateVisible: Boolean(playlistPopupSearchCreateBtn && !playlistPopupSearchCreateBtn.classList.contains('hidden')),
+            playlistPopupSearchCreateText: playlistPopupSearchCreateBtn ? playlistPopupSearchCreateBtn.innerText.trim() : '',
+            playlistPopupHasBackdrop: Boolean(playlistPopup && playlistPopup.classList.contains('inset-0')),
+            dockStarState: dockStarBtn ? (dockStarBtn.dataset.starState || (dockStarBtn.dataset.starred === 'true' ? 'all' : 'none')) : 'none',
+            dockStarDisabled: Boolean(dockStarBtn && dockStarBtn.disabled),
+            dockStarText: dockStarBtn ? dockStarBtn.innerText.trim() : '',
             confirms: windowObj._confirms.slice(),
             broadcastMessages: windowObj._broadcastMessages.slice(),
             hudText: hudTextEl ? hudTextEl.innerText.trim() : '',
@@ -1944,9 +1967,37 @@ rl.on('line', async (line) => {
                 if (!btn) throw new Error('playlist-add-close-btn not found');
                 btn.click();
             } else if (act === 'click_outside_playlist_popup') {
-                const modal = doc.getElementById('playlist-add-popup');
-                if (!modal) throw new Error('playlist-add-popup not found');
-                modal.click();
+                doc.body.dispatchEvent('pointerdown', { button: 0 });
+                doc.body.click();
+            } else if (act === 'click_playlist_popup_done') {
+                const btn = doc.getElementById('playlist-add-done-btn');
+                if (!btn) throw new Error('playlist-add-done-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_popup_cancel') {
+                const btn = doc.getElementById('playlist-add-cancel-btn');
+                if (!btn) throw new Error('playlist-add-cancel-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_popup_unstar') {
+                const btn = doc.getElementById('playlist-add-unstar-btn');
+                if (!btn) throw new Error('playlist-add-unstar-btn not found');
+                btn.click();
+            } else if (act === 'set_playlist_popup_search') {
+                const input = doc.getElementById('playlist-add-search-input');
+                if (!input) throw new Error('playlist-add-search-input not found');
+                input.value = String(msg.value ?? '');
+                input.dispatchEvent('input');
+            } else if (act === 'click_playlist_popup_search_create') {
+                const btn = doc.getElementById('playlist-add-search-create-btn');
+                if (!btn) throw new Error('playlist-add-search-create-btn not found');
+                btn.click();
+            } else if (act === 'click_playlist_popup_inline_create_toggle') {
+                const btn = doc.getElementById('playlist-add-inline-create-toggle');
+                if (!btn) throw new Error('playlist-add-inline-create-toggle not found');
+                btn.click();
+            } else if (act === 'click_playlist_row_star') {
+                const btn = doc.querySelector(`.playlist-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);
+                if (!btn) throw new Error(`Favorites row star button not found for release ${msg.releaseId} track ${msg.trackIndex}`);
+                btn.click();
             } else if (act === 'click_playlist_nav_all') {
                 const btn = doc.getElementById('btn-pl-nav-all');
                 if (!btn) throw new Error('btn-pl-nav-all not found');
