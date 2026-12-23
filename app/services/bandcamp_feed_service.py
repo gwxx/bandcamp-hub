@@ -282,11 +282,6 @@ def classify_feed_story(entry: dict) -> tuple[dict | None, str | None]:
     )
 
 
-def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str = "") -> dict | None:
-    cand, _reason = classify_feed_story(entry)
-    return cand
-
-
 def _row_has_playable_stream(row) -> bool:
     if row["stream_url"]:
         return True

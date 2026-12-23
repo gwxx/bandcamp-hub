@@ -375,6 +375,18 @@ class TestV33FloatingPopoverSingleTrackCuration(unittest.TestCase):
         st_after_unstar = s.act("click_playlist_popup_unstar")
         self.assertEqual(len(st_after_unstar["deckQueueRows"]), 0)
 
+        # Review regression: single-track mode '取消收藏' (Uncategorized only -> no confirm) also prunes All Starred queue via data.track_is_starred
+        s.act("click_card_track_star", releaseId=1, trackIndex=1)
+        s.act("click_playlist_popup_done")
+        s.act("click_filter", filter="starred")
+        s.act("click_playlist_nav_all")
+        st_single_q = s.act("click_playlist_play_all")
+        self.assertEqual(len(st_single_q["deckQueueRows"]), 1)
+        s.act("click_filter", filter="all")
+        s.act("click_card_track_star", releaseId=1, trackIndex=1)
+        st_single_unstar = s.act("click_playlist_popup_unstar")
+        self.assertEqual(len(st_single_unstar["deckQueueRows"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -622,6 +622,27 @@ class TestV33FeedNoiseFilter(unittest.TestCase):
         self.assertNotIn("同步中止", complete_cap["message"])
         self.assertIn("已是最新狀態", complete_cap["message"])
 
+        # 4. UI Harness: standalone Feed sync aborting on HTTP 429 with 0 touched displays '同步中止' on #sync-text & toast
+        from app.main import app
+        from tests.test_floating_deck_behavior import DeckHarnessSession
+
+        async def _post_429(url, client_kw, req_kw):
+            resp = MagicMock()
+            resp.status_code = 429
+            resp.headers = {"Retry-After": "15"}
+            return resp
+
+        with patch("app.routers.api.get_credentials", return_value=None), \
+             patch("app.services.sync_pipeline.build_gmail_service", return_value=None), \
+             patch("app.services.bandcamp_feed_service.httpx.AsyncClient", side_effect=_make_mock_async_http_client(post_handler=_post_429)):
+            with DeckHarnessSession(TestClient(app), initial_storage={"bc_hub_auto_preload": "false"}) as s:
+                s.act("click_sync")
+                st_sync_abort = s.act("click_sync_submit")
+                self.assertIn("同步中止", st_sync_abort["syncBtnText"])
+                self.assertNotIn("已是最新", st_sync_abort["syncBtnText"])
+                self.assertTrue(st_sync_abort["syncToastVisible"])
+                self.assertTrue(st_sync_abort["syncToastText"].startswith("同步中止："))
+
 
 if __name__ == "__main__":
     unittest.main()

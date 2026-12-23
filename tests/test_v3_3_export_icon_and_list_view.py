@@ -168,6 +168,17 @@ class TestV33ExportIconAndReleaseListView(unittest.TestCase):
         r1_after = next(r for r in st_resized["listReleases"] if r["id"] == 1)
         self.assertGreaterEqual(r1_after["tracks"][0]["miniWaveformDrawOps"], ops_before)
 
+        # Review regression: both @container (max-width: 559px) and @media (max-width: 767px) hide .release-list-meta-mid
+        # so 592px–767px viewports never render both .release-list-meta-mid and .release-list-meta-narrow at once
+        import re
+        html_text = (Path(__file__).resolve().parent.parent / "app" / "templates" / "index.html").read_text(encoding="utf-8")
+        c559 = re.search(r"@container\s+release-list\s*\(max-width:\s*559px\)\s*\{([\s\S]*?)\n\s*\}", html_text)
+        m767 = re.search(r"@media\s*\(max-width:\s*767px\)\s*\{([\s\S]*?)\n\s*\}", html_text)
+        self.assertIsNotNone(c559)
+        self.assertIsNotNone(m767)
+        self.assertIn(".release-list-meta-mid", c559.group(1))
+        self.assertIn(".release-list-meta-mid", m767.group(1))
+
 
 if __name__ == "__main__":
     unittest.main()

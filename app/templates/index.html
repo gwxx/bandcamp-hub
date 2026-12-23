@@ -290,7 +290,8 @@
             .release-list-col-source,
             .release-list-col-count,
             .release-list-col-progress,
-            .release-list-divider {
+            .release-list-divider,
+            .release-list-meta-mid {
                 display: none !important;
             }
             .release-list-header-grid {
@@ -307,7 +308,8 @@
             .release-list-col-source,
             .release-list-col-count,
             .release-list-col-progress,
-            .release-list-divider {
+            .release-list-divider,
+            .release-list-meta-mid {
                 display: none !important;
             }
             .release-list-header-grid {
@@ -6423,10 +6425,10 @@
             return Array.from(ids);
         }
 
-        function updateDockStarButton(relOrStarred) {
+        function updateDockStarButton(targetRel = null) {
             const starBtn = document.getElementById('dock-btn-star');
             if (!starBtn) return;
-            const rel = (relOrStarred && typeof relOrStarred === 'object') ? relOrStarred : activeRelease;
+            const rel = (targetRel && typeof targetRel === 'object') ? targetRel : activeRelease;
             const tracks = (rel && Array.isArray(rel.tracks)) ? rel.tracks : [];
             const totalTracks = tracks.length;
             const starredCount = rel ? getReleaseStarredCount(rel) : 0;
@@ -8113,65 +8115,67 @@
                 if (!confirmed) return false;
             }
 
-            const fetchOpts = { method: 'PATCH' };
-            if (opts && opts.explicitStarred !== undefined) {
-                fetchOpts.headers = { 'Content-Type': 'application/json' };
-                fetchOpts.body = JSON.stringify({ is_starred: Boolean(opts.explicitStarred) });
-            }
-            const res = await fetch(`/api/releases/${relId}/tracks/${trackIdx}/star`, fetchOpts);
-            if (!res.ok) {
-                let errMsg = '無法切換單曲收藏';
-                try {
-                    const errBody = await res.json();
-                    if (errBody && errBody.detail) errMsg = errBody.detail;
-                } catch (e) {}
-                triggerHUD('⚠️', errMsg);
-                return false;
-            }
-            const data = await res.json();
-            if (pendingListenedReleaseId === relId && data.is_listened) {
-                pendingListenedReleaseId = null;
-            }
-            const listRel = findReleaseById(relId);
-            applyTrackStarPayload(listRel, data);
-            if (relObj && relObj !== listRel) {
-                applyTrackStarPayload(relObj, data);
-            }
-            if (activeRelease && activeRelease.id === relId) {
-                applyTrackStarPayload(activeRelease, data);
-            }
-            const { queueTouched } = syncPlaylistItemsForRelease(relId, data.tracks, data);
-            if (activeRelease && activeRelease.id === relId && !queueTouched) {
-                renderMultiTrackDrawer(activeRelease, activeTrackIndex);
-            }
-            syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
-            await fetchPlaylists();
-            const removedIds = Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0
-                ? data.removed_playlist_ids
-                : null;
-            if (removedIds || !data.track_starred) {
-                await syncActivePlaylistContexts(removedIds, { refreshAllStarred: true });
-            }
-
-            const promotedListened = Boolean(data.track_is_starred && data.is_listened && !prevListened);
-            if (data.track_is_starred) {
-                triggerHUD('⭐', promotedListened ? '已收藏單曲並標記已聽' : '已收藏單曲');
-            } else {
-                triggerHUD('☆', '已取消收藏單曲');
-            }
-            hubChannel.postMessage({ action: 'UPDATE_STATE' });
-
-            const isActiveRel = Boolean(activeRelease && activeRelease.id === relId);
-            if (currentFilter === 'starred') {
-                await fetchCurrentStarredView();
-            } else if (currentFilter === 'unlistened' && Boolean(data.is_listened)) {
-                if (isActiveRel) {
-                    pendingTimelineRefresh = true;
-                } else {
-                    fetchReleases();
+            return enqueuePlaylistPopoverMutation(async () => {
+                const fetchOpts = { method: 'PATCH' };
+                if (opts && opts.explicitStarred !== undefined) {
+                    fetchOpts.headers = { 'Content-Type': 'application/json' };
+                    fetchOpts.body = JSON.stringify({ is_starred: Boolean(opts.explicitStarred) });
                 }
-            }
-            return true;
+                const res = await fetch(`/api/releases/${relId}/tracks/${trackIdx}/star`, fetchOpts);
+                if (!res.ok) {
+                    let errMsg = '無法切換單曲收藏';
+                    try {
+                        const errBody = await res.json();
+                        if (errBody && errBody.detail) errMsg = errBody.detail;
+                    } catch (e) {}
+                    triggerHUD('⚠️', errMsg);
+                    return false;
+                }
+                const data = await res.json();
+                if (pendingListenedReleaseId === relId && data.is_listened) {
+                    pendingListenedReleaseId = null;
+                }
+                const listRel = findReleaseById(relId);
+                applyTrackStarPayload(listRel, data);
+                if (relObj && relObj !== listRel) {
+                    applyTrackStarPayload(relObj, data);
+                }
+                if (activeRelease && activeRelease.id === relId) {
+                    applyTrackStarPayload(activeRelease, data);
+                }
+                const { queueTouched } = syncPlaylistItemsForRelease(relId, data.tracks, data);
+                if (activeRelease && activeRelease.id === relId && !queueTouched) {
+                    renderMultiTrackDrawer(activeRelease, activeTrackIndex);
+                }
+                syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
+                await fetchPlaylists();
+                const removedIds = Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0
+                    ? data.removed_playlist_ids
+                    : null;
+                if (removedIds || !data.track_is_starred) {
+                    await syncActivePlaylistContexts(removedIds, { refreshAllStarred: true });
+                }
+
+                const promotedListened = Boolean(data.track_is_starred && data.is_listened && !prevListened);
+                if (data.track_is_starred) {
+                    triggerHUD('⭐', promotedListened ? '已收藏單曲並標記已聽' : '已收藏單曲');
+                } else {
+                    triggerHUD('☆', '已取消收藏單曲');
+                }
+                hubChannel.postMessage({ action: 'UPDATE_STATE' });
+
+                const isActiveRel = Boolean(activeRelease && activeRelease.id === relId);
+                if (currentFilter === 'starred') {
+                    await fetchCurrentStarredView();
+                } else if (currentFilter === 'unlistened' && Boolean(data.is_listened)) {
+                    if (isActiveRel) {
+                        pendingTimelineRefresh = true;
+                    } else {
+                        await fetchReleases();
+                    }
+                }
+                return true;
+            });
         }
 
         function isPlaylistExportModalOpen() {
@@ -9037,13 +9041,14 @@
                         hubChannel.postMessage({ action: 'UPDATE_STATE' });
                         if (icon) icon.classList.remove('animate-spin');
                         const totalTouched = Number(data.added || 0) + Number(data.updated || 0);
-                        if (text) text.innerText = totalTouched > 0 ? `已收錄 ${totalTouched} 部` : '已是最新';
+                        const isAbortedZero = totalTouched === 0 && typeof data.message === 'string' && data.message.startsWith('同步中止：');
+                        if (text) text.innerText = totalTouched > 0 ? `已收錄 ${totalTouched} 部` : (isAbortedZero ? '同步中止' : '已是最新');
                         const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
                         const warningCodes = Array.isArray(data.warning_codes) ? data.warning_codes : [];
                         const needsReauth = warningCodes.some(c => c === 'bandcamp_auth_expired' || c === 'gmail_auth_expired');
                         if (warnings.length > 0) {
                             showSyncToast(
-                                warnings.join(' ｜ '),
+                                isAbortedZero ? data.message : warnings.join(' ｜ '),
                                 needsReauth ? '⚙️ 前往設定更新憑證' : '⚙️ 前往設定重掃'
                             );
                         } else if (data.message && data.message.includes('已達單次上限')) {
