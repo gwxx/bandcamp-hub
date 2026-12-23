@@ -245,9 +245,9 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         self.assertIn("↓", self.readme_text)
         self.assertIn("展開／收合", self.readme_text)
 
-        # FAQ preserves Q1..Q14 and adds Q15..Q17 Feed troubleshooting entries in ascending order
+        # FAQ preserves Q1..Q14, Q15..Q17 Feed troubleshooting, and Q18..Q20 v3.3 curation/list FAQs in ascending order
         last_pos = -1
-        for num in range(1, 18):
+        for num in range(1, 21):
             marker = f"### Q{num}："
             pos = self.readme_text.find(marker)
             self.assertNotEqual(pos, -1, f"Missing FAQ heading {marker}")
