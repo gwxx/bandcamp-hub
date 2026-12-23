@@ -109,8 +109,8 @@ class TestFloatingDeckEnhancements(unittest.TestCase):
             # PLY-02: duplicate #drawer-release-title removed
             self.assertFalse(state["hasDrawerReleaseTitle"])
 
-            # PLY-04: deck header link prefers active track's track_url
-            self.assertEqual(state["dockCoverHref"], "https://artist.bandcamp.com/track/cut-with-link")
+            # v3.3.0: deck header Bandcamp link always targets whole Active Release URL (while track rows link to individual track_url)
+            self.assertEqual(state["dockCoverHref"], "https://artist.bandcamp.com/album/deck-test-ep")
             # Deck track rows carry Bandcamp external link (direct track_url vs album fallback)
             rows = state["deckTrackRows"]
             self.assertEqual(len(rows), 2)

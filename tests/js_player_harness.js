@@ -30,7 +30,7 @@
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | click_sync | click_sync_submit | click_sync_open_settings | click_backfill_release_dates
 //     toggle_sync_mail | toggle_sync_feed | set_sync_limit { limit } | click_outside_sync_popover | click_sync_toast_action
 //     click_ratelimit_retry | click_ratelimit_disable
-//     click_deck_track { trackIndex } | click_sort_column { col }
+//     click_deck_track { trackIndex } | click_sort_column { col } | click_deck_completeness_retry | click_deck_track_retry { trackIndex, releaseId? }
 //     click_seek_forward | click_seek_backward | click_cue { cueLabel } | seek_to_pct { pct, duration? }
 //     click_mini_progress { pct, duration? } | drag_mini_progress { startPct, endPct, duration? } | hover_mini_progress { pct, leave? }
 //   Browser / Timing / Input:
@@ -67,7 +67,7 @@
 //   deckKey2Visible | deckKey2HasDot | deckKey2Tooltip | keyEditorAltVisible | keyEditorAltText | deckTrackHeaderText | deckBpmDotClass
 //   deckKey1DotClass | deckKey2DotClass | deckStageVisible | deckStageText | waveformCanvasVisible | waveformDrawOps
 //   waveformFillStyles | waveformPathFills | waveformRects | deckWaveformTooltip | fallbackProgressVisible | rateLimitBannerVisible
-//   hasDeckInternalRateLimitBanner | rateLimitBannerText | deckSummaryCompletenessState | deckSummaryCompletenessTitle | deckTrackRows
+//   hasDeckInternalRateLimitBanner | rateLimitBannerText | deckSummaryCompletenessState | deckSummaryCompletenessTitle | deckSummaryCompletenessClickable | deckSummaryCompletenessText | deckTrackHeaderClasses | deckSortDisabled | deckTrackRows
 //   fetchLog | dockTitle | dockTitleTooltip | dockArtistTooltip | dockChecked | dockStarred | cards | scrollLog | openedUrls
 //   locationHref | starredExportBarVisible | workspaceClasses | sidebarClasses | firstGridClasses | browseViewMode | listReleases
 //   weekExpandButtons | sidebarWeekItems | activeSidebarWeek | activeSidebarWeeks | weekHeaders | topHeaderClasses
@@ -162,6 +162,8 @@ class ElementNode {
             _ops: ops,
             fillStyle: '#000',
             strokeStyle: '#000',
+            shadowColor: 'transparent',
+            shadowBlur: 0,
             lineWidth: 1,
             globalAlpha: 1,
             setTransform() {},
@@ -1327,20 +1329,40 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         });
         const drawerTrackList = doc.getElementById('drawer-track-list');
         const multiTrackDrawer = doc.getElementById('multi-track-drawer');
-        const deckTrackHeaderText = multiTrackDrawer && multiTrackDrawer.children[0]
-            ? multiTrackDrawer.children[0].innerText.trim()
-            : '';
+        const deckTrackHeaderEl = multiTrackDrawer && multiTrackDrawer.children[0] ? multiTrackDrawer.children[0] : null;
+        const deckTrackHeaderText = deckTrackHeaderEl ? deckTrackHeaderEl.innerText.trim() : '';
+        const deckTrackHeaderClasses = deckTrackHeaderEl ? deckTrackHeaderEl.className : '';
+        const deckSortNumBtn = doc.getElementById('deck-sort-num');
+        const deckSortKeyBtn = doc.getElementById('deck-sort-key1');
+        const deckSortBpmBtn = doc.getElementById('deck-sort-bpm');
+        const deckSortDisabled = {
+            num: Boolean(deckSortNumBtn && deckSortNumBtn.disabled),
+            key1: Boolean(deckSortKeyBtn && deckSortKeyBtn.disabled),
+            bpm: Boolean(deckSortBpmBtn && deckSortBpmBtn.disabled)
+        };
         const deckTrackRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-track-completeness][data-orig-track-idx]').map(row => {
             const keyCell = row.querySelector('.deck-track-key');
             const starBtn = row.querySelector('.deck-track-star-btn');
             const plBtn = row.querySelector('.deck-track-playlist-btn');
             const bcLink = row.querySelector('.deck-track-bc-link');
+            const retryBtn = row.querySelector('[data-retry-track-idx]');
+            const durCell = row.querySelector('.deck-track-duration');
+            const greenDot = row.querySelector('.bg-emerald-400');
+            const playIcon = row.querySelector('.deck-track-playing-icon');
             return {
                 origIdx: Number(row.dataset.origTrackIdx),
                 completeness: row.dataset.trackCompleteness || null,
                 isQueued: row.dataset.trackQueued === 'true',
+                rowClasses: row.className,
                 keyText: keyCell ? keyCell.innerText.trim() : '',
                 keyTooltip: keyCell ? (keyCell.title || '') : '',
+                hasKeyLockBadge: Boolean(row.querySelector('[data-lock-kind="key"]')),
+                hasBpmLockBadge: Boolean(row.querySelector('[data-lock-kind="bpm"]')),
+                hasGreenDot: Boolean(greenDot),
+                hasPlayIcon: Boolean(playIcon),
+                hasRetryBtn: Boolean(retryBtn),
+                retryBtnText: retryBtn ? retryBtn.innerText.trim() : '',
+                durationText: durCell ? durCell.innerText.trim() : '',
                 hasStarBtn: Boolean(starBtn),
                 isStarred: Boolean(starBtn && (starBtn.dataset.starred === 'true' || starBtn.innerText.includes('✓') || starBtn.innerText.includes('⭐'))),
                 hasPlaylistBtn: Boolean(plBtn),
@@ -1557,11 +1579,19 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         })) : [];
         const deckQueueRows = drawerTrackList ? drawerTrackList.querySelectorAll('[data-queue-item-id]').map(row => {
             const starBtn = row.querySelector('.deck-track-star-btn');
+            const retryBtn = row.querySelector('[data-retry-track-idx]');
+            const durCell = row.querySelector('.deck-track-duration');
             return {
                 itemId: Number(row.dataset.queueItemId),
                 releaseId: Number(row.dataset.releaseId),
                 trackIndex: Number(row.dataset.origTrackIdx),
                 isCurrent: row.dataset.queueCurrent === 'true',
+                rowClasses: row.className,
+                hasKeyLockBadge: Boolean(row.querySelector('[data-lock-kind="key"]')),
+                hasBpmLockBadge: Boolean(row.querySelector('[data-lock-kind="bpm"]')),
+                hasRetryBtn: Boolean(retryBtn),
+                retryBtnText: retryBtn ? retryBtn.innerText.trim() : '',
+                durationText: durCell ? durCell.innerText.trim() : '',
                 playlistCount: starBtn ? Number(starBtn.dataset.customPlaylistCount || 0) : 0,
                 text: row.innerText.trim()
             };
@@ -1735,6 +1765,10 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             rateLimitBannerText: rateLimitText ? rateLimitText.innerText : '',
             deckSummaryCompletenessState: deckSummaryComp ? (deckSummaryComp.dataset.completenessState || null) : null,
             deckSummaryCompletenessTitle: deckSummaryComp ? (deckSummaryComp.title || '') : '',
+            deckSummaryCompletenessClickable: Boolean(deckSummaryComp && !deckSummaryComp.disabled && deckSummaryComp.dataset.retryable === 'true'),
+            deckSummaryCompletenessText: deckSummaryComp ? deckSummaryComp.innerText.trim() : '',
+            deckTrackHeaderClasses,
+            deckSortDisabled,
             deckTrackRows,
             fetchLog: fetchLog.slice(),
             dockTitle: dockTitle ? dockTitle.innerText : '',
@@ -1993,6 +2027,18 @@ rl.on('line', async (line) => {
             } else if (act === 'click_playlist_popup_inline_create_toggle') {
                 const btn = doc.getElementById('playlist-add-inline-create-toggle');
                 if (!btn) throw new Error('playlist-add-inline-create-toggle not found');
+                btn.click();
+            } else if (act === 'click_deck_completeness_retry') {
+                const btn = doc.getElementById('deck-release-completeness');
+                if (!btn) throw new Error('deck-release-completeness not found');
+                if (!btn.disabled) btn.click();
+            } else if (act === 'click_deck_track_retry') {
+                const drawer = doc.getElementById('drawer-track-list');
+                const selector = msg.releaseId !== undefined && msg.releaseId !== null
+                    ? `[data-retry-release-id="${msg.releaseId}"][data-retry-track-idx="${msg.trackIndex}"]`
+                    : `[data-retry-track-idx="${msg.trackIndex}"]`;
+                const btn = drawer ? drawer.querySelector(selector) : null;
+                if (!btn) throw new Error(`Deck track retry button not found for selector ${selector}`);
                 btn.click();
             } else if (act === 'click_playlist_row_star') {
                 const btn = doc.querySelector(`.playlist-track-star-btn[data-release-id="${msg.releaseId}"][data-orig-track-idx="${msg.trackIndex}"]`);

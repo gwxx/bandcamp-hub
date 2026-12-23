@@ -224,7 +224,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st = s.act("click_track", releaseId=2, trackIndex=1)
         st = s.act("advance_time", ms=150)
 
-        self.assertIn("-- BPM", st["dockBpmText"])
+        self.assertEqual(st["dockBpmText"], "--")
         self.assertNotIn("134", st["dockBpmText"])
         self.assertEqual(st["baseBpmText"], "--")
         # Analyze button text and tooltip must stay strictly Track-level (never stale Release wording)
@@ -331,8 +331,8 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertFalse(st["hasStandaloneTempoBtn"])
         self.assertFalse(st["hasLegacyTempoDrawer"])
         self.assertFalse(st["hasLegacySaveStagedBtn"])
-        # At 1.00x native speed: concise '128 BPM' without '(1.00x)' in both Deck & Mini Pill
-        self.assertEqual(st["dockBpmText"], "128 BPM")
+        # At 1.00x native speed: concise '128' (button already has BPM label) in Deck & '128 BPM · 8A' in Mini Pill
+        self.assertEqual(st["dockBpmText"], "128")
         self.assertFalse(st["dockBpmPitched"])
         self.assertEqual(st["miniMetaText"], "128 BPM · 8A")
         self.assertEqual(st["bpmToggleChevron"], "▾")
@@ -350,7 +350,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         st_pitched = s.act("set_pitch", value=1.05)
         patch_after = [f for f in st_pitched["fetchLog"] if f["method"] == "PATCH"]
         self.assertEqual(len(patch_after), len(patch_before))
-        self.assertEqual(st_pitched["dockBpmText"], "134.4 BPM (1.05x)")
+        self.assertEqual(st_pitched["dockBpmText"], "134.4 (1.05x)")
         self.assertTrue(st_pitched["dockBpmPitched"])
         self.assertEqual(st_pitched["miniMetaText"], "134.4 BPM (1.05x) · 8A")
         self.assertIn("128", st_pitched["bpmToggleTooltip"])
@@ -358,7 +358,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
 
         # Reset back to 1.0x restores concise format; +1/-1 BPM pitch nudge adjusts playbackRate with zero DB writes
         st_reset = s.act("click_pitch_reset")
-        self.assertEqual(st_reset["dockBpmText"], "128 BPM")
+        self.assertEqual(st_reset["dockBpmText"], "128")
         self.assertFalse(st_reset["dockBpmPitched"])
         st_nudge_up = s.act("click_pitch_nudge", delta=1)
         self.assertGreater(st_nudge_up["audioPlaybackRate"], 1.0)
@@ -409,7 +409,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         self.assertEqual(st_un["bpmPanelActiveTab"], "calibrate")
         self.assertTrue(st_un["bpmCalibrateTabVisible"])
         self.assertFalse(st_un["bpmTempoTabVisible"])
-        self.assertEqual(st_un["dockBpmText"], "-- BPM")
+        self.assertEqual(st_un["dockBpmText"], "--")
 
     def test_unified_panel_calibrate_tab_immediate_lock_tap_preview_and_apply(self):
         s = self._new_session(initial_storage={"bc_hub_auto_preload": "false"})
@@ -427,13 +427,13 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         patch_after_tap = [f for f in st_tap["fetchLog"] if f["method"] == "PATCH"]
         self.assertEqual(len(patch_after_tap), len(patch_before_tap))
         self.assertEqual(st_tap["customBpmInputValue"], "120")
-        self.assertEqual(st_tap["dockBpmText"], "128 BPM")
+        self.assertEqual(st_tap["dockBpmText"], "128")
 
         # Clicking Apply persists & locks 120 BPM in one step
         st_apply = s.act("click_apply_custom_bpm")
         patch_after_apply = [f for f in st_apply["fetchLog"] if f["method"] == "PATCH"]
         self.assertEqual(len(patch_after_apply), len(patch_before_tap) + 1)
-        self.assertEqual(st_apply["dockBpmText"], "120 BPM")
+        self.assertEqual(st_apply["dockBpmText"], "120")
 
         # Enter inside custom BPM input saves & locks WITHOUT bubbling to global Enter (must not expand List row)
         s.act("click_view_list")
@@ -442,7 +442,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
             s.act("click_bpm_toggle")
         s.act("click_tempo_tab", tab="calibrate")
         st_enter = s.act("set_custom_bpm_input", value="126.5", submitEnter=True)
-        self.assertEqual(st_enter["dockBpmText"], "126.5 BPM")
+        self.assertEqual(st_enter["dockBpmText"], "126.5")
         self.assertEqual(st_enter["customBpmInputValue"], "126.5")
         r1_list_state = {r["id"]: r for r in st_enter["listReleases"]}[1]
         self.assertFalse(r1_list_state["isExpanded"])
@@ -467,7 +467,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
 
         # Pressing +1 / ÷2 saves & locks immediately as well
         st_plus = s.act("click_bpm_nudge", delta=1)
-        self.assertEqual(st_plus["dockBpmText"], "127.5 BPM")
+        self.assertEqual(st_plus["dockBpmText"], "127.5")
 
         # Minimizing to Mini Pill closes open inline panels so Escape closes Mini Pill in one step & T does not tap
         st_mini = s.act("click_deck_minimize")
@@ -509,12 +509,12 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         s.act("click_bpm_toggle")
         s.act("click_tempo_tab", tab="calibrate")
         st_locked = s.act("set_custom_bpm_input", value="130", submitEnter=True)
-        self.assertEqual(st_locked["dockBpmText"], "130 BPM")
+        self.assertEqual(st_locked["dockBpmText"], "130")
 
         # Re-analyze Track 0 (worker returns 142 BPM): server preserves bpm_locked=130 -> UI must stay 130 BPM!
         s.act("click_manual_analyze_btn")
         st_re = s.act("advance_time", ms=200)
-        self.assertEqual(st_re["dockBpmText"], "130 BPM")
+        self.assertEqual(st_re["dockBpmText"], "130")
         self.assertEqual(st_re["baseBpmText"], "130")
 
         # Start manual analysis on Track 0, then switch to unanalyzed Track 1 mid-flight -> Track 1 must NOT leak Track 0's BPM!
@@ -522,7 +522,7 @@ class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):
         s.act("advance_time", ms=40)
         s.act("click_deck_track", trackIndex=1)
         st_switched = s.act("advance_time", ms=200)
-        self.assertEqual(st_switched["dockBpmText"], "-- BPM")
+        self.assertEqual(st_switched["dockBpmText"], "--")
         self.assertEqual(st_switched["baseBpmText"], "--")
 
     # --- Ticket 04: Complete ISO Week Date Range Layout ---

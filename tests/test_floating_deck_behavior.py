@@ -843,10 +843,10 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
         self.assertEqual(st["deckSummaryCompletenessState"], "partial")
         self.assertIn("1/2", st["deckSummaryCompletenessTitle"])
 
-        # Switch to unanalyzed Track 1 (fails 502): must show -- BPM & --- Key with gray dots, NOT Track 0's 127 / 8A!
+        # Switch to unanalyzed Track 1 (fails 502): must show -- & --- Key with gray dots, NOT Track 0's 127 / 8A!
         st = s.act("click_deck_track", trackIndex=1)
         st = s.act("advance_time", ms=200)
-        self.assertIn("-- BPM", st["dockBpmText"])
+        self.assertEqual(st["dockBpmText"], "--")
         self.assertEqual(st["deckKey1Text"], "---")
         self.assertIn("bg-zinc-500", st["deckBpmDotClass"])
         self.assertIn("bg-zinc-500", st["deckKey1DotClass"])

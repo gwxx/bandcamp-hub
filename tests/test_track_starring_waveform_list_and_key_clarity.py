@@ -173,8 +173,8 @@ class TestTrackStarringWaveformListAndKeyClarity(unittest.TestCase):
             self.assertEqual(t0_deck["keyText"], "8A")
             self.assertIn("次選參考", t0_deck["keyTooltip"])
             self.assertIn("8B", t0_deck["keyTooltip"])
-            self.assertIn("10A", t1_deck["keyText"])
-            self.assertIn("🔒", t1_deck["keyText"])
+            self.assertEqual(t1_deck["keyText"], "10A")
+            self.assertTrue(t1_deck["hasKeyLockBadge"])
             self.assertNotIn("次選參考", t1_deck["keyTooltip"])
 
             # 2. Switch to Release List View and expand Release 1 -> single primary KEY only (no side-by-side K2 pill)
