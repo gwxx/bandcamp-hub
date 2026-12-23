@@ -86,6 +86,7 @@ async def run_sync_pipeline(
         warnings: list[str] = []
         warning_codes: list[str] = []
         gmail_hit_cap = False
+        mail_aborted = False
 
         # Phase 1: Isolated Gmail Notification Sync
         if gmail_service is not None:
@@ -181,8 +182,10 @@ async def run_sync_pipeline(
                     return
                 warning_codes.append(mail_warn_code)
                 warnings.append(mail_warn)
+                mail_aborted = True
 
         # Phase 2: Isolated Personal Bandcamp Feed Sync
+        feed_aborted = False
         if bc_session is not None:
             try:
                 default_feed_days = 30 if force_rescan else 7
@@ -206,21 +209,28 @@ async def run_sync_pipeline(
                         total_updated += int(evt.get("updated") or 0)
                         feed_scanned += int(evt.get("scanned") or 0)
                         feed_filtered_out += int(evt.get("filtered_out") or 0)
+                        if evt.get("aborted"):
+                            feed_aborted = True
                         for code, cnt in (evt.get("unknown_story_types") or {}).items():
                             feed_unknown_story_types[code] = feed_unknown_story_types.get(code, 0) + int(cnt)
                         warnings.extend(evt.get("warnings") or [])
                         warning_codes.extend(evt.get("warning_codes") or [])
             except bandcamp_feed_service.FeedWindowValidationError as exc:
+                feed_aborted = True
                 warning_codes.append("bandcamp_window_invalid")
                 warnings.append(str(exc))
             except Exception as exc:
+                feed_aborted = True
                 logger.error(f"Bandcamp Feed 擷取異常: {exc}")
                 warning_codes.append("bandcamp_feed_error")
                 warnings.append(f"Feed 同步失敗: {exc}")
 
         total_touched = total_added + total_updated
-        if total_touched == 0 and warnings and not gmail_hit_cap:
+        source_aborted = feed_aborted or mail_aborted
+        if total_touched == 0 and source_aborted and warnings and not gmail_hit_cap:
             complete_msg = f"同步中止：{'；'.join(warnings)}"
+        elif total_touched == 0 and warnings and not gmail_hit_cap:
+            complete_msg = f"已是最新狀態，無新發行（注意：{'；'.join(warnings)}）"
         elif total_touched == 0 and not warnings and not gmail_hit_cap:
             complete_msg = "已是最新狀態，無新發行"
         elif gmail_hit_cap:

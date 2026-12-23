@@ -195,6 +195,40 @@
         [data-deck-theme="light"] .deck-primary-text {
             color: #18181b;
         }
+        [data-deck-theme="light"] #playlist-add-popup {
+            background: rgba(248, 250, 252, 0.96);
+            border-color: rgba(15, 23, 42, 0.16);
+            color: #18181b;
+        }
+        [data-deck-theme="light"] #playlist-add-title {
+            color: #0e7490;
+        }
+        [data-deck-theme="light"] #playlist-add-popup input {
+            background: #ffffff;
+            border-color: rgba(15, 23, 42, 0.18);
+            color: #18181b;
+        }
+        [data-deck-theme="light"] #playlist-add-popup input::placeholder {
+            color: #71717a;
+        }
+        [data-deck-theme="light"] #playlist-add-list button[data-check-state="unchecked"] {
+            background: rgba(15, 23, 42, 0.04);
+            border-color: rgba(15, 23, 42, 0.12);
+            color: #27272a;
+        }
+        [data-deck-theme="light"] #playlist-add-list button[data-check-state="checked"] {
+            background: rgba(6, 182, 212, 0.14);
+            border-color: rgba(8, 145, 178, 0.45);
+            color: #0e7490;
+        }
+        [data-deck-theme="light"] #playlist-add-list button[data-check-state="indeterminate"] {
+            background: rgba(245, 158, 11, 0.14);
+            border-color: rgba(217, 119, 6, 0.45);
+            color: #b45309;
+        }
+        [data-deck-theme="light"] #playlist-add-inline-create-toggle {
+            color: #b45309;
+        }
         /* PLY-01: Floating Deck 專注狀態外框高亮（深淺玻璃主題自動適配） */
         #player-dock.deck-focused .deck-glass-card {
             border-color: rgba(34, 211, 238, 0.85);
@@ -1284,7 +1318,6 @@
         const MAX_PLAYLIST_NAME_LEN = 60;
         let playlistsData = [];
         let uncategorizedPlaylistId = null;
-        let playlistPopupTarget = null;
         let playlistPopoverState = null;
         let playlistPopoverAnchorEl = null;
         let playlistPopoverMutationPromise = Promise.resolve();
@@ -5910,9 +5943,10 @@
                 (currentFilter === 'unlistened' && activeRelease && activeRelease.is_listened) ||
                 (currentFilter === 'starred' && activeRelease && getReleaseStarredCount(activeRelease) === 0)
             ) {
-                if (autoListenedInFlightPromises.size > 0) {
-                    const pendingBatch = Array.from(autoListenedInFlightPromises);
-                    Promise.allSettled(pendingBatch).then(() => fetchReleases());
+                const pendingWrites = Array.from(autoListenedInFlightPromises);
+                if (playlistPopoverMutationPromise) pendingWrites.push(playlistPopoverMutationPromise);
+                if (pendingWrites.length > 0) {
+                    Promise.allSettled(pendingWrites).then(() => fetchReleases());
                 } else {
                     fetchReleases();
                 }
@@ -6572,7 +6606,7 @@
             }
         }
 
-        async function syncActivePlaylistContexts(targetIds = null) {
+        async function syncActivePlaylistContexts(targetIds = null, { refreshAllStarred = false } = {}) {
             const idsToRefresh = new Set();
             let shouldRefreshAllStarred = false;
             if (isViewingSpecificPlaylist()) {
@@ -6593,7 +6627,7 @@
                     await fetchActivePlaylistDetail(pid);
                 }
             }
-            if (shouldRefreshAllStarred && !filterSet) {
+            if (shouldRefreshAllStarred && (!filterSet || refreshAllStarred)) {
                 await fetchAllStarredDetail();
             }
         }
@@ -7479,6 +7513,55 @@
             return 'unchecked';
         }
 
+        function getReleaseDraftPlaylistCheckState(state, pid, tracks) {
+            if (state.draftSetUncategorized) return 'unchecked';
+            if (state.addPlaylistIds.has(pid)) return 'checked';
+            if (state.removePlaylistIds.has(pid)) return 'unchecked';
+            return state.initialTriStates.get(pid) || computeReleasePlaylistTriState(tracks, pid);
+        }
+
+        function enqueuePlaylistPopoverMutation(taskFn) {
+            const next = playlistPopoverMutationPromise.then(taskFn, taskFn);
+            playlistPopoverMutationPromise = next.catch(() => {});
+            return next;
+        }
+
+        async function commitPlaylistPopoverMutation({
+            url,
+            bodyPayload,
+            releaseId,
+            fallbackError,
+            successHudIcon = '✓',
+            successHudText = '',
+            useRemovedIdsFilter = false,
+            refreshAllStarred = false
+        }) {
+            return enqueuePlaylistPopoverMutation(async () => {
+                const res = await fetch(url, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bodyPayload)
+                });
+                const body = await res.json().catch(() => ({}));
+                if (!res.ok) {
+                    const errMsg = body.detail || fallbackError;
+                    setPlaylistPopupFeedback(errMsg, 'error');
+                    triggerHUD('⚠️', errMsg);
+                    return false;
+                }
+                closeAddToPlaylistPopup();
+                applyPlaylistAddSuccessState(releaseId, body);
+                await fetchPlaylists();
+                const targetIds = useRemovedIdsFilter ? (body.removed_playlist_ids || null) : null;
+                await syncActivePlaylistContexts(targetIds, { refreshAllStarred });
+                if (currentFilter === 'starred') {
+                    await fetchCurrentStarredView();
+                }
+                if (successHudText) triggerHUD(successHudIcon, successHudText);
+                return true;
+            });
+        }
+
         function isReleaseDraftDirty(state) {
             if (!state || state.mode !== 'release') return false;
             return Boolean(state.draftSetUncategorized || state.addPlaylistIds.size > 0 || state.removePlaylistIds.size > 0);
@@ -7587,20 +7670,9 @@
             } else {
                 for (const pl of filteredCustom) {
                     const pid = Number(pl.id);
-                    let itemState = 'unchecked';
-                    if (isReleaseMode) {
-                        if (state.draftSetUncategorized) {
-                            itemState = 'unchecked';
-                        } else if (state.addPlaylistIds.has(pid)) {
-                            itemState = 'checked';
-                        } else if (state.removePlaylistIds.has(pid)) {
-                            itemState = 'unchecked';
-                        } else {
-                            itemState = state.initialTriStates.get(pid) || computeReleasePlaylistTriState(tracks, pid);
-                        }
-                    } else {
-                        itemState = state.draftPlaylistIds.has(pid) ? 'checked' : 'unchecked';
-                    }
+                    const itemState = isReleaseMode
+                        ? getReleaseDraftPlaylistCheckState(state, pid, tracks)
+                        : (state.draftPlaylistIds.has(pid) ? 'checked' : 'unchecked');
                     const vis = stateVisual(itemState);
                     rows.push(`
                         <button type="button" data-playlist-id="${pid}" data-is-system="false" data-check-state="${itemState}" data-already-added="${itemState === 'checked' ? 'true' : 'false'}"
@@ -7636,7 +7708,6 @@
                 initialTriStates.set(Number(pl.id), computeReleasePlaylistTriState(tracks, pl.id));
             }
 
-            playlistPopupTarget = { releaseId: relId, trackIndex: null };
             playlistPopoverAnchorEl = anchorEl || null;
             playlistPopoverState = {
                 mode: 'release',
@@ -7683,7 +7754,6 @@
             // ADR-0009: Unstarred track opens with Uncategorized pre-checked so committing takes 2 clicks; Cancel writes nothing
             const draftSet = isStarred ? new Set(initialSet) : new Set(uncatId !== null ? [uncatId] : []);
 
-            playlistPopupTarget = { releaseId: relId, trackIndex: trackIdx };
             playlistPopoverAnchorEl = anchorEl || null;
             playlistPopoverState = {
                 mode: 'track',
@@ -7708,7 +7778,6 @@
 
         function closeAddToPlaylistPopup() {
             closeModalBlurringFocus('playlist-add-popup');
-            playlistPopupTarget = null;
             playlistPopoverState = null;
             playlistPopoverAnchorEl = null;
             setPlaylistPopupFeedback('');
@@ -7742,24 +7811,32 @@
                 }
 
                 // Custom playlist click cycle in Release Batch Mode: '−' or '○' -> '✓' -> '○' -> '✓'
-                let curState = 'unchecked';
-                if (state.draftSetUncategorized) {
-                    curState = 'unchecked';
-                } else if (state.addPlaylistIds.has(pid)) {
-                    curState = 'checked';
-                } else if (state.removePlaylistIds.has(pid)) {
-                    curState = 'unchecked';
-                } else {
-                    curState = state.initialTriStates.get(pid) || computeReleasePlaylistTriState(tracks, pid);
-                }
+                // Reconcile against initialTriStates so round-trips (○->✓->○ or ✓->○->✓) return to clean non-dirty state.
+                const initState = state.initialTriStates.get(pid) || computeReleasePlaylistTriState(tracks, pid);
+                const curState = getReleaseDraftPlaylistCheckState(state, pid, tracks);
 
                 state.draftSetUncategorized = false;
                 if (curState === 'checked') {
                     state.addPlaylistIds.delete(pid);
-                    state.removePlaylistIds.add(pid);
+                    if (initState === 'unchecked') {
+                        state.removePlaylistIds.delete(pid);
+                    } else {
+                        state.removePlaylistIds.add(pid);
+                    }
+                    // On an all-unstarred (0/Y) Release, unchecking the last custom playlist restores pre-checked Uncategorized
+                    if (state.initialStarredCount === 0 && state.addPlaylistIds.size === 0) {
+                        state.draftSetUncategorized = true;
+                        setPlaylistPopupFeedback('未選取自訂清單，套用後將歸入未分類', 'warn');
+                        renderAddToPlaylistPopup();
+                        return;
+                    }
                 } else {
                     state.removePlaylistIds.delete(pid);
-                    state.addPlaylistIds.add(pid);
+                    if (initState === 'checked') {
+                        state.addPlaylistIds.delete(pid);
+                    } else {
+                        state.addPlaylistIds.add(pid);
+                    }
                 }
                 setPlaylistPopupFeedback('');
                 renderAddToPlaylistPopup();
@@ -7844,67 +7921,32 @@
                     set_uncategorized: Boolean(state.draftSetUncategorized),
                     unstar_all: false
                 };
-                const mutation = (async () => {
-                    const res = await fetch(`/api/releases/${state.releaseId}/playlists`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(reqBody)
-                    });
-                    const body = await res.json().catch(() => ({}));
-                    if (!res.ok) {
-                        const errMsg = body.detail || '無法批次更新發行播放清單';
-                        setPlaylistPopupFeedback(errMsg, 'error');
-                        triggerHUD('⚠️', errMsg);
-                        return false;
-                    }
-                    closeAddToPlaylistPopup();
-                    applyPlaylistAddSuccessState(state.releaseId, body);
-                    await fetchPlaylists();
-                    await syncActivePlaylistContexts();
-                    if (currentFilter === 'starred') {
-                        await fetchCurrentStarredView();
-                    }
-                    triggerHUD('✓', reqBody.set_uncategorized ? '已將整張發行收錄至未分類' : '已更新整張發行播放清單');
-                    return true;
-                })();
-                playlistPopoverMutationPromise = playlistPopoverMutationPromise.then(() => mutation, () => mutation);
-                await mutation;
+                await commitPlaylistPopoverMutation({
+                    url: `/api/releases/${state.releaseId}/playlists`,
+                    bodyPayload: reqBody,
+                    releaseId: state.releaseId,
+                    fallbackError: '無法批次更新發行播放清單',
+                    successHudText: reqBody.set_uncategorized ? '已將整張發行收錄至未分類' : '已更新整張發行播放清單',
+                    refreshAllStarred: true
+                });
                 return;
             }
 
             const uncatId = getUncategorizedPlaylistId();
-
             if (state.initialStarred && setsEqualNumbers(state.draftPlaylistIds, state.initialPlaylistIds)) {
                 closeAddToPlaylistPopup();
                 return;
             }
 
             const desiredCustomIds = Array.from(state.draftPlaylistIds).filter(id => uncatId === null || id !== uncatId);
-            const mutation = (async () => {
-                const res = await fetch(`/api/releases/${state.releaseId}/tracks/${state.trackIndex}/playlists`, {
-                    method: 'PUT',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ playlist_ids: desiredCustomIds })
-                });
-                const body = await res.json().catch(() => ({}));
-                if (!res.ok) {
-                    const errMsg = body.detail || '無法更新播放清單指派';
-                    setPlaylistPopupFeedback(errMsg, 'error');
-                    triggerHUD('⚠️', errMsg);
-                    return false;
-                }
-                closeAddToPlaylistPopup();
-                applyPlaylistAddSuccessState(state.releaseId, body);
-                await fetchPlaylists();
-                await syncActivePlaylistContexts();
-                if (currentFilter === 'starred') {
-                    await fetchCurrentStarredView();
-                }
-                triggerHUD('✓', desiredCustomIds.length > 0 ? '已更新播放清單歸屬' : '已收錄至未分類');
-                return true;
-            })();
-            playlistPopoverMutationPromise = playlistPopoverMutationPromise.then(() => mutation, () => mutation);
-            await mutation;
+            await commitPlaylistPopoverMutation({
+                url: `/api/releases/${state.releaseId}/tracks/${state.trackIndex}/playlists`,
+                bodyPayload: { playlist_ids: desiredCustomIds },
+                releaseId: state.releaseId,
+                fallbackError: '無法更新播放清單指派',
+                successHudText: desiredCustomIds.length > 0 ? '已更新播放清單歸屬' : '已收錄至未分類',
+                refreshAllStarred: true
+            });
         }
 
         async function submitPlaylistPopoverUnstar() {
@@ -7924,31 +7966,16 @@
                     );
                     if (!confirmed) return;
                 }
-                const mutation = (async () => {
-                    const res = await fetch(`/api/releases/${relId}/playlists`, {
-                        method: 'PUT',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ unstar_all: true })
-                    });
-                    const body = await res.json().catch(() => ({}));
-                    if (!res.ok) {
-                        const errMsg = body.detail || '無法取消整張發行收藏';
-                        setPlaylistPopupFeedback(errMsg, 'error');
-                        triggerHUD('⚠️', errMsg);
-                        return false;
-                    }
-                    closeAddToPlaylistPopup();
-                    applyPlaylistAddSuccessState(relId, body);
-                    await fetchPlaylists();
-                    await syncActivePlaylistContexts(body.removed_playlist_ids || null);
-                    if (currentFilter === 'starred') {
-                        await fetchCurrentStarredView();
-                    }
-                    triggerHUD('☆', '已取消整張發行收藏');
-                    return true;
-                })();
-                playlistPopoverMutationPromise = playlistPopoverMutationPromise.then(() => mutation, () => mutation);
-                await mutation;
+                await commitPlaylistPopoverMutation({
+                    url: `/api/releases/${relId}/playlists`,
+                    bodyPayload: { unstar_all: true },
+                    releaseId: relId,
+                    fallbackError: '無法取消整張發行收藏',
+                    successHudIcon: '☆',
+                    successHudText: '已取消整張發行收藏',
+                    useRemovedIdsFilter: true,
+                    refreshAllStarred: true
+                });
                 return;
             }
             const { releaseId, trackIndex } = playlistPopoverState;
@@ -8119,8 +8146,11 @@
             }
             syncReleaseCurationUI(relId, data.is_listened, data.is_starred);
             await fetchPlaylists();
-            if (Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0) {
-                await syncActivePlaylistContexts(data.removed_playlist_ids);
+            const removedIds = Array.isArray(data.removed_playlist_ids) && data.removed_playlist_ids.length > 0
+                ? data.removed_playlist_ids
+                : null;
+            if (removedIds || !data.track_starred) {
+                await syncActivePlaylistContexts(removedIds, { refreshAllStarred: true });
             }
 
             const promotedListened = Boolean(data.track_is_starred && data.is_listened && !prevListened);

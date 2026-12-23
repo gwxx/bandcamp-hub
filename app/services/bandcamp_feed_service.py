@@ -70,9 +70,19 @@ GATE2_INSPECTED_FIELDS = (
     "rendered_html",
 )
 GATE2_NOISE_PHRASE_RE = re.compile(
-    r"\b(?:also\s+bought|also\s+purchased|bought\s+a\s+track|bought\s+an\s+album|supported\s+by|purchase\s+receipt)\b",
+    r"\b(?:also\s+(?:bought|purchased|collected)|bought\s+a\s+track|bought\s+an\s+album|purchase\s+receipt)\b",
     re.IGNORECASE,
 )
+GATE2_SUPPORTED_BY_RE = re.compile(r"\bsupported\s+by\b", re.IGNORECASE)
+GATE2_COMMENT_OR_HEADER_FIELDS = frozenset({
+    "story_header",
+    "story_action",
+    "story_label",
+    "header_text",
+    "comment",
+    "fan_comment",
+    "rendered_html",
+})
 GATE2_FAN_DOM_CLASS_TOKENS = (
     "supported-by",
     "supported_by",
@@ -157,7 +167,7 @@ def parse_bandcamp_story_timestamp(raw_val) -> float | None:
         return None
 
 
-def _has_gate2_noise_signal(entry: dict) -> bool:
+def _has_gate2_noise_signal(entry: dict, is_release_story: bool = False) -> bool:
     """Gate 2 (R3-safe): inspect only action/header/body/comment metadata fields, never release/track/artist titles."""
     for field in GATE2_INSPECTED_FIELDS:
         raw_val = entry.get(field)
@@ -180,15 +190,18 @@ def _has_gate2_noise_signal(entry: dict) -> bool:
             text_to_check = soup.get_text(" ", strip=True)
         if GATE2_NOISE_PHRASE_RE.search(text_to_check):
             return True
+        if GATE2_SUPPORTED_BY_RE.search(text_to_check):
+            if not is_release_story or field in GATE2_COMMENT_OR_HEADER_FIELDS:
+                return True
     return False
 
 
-def classify_feed_story(entry: dict, authenticated_fan_id: str) -> tuple[dict | None, str | None]:
-    """Four-gate Fail-Closed Story-level classifier returning (candidate_dict, reject_reason)."""
+def classify_feed_story(entry: dict) -> tuple[dict | None, str | None]:
+    """Four-gate (Gate 0–3) Fail-Closed Story-level classifier returning (candidate_dict, reject_reason)."""
     if not isinstance(entry, dict):
         return (None, "malformed_entry")
 
-    # Gate 1: Whitelist & publisher/actor verification
+    # Gate 0: Story-level entry & type/actor whitelist (Fail-Closed)
     story_type = str(entry.get("story_type") or "").strip().lower()
     if not story_type:
         return (None, "missing_story_type")
@@ -207,6 +220,7 @@ def classify_feed_story(entry: dict, authenticated_fan_id: str) -> tuple[dict | 
     if not is_release_story and not is_announcement_story:
         return (None, f"unknown_type:{story_type}")
 
+    # Gate 1: Announcement publisher identity verification (reject fan-authored or publisher-less announcements)
     if is_announcement_story:
         for fan_key in ("fan_id", "fan_handle", "fan_username"):
             if str(entry.get(fan_key) or "").strip():
@@ -219,10 +233,10 @@ def classify_feed_story(entry: dict, authenticated_fan_id: str) -> tuple[dict | 
             return (None, "missing_publisher")
 
     # Gate 2: Action/header/embedded-HTML noise defense (R3: never checks title/track/artist fields)
-    if _has_gate2_noise_signal(entry):
+    if _has_gate2_noise_signal(entry, is_release_story=is_release_story):
         return (None, "gate2_noise_pattern")
 
-    # Gate 3: Required valid music Release URL (Fail-Closed)
+    # Gate 3: Required valid music Release URL (/album/ or /track/, Fail-Closed)
     candidate_url = ""
     for key in ("item_url", "tralbum_url", "url", "album_url"):
         raw = entry.get(key)
@@ -268,8 +282,8 @@ def classify_feed_story(entry: dict, authenticated_fan_id: str) -> tuple[dict | 
     )
 
 
-def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str) -> dict | None:
-    cand, _reason = classify_feed_story(entry, authenticated_fan_id=authenticated_fan_id)
+def extract_valid_feed_candidate(entry: dict, authenticated_fan_id: str = "") -> dict | None:
+    cand, _reason = classify_feed_story(entry)
     return cand
 
 
@@ -437,7 +451,7 @@ async def scan_bandcamp_feed_stream(
                         break
 
                     scanned_count += 1
-                    cand, reject_reason = classify_feed_story(entry, authenticated_fan_id=fan_id)
+                    cand, reject_reason = classify_feed_story(entry)
                     if not cand:
                         filtered_out_count += 1
                         if reject_reason and reject_reason.startswith("unknown_type:"):

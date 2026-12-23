@@ -357,7 +357,23 @@ class TestV33FloatingPopoverSingleTrackCuration(unittest.TestCase):
         self.assertEqual(st_q["dockStarState"], "partial")
         st_q_pop = s.act("click_dock_star")
         self.assertEqual(st_q_pop["playlistPopupMode"], "release")
+        # Review regression: toggling an initially-unchecked playlist ○ -> ✓ -> ○ must return Done to disabled (zero net diff)
+        self.assertTrue(st_q_pop["playlistPopupDoneDisabled"])
+        st_tog1 = s.act("click_playlist_popup_item", playlistId=pl_b["id"])
+        self.assertFalse(st_tog1["playlistPopupDoneDisabled"])
+        st_tog2 = s.act("click_playlist_popup_item", playlistId=pl_b["id"])
+        self.assertTrue(st_tog2["playlistPopupDoneDisabled"])
         s.act("click_playlist_popup_cancel")
+
+        # Review regression: playing All Starred queue, switching away from Starred filter, then unstarring via popover must prune activePlaylistQueue
+        s.act("click_playlist_nav_all")
+        st_all_q = s.act("click_playlist_play_all")
+        self.assertEqual(len(st_all_q["deckQueueRows"]), 1)
+        s.act("click_filter", filter="all")
+        s.act("click_dock_star")
+        s.act("set_next_confirm", result=True)
+        st_after_unstar = s.act("click_playlist_popup_unstar")
+        self.assertEqual(len(st_after_unstar["deckQueueRows"]), 0)
 
 
 if __name__ == "__main__":

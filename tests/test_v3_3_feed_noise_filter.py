@@ -567,6 +567,61 @@ class TestV33FeedNoiseFilter(unittest.TestCase):
         self.assertIn("bandcamp_auth_expired", complete_c.get("warning_codes") or [])
         self.assertNotIn("作品", complete_c["message"])
 
+    def test_review_regressions_supported_by_grant_also_collected_and_non_error_page_cap(self):
+        from app.services.bandcamp_feed_service import classify_feed_story
+
+        # 1. Verified 'nr' artist release mentioning grant support in body must NOT be false-positived
+        cand_ok, reason_ok = classify_feed_story({
+            "story_type": "nr",
+            "band_id": 5001,
+            "band_name": "Grant Artist",
+            "body": "Supported by Arts Council grant — new LP out now.",
+            "item_url": "https://grantartist.bandcamp.com/album/new-lp",
+            "tralbum_type": "a",
+            "tralbum_id": 50001,
+        })
+        self.assertIsNotNone(cand_ok)
+        self.assertIsNone(reason_ok)
+
+        # 2. 'also collected' co-purchase phrasing MUST be filtered out in Gate 2
+        cand_col, reason_col = classify_feed_story({
+            "story_type": "post",
+            "band_name": "Some Label",
+            "story_action": "dj_beta also collected this record",
+            "item_url": "https://old.bandcamp.com/album/co-collected",
+        })
+        self.assertIsNone(cand_col)
+        self.assertEqual(reason_col, "gate2_noise_pattern")
+
+        # 3. Clean 25-page scan hitting page cap with 0 new releases must NOT emit '同步中止'
+        now_ts = int(datetime.now(timezone.utc).timestamp()) - 100
+        pages = [
+            {
+                "stories": {
+                    "entries": [
+                        {
+                            "story_type": "p",
+                            "story_date": now_ts - p * 10,
+                            "fan_id": 99000 + p,
+                            "item_url": f"https://noise.bandcamp.com/album/p-{p}",
+                        }
+                    ],
+                    "oldest_story_date": now_ts - p * 10,
+                    "more_available": True,
+                }
+            }
+            for p in range(25)
+        ]
+
+        async def _never_scrape(url, **kw):
+            raise AssertionError(f"Should not scrape {url}")
+
+        _, events_cap, _ = self._run_feed_sync(pages, _never_scrape)
+        complete_cap = next(e for e in events_cap if e["status"] == "complete")
+        self.assertIn("bandcamp_page_cap_reached", complete_cap.get("warning_codes") or [])
+        self.assertNotIn("同步中止", complete_cap["message"])
+        self.assertIn("已是最新狀態", complete_cap["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
