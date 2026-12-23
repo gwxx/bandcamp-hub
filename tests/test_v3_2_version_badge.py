@@ -9,7 +9,7 @@ from app.main import app
 
 class TestVersionBadgeAndLockstep(unittest.TestCase):
     def test_single_source_version_injected_into_index_without_github_api_call(self):
-        self.assertEqual(APP_VERSION, "3.2.0")
+        self.assertEqual(APP_VERSION, "3.3.0")
         self.assertEqual(app.version, APP_VERSION)
 
         client = TestClient(app)

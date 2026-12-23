@@ -50,12 +50,12 @@ class _V3DocsContractTestCase(unittest.TestCase):
 class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
     """Ticket 01: App version metadata and rendered in-app #help-modal contract."""
 
-    def test_openapi_metadata_declares_v3_2_0(self):
+    def test_openapi_metadata_declares_v3_3_0(self):
         resp = self.client.get("/openapi.json")
         self.assertEqual(resp.status_code, 200)
         info = resp.json().get("info", {})
         self.assertEqual(info.get("title"), "Bandcamp-Hub")
-        self.assertEqual(info.get("version"), "3.2.0")
+        self.assertEqual(info.get("version"), "3.3.0")
 
     def test_rendered_help_modal_documents_v3_shortcuts_and_visual_legends(self):
         resp = self.client.get("/")
@@ -78,13 +78,15 @@ class TestAppVersionAndHelpModalContract(_V3DocsContractTestCase):
         for removed_label in (">Enter<", ">L<", ">S<", ">P<", ">O<"):
             self.assertNotIn(removed_label, modal_html, f"Removed shortcut {removed_label} still in #help-modal")
 
-        # Synchronized v3.2.0 shortcut descriptions
+        # Synchronized v3.3.0 shortcut & legend descriptions (ADR-0009 left-click popover, no right-click hint)
         self.assertIn("自動跨發行", modal_html)
         self.assertIn("基準校正", modal_html)
         self.assertIn("Tap Tempo", modal_html)
         self.assertIn("Deck", modal_html)
         self.assertIn("單曲收藏", modal_html)
         self.assertIn("播放清單", modal_html)
+        self.assertIn("左鍵 ＋/✓ 開啟清單浮動視窗", modal_html)
+        self.assertNotIn("右鍵勾選自訂清單", modal_html)
 
         # Visual color legends (RGB waveform + single-button curation + 4-state completeness + release source)
         self.assertIn("低頻=紅 · 中頻=綠 · 高頻=青藍", modal_html)
@@ -114,7 +116,7 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
 
     def test_header_version_branding_and_glossary_cleanliness(self):
         first_line = self.readme_text.splitlines()[0]
-        self.assertIn("Studio Edition v3.2.0", first_line)
+        self.assertIn("Studio Edition v3.3.0", first_line)
 
         # Retired version/branding/ADR and barred glossary prose terms must not appear
         for forbidden in (
@@ -138,6 +140,7 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         self.assertIn("ADR 0005", self.readme_text)
         self.assertIn("ADR 0006", self.readme_text)
         self.assertIn("ADR 0008", self.readme_text)
+        self.assertIn("ADR 0009", self.readme_text)
 
         # Every embedded image link in README.md must resolve to a valid, non-empty PNG asset
         png_magic = b"\x89PNG\r\n\x1a\n"
@@ -255,25 +258,40 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
 class TestChangelogAndCrossSurfaceParityContract(_V3DocsContractTestCase):
     """Ticket 03: Changelog v3.0.0 consolidation and cross-surface version/branding parity."""
 
-    def test_changelog_leads_with_v3_2_and_preserves_history(self):
+    def test_changelog_leads_with_v3_3_and_preserves_history(self):
         version_entries = CHANGELOG_VERSION_HEADING_RE.findall(self.changelog_text)
-        self.assertGreaterEqual(len(version_entries), 6, "Expected v3.2.0, v3.1.0, v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
+        self.assertGreaterEqual(len(version_entries), 7, "Expected v3.3.0, v3.2.0, v3.1.0, v3.0.0, v2.1.0, v2.0.0, and v1.0.0 entries")
         self.assertEqual(
             version_entries[0][0],
-            "## [v3.2.0] - Studio Edition (目前最新版本) - 2026-12",
-            "CHANGELOG.md must lead with v3.2.0 Studio Edition (2026-12)",
+            "## [v3.3.0] - Studio Edition (目前最新版本) - 2026-12",
+            "CHANGELOG.md must lead with v3.3.0 Studio Edition (2026-12)",
         )
-        # Only the top v3.2.0 entry should carry the '(目前最新版本)' marker
-        self.assertEqual(self.changelog_text.count("(目前最新版本)"), 1, "Only v3.2.0 should be marked latest")
+        # Only the top v3.3.0 entry should carry the '(目前最新版本)' marker
+        self.assertEqual(self.changelog_text.count("(目前最新版本)"), 1, "Only v3.3.0 should be marked latest")
+        self.assertIn("## [v3.2.0] - Studio Edition - 2026-12", self.changelog_text)
         self.assertIn("## [v3.1.0] - Studio Edition - 2026-12", self.changelog_text)
         self.assertIn("## [v3.0.0] - Studio Edition - 2026-12", self.changelog_text)
         self.assertIn("## [v2.1.0] - Studio Pro Edition - 2026-09", self.changelog_text)
         self.assertIn("## [v2.0.0] - Studio Edition - 2026-08", self.changelog_text)
         self.assertIn("## [v1.0.0] - 初期原型版 - 2026-08", self.changelog_text)
 
+        # v3.3.0 entry covers 4-gate Feed filter, export SVG, List View 3-zone grid, ADR 0009 Popover & Release batch, Deck polish
+        v33_end = self.changelog_text.find("## [v3.2.0]")
+        v33_section = self.changelog_text[:v33_end]
+        for expected in (
+            "四關卡",
+            "ADR 0009",
+            "Floating Popover",
+            "PUT /api/releases/{release_id}/playlists",
+            "Container Queries",
+            "320px",
+            "↻ --",
+        ):
+            self.assertIn(expected, v33_section, f"Missing {expected!r} in CHANGELOG v3.3.0 section")
+
         # v3.2.0 entry covers RGB waveform, ADR 0008, flat favorites, 14-column CSV, release_date, Key reanalyze
         v32_end = self.changelog_text.find("## [v3.1.0]")
-        v32_section = self.changelog_text[:v32_end]
+        v32_section = self.changelog_text[v33_end:v32_end]
         for expected in (
             "RGB Waveform",
             "ADR 0008",

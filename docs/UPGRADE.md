@@ -1,6 +1,6 @@
 # 🔄 Bandcamp Hub 版本更新指南（Upgrade Guide · 圖文教學）
 
-> **適用對象**：已於本機安裝舊版 Bandcamp Hub（例如 v1.x / v2.x / v3.0.0 / v3.1.0），欲安全升級至最新版本（目前為 **Studio Edition v3.2.0**）並 **100% 完整保留歷史淘歌紀錄、分析快取與雙來源授權憑證** 的 Windows／macOS 使用者。
+> **適用對象**：已於本機安裝舊版 Bandcamp Hub（例如 v1.x / v2.x / v3.0.0 / v3.1.0 / v3.2.0），欲安全升級至最新版本（目前為 **Studio Edition v3.3.0**）並 **100% 完整保留歷史淘歌紀錄、分析快取與雙來源授權憑證** 的 Windows／macOS 使用者。
 
 ---
 
@@ -12,7 +12,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 | 資料夾 | 內容說明 | 升級時是否需要複製 |
 | :--- | :--- | :---: |
-| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Date**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、系統預設「未分類」與自訂**播放清單（Playlist，ADR 0008）**、基準 BPM、雙調性、三頻段 RGB 波形快取與 Sync Watermark） | ✅ **必須複製** |
+| **`data/`** | 本機資料庫 `bandcamp.db`（**Evergreen Vault**，含所有歷史 **發行（Release）**、**Release Date**、**Release Source**、**已聽（Listened）** 狀態、**單曲級收藏（Starred）**、系統預設「未分類」與自訂**播放清單（Playlist，ADR 0008 / ADR 0009）**、基準 BPM、雙調性、三頻段 RGB 波形快取與 Sync Watermark） | ✅ **必須複製** |
 | **`.auth/`** | Gmail OAuth 桌面憑證（`credentials.json`）與登入授權檔（`token.json`） | ✅ **必須複製** |
 | **系統憑證管理員** | **Bandcamp Feed**（介面顯示為 **Feed**）個人動態 `identity` Session Cookie（依 **ADR 0006** 加密保存於 Windows Credential Manager／macOS Keychain，不落地於專案資料夾） | ❌ **同機升級自動保留**（換新電腦才需重貼一次） |
 | **`.venv/`** | Python 虛擬環境（綁定舊資料夾路徑） | ❌ **不需複製**（新版啟動會自動重建） |
@@ -43,7 +43,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 1. 開啟瀏覽器前往 Bandcamp Hub GitHub 專案頁面：[https://github.com/gwxx/bandcamp-hub](https://github.com/gwxx/bandcamp-hub)。
 2. 點擊畫面中的綠色 **`<> Code`** 按鈕（圖中紅框 **①**）。
 3. 在展開選單最下方點擊 **`Download ZIP`**（圖中紅框 **②**），即可下載最新 `main` 分支壓縮檔（`bandcamp-hub-main.zip`）。
-   - *替代方式*：若您希望下載特定正式發行版本（例如 `v3.2.0 - Studio Edition`），也可點擊右側 **`Releases`** 區塊（圖中橘框）進入頁面下載 `Source code (zip)`。
+   - *替代方式*：若您希望下載特定正式發行版本（例如 `v3.3.0 - Studio Edition`），也可點擊右側 **`Releases`** 區塊（圖中橘框）進入頁面下載 `Source code (zip)`。
 4. 將下載好的 ZIP 檔解壓縮到一個**新的資料夾**（例如 `bandcamp-hub-main`），**切勿**直接覆蓋尚未關閉的舊版資料夾。
 
 ![步驟 1：從 GitHub 下載最新版本壓縮檔（ZIP）](images/upgrade/01-github-download-zip.png)
@@ -114,7 +114,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 瀏覽器自動開啟 Bandcamp Hub 後，請依序核對以下 **3 大檢查點**：
 
-- [ ] **① 新版介面就緒**：左上角 `BANDCAMP HUB` 旁已顯示 **`v3.2.0`** 版本標籤，頂部導航列出現 **`⊞ 專輯`／`☰ 清單`** 雙瀏覽版面切換鈕、**`全部來源 ▾`** 來源篩選器與 **`🔄 同步 ▾`** 整合式同步面板。
+- [ ] **① 新版介面就緒**：左上角 `BANDCAMP HUB` 旁已顯示 **`v3.3.0`** 版本標籤，頂部導航列出現 **`⊞ 專輯`／`☰ 清單`** 雙瀏覽版面切換鈕、**`全部來源 ▾`** 來源篩選器與 **`🔄 同步 ▾`** 整合式同步面板。
 - [ ] **② 歷史資料完整保留**：左側 **`ISO WEEKS`** 時間軸完整保留您原本的歷史發行、已聽狀態與收藏紀錄（既有未指派清單之收藏單曲已自動歸入系統預設「未分類」清單）。
 - [ ] **③ 來源帳號憑證狀態正常**：點擊右上角 **`⚙️ 設定`**，確認已設定的 Gmail 連線按鈕為紅色的 **`中斷連結`**（若先前於同機連結過 **Feed** 個人動態，亦會透過系統憑證管理員自動維持 **`已連結`** 狀態）。
 
@@ -129,9 +129,9 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 ## 2. 升級注意事項與常見疑難排解（Upgrade FAQ）
 
-### Q1：從舊版（v2.x / v3.0.0 / v3.1.0）升級至 v3.2.0，原本的收藏、BPM 紀錄與來源標籤會遺失嗎？
+### Q1：從舊版（v2.x / v3.0.0 / v3.1.0 / v3.2.0）升級至 v3.3.0，原本的收藏、BPM 紀錄與來源標籤會遺失嗎？
 - **不會遺失，全程自動無痛升級**。
-- 新版首次啟動時，`init_db()` 會自動補齊資料庫新欄位（包含 `releases.release_date` 與 `playlists.is_system / position`；舊版歷史發行預設標記為 `Mail` **Release Source**，日後若於 **Feed** 掃描到同一作品會自動無損升級為 `Feed` 標籤）與 **ADR 0008** 系統預設「未分類」清單遷移（既有已打星號但無清單之單曲一次性歸入「未分類」，不影響既有自訂清單），並依 **ADR 0005** 維持單曲級收藏平滑遷移：
+- `v3.3.0` 與既有 SQLite 資料庫完全相容（無需手動重建，既有清單與單曲直接對應 **ADR 0009** 浮動視窗操作）；若自更早版本升級，首次啟動時 `init_db()` 會自動補齊資料庫欄位（包含 `releases.release_date` 與 `playlists.is_system / position`；舊版歷史發行預設標記為 `Mail` **Release Source**，日後若於 **Feed** 掃描到同一發行會自動無損升級為 `Feed` 標籤）與 **ADR 0008** 系統預設「未分類」清單遷移（既有已打星號但無清單之單曲一次性歸入「未分類」，不影響既有自訂清單），並依 **ADR 0005** 維持單曲級收藏平滑遷移：
   - 舊版已收藏的**含曲目發行**，其旗下曲目會自動升級為**單曲級收藏（Starred）**，完整保留您的收藏清單；日後您可自由取消不需要的單曲星號，重啟不會覆蓋回原狀。
   - 舊版僅含單一串流網址、無曲目清單的發行，系統會自動補建單曲資料並保留收藏與既有 BPM。
   - 完全無曲目與串流資料的 **Degraded Release（降級發行）** 會自動清除舊版發行星號，但發行紀錄與已聽狀態完整保留。
