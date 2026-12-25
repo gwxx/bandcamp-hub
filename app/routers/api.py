@@ -674,11 +674,12 @@ def create_playlist(payload: PlaylistCreateRequest):
         ).fetchone()
         if existing:
             raise HTTPException(status_code=409, detail=f"播放清單「{clean_name}」已存在")
-        max_pos_row = conn.execute(
-            "SELECT COALESCE(MAX(position), -1) AS max_pos FROM playlists WHERE is_system = 0;"
-        ).fetchone()
-        next_pos = int(max_pos_row["max_pos"]) + 1
+        # Prepend newly created custom playlist at position 0 (directly beneath system Uncategorized)
+        next_pos = 0
         try:
+            conn.execute(
+                "UPDATE playlists SET position = position + 1 WHERE is_system = 0;"
+            )
             cur = conn.execute(
                 """INSERT INTO playlists (name, name_normalized, is_system, position, created_at, updated_at)
                    VALUES (?, ?, 0, ?, ?, ?);""",

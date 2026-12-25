@@ -463,7 +463,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
                     "key1_confidence": "high",
                     "key2": "10B",
                     "key2_confidence": "medium",
-                    "waveform": {"v": 2, "low": [120, 200], "mid": [90, 140], "high": [40, 80]},
+                    "waveform": {"v": 3, "low": [120, 200], "mid": [90, 140], "high": [40, 80]},
                     "analysis_status": "complete",
                     "analysis_error": None,
                 },

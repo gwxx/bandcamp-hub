@@ -139,6 +139,33 @@
         }
     }
 
+    function normalizeStackedBandsGlobalP98(rawLow, rawMid, rawHigh, lowOut, midOut, highOut, noiseFloor = 0.004, gateThreshold = 0.001, gamma = 1.0) {
+        const len = rawLow.length;
+        if (len === 0) return;
+        const totals = new Float32Array(len);
+        for (let b = 0; b < len; b++) {
+            totals[b] = rawLow[b] + rawMid[b] + rawHigh[b];
+        }
+        const sorted = Float32Array.from(totals);
+        sorted.sort();
+        const p98Idx = Math.min(len - 1, Math.floor(0.98 * (len - 1)));
+        const ref = Math.max(sorted[p98Idx] || 0, noiseFloor);
+        for (let b = 0; b < len; b++) {
+            const sum = totals[b];
+            if (sum <= gateThreshold) {
+                lowOut[b] = 0;
+                midOut[b] = 0;
+                highOut[b] = 0;
+                continue;
+            }
+            const ratio = Math.max(0, Math.min(1, sum / ref));
+            const totalScaled = Math.pow(ratio, gamma) * 255;
+            lowOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawLow[b] / sum))));
+            midOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawMid[b] / sum))));
+            highOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawHigh[b] / sum))));
+        }
+    }
+
     function computeThreeBandWaveform(pcm, sampleRate, bucketCount = 256) {
         const safeBuckets = Math.max(16, Math.min(512, Math.floor(bucketCount || 256)));
         const n = pcm ? pcm.length : 0;
@@ -146,7 +173,7 @@
         const lowOut = new Array(safeBuckets).fill(0);
         const midOut = new Array(safeBuckets).fill(0);
         const highOut = new Array(safeBuckets).fill(0);
-        if (n === 0) return { v: 2, low: lowOut, mid: midOut, high: highOut };
+        if (n === 0) return { v: 3, low: lowOut, mid: midOut, high: highOut };
 
         // True 2nd-order 12 dB/oct Butterworth crossover (no phase-subtraction bleed):
         //   Low  = LPF(250 Hz)
@@ -191,16 +218,14 @@
                 count++;
             }
             if (count > 0) {
-                rawLow[b] = 0.55 * Math.sqrt(sumLow / count) + 0.45 * peakLow;
-                rawMid[b] = 0.55 * Math.sqrt(sumMid / count) + 0.45 * peakMid;
-                rawHigh[b] = 0.55 * Math.sqrt(sumHigh / count) + 0.45 * peakHigh;
+                rawLow[b] = 0.65 * Math.sqrt(sumLow / count) + 0.35 * peakLow;
+                rawMid[b] = 0.65 * Math.sqrt(sumMid / count) + 0.35 * peakMid;
+                rawHigh[b] = 0.65 * Math.sqrt(sumHigh / count) + 0.35 * peakHigh;
             }
         }
 
-        normalizeBandEnvelopeP98(rawLow, lowOut);
-        normalizeBandEnvelopeP98(rawMid, midOut);
-        normalizeBandEnvelopeP98(rawHigh, highOut);
-        return { v: 2, low: lowOut, mid: midOut, high: highOut };
+        normalizeStackedBandsGlobalP98(rawLow, rawMid, rawHigh, lowOut, midOut, highOut);
+        return { v: 3, low: lowOut, mid: midOut, high: highOut };
     }
 
     function estimateBpmPureJs(pcm, sampleRate) {

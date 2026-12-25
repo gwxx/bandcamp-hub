@@ -359,14 +359,37 @@ class TestUIRefinements(unittest.TestCase):
         self.assertIn("min-w-0", title_btn_classes)
         self.assertIn("truncate", title_btn_classes)
 
-        artist_match = re.search(r'<a[^>]*id="dock-artist-link"[^>]*class="([^"]*)"', self.html_content)
+        artist_match = re.search(r'<button[^>]*id="dock-artist-link"[^>]*class="([^"]*)"', self.html_content)
         self.assertIsNotNone(artist_match)
         self.assertIn("truncate", artist_match.group(1))
 
         # playTrack must dynamically update hover tooltips (title attributes) with full Track/Release and Artist names
         self.assertHtmlIn("const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;")
         self.assertHtmlIn("titleLink.title = `${fullDisplayTitle} — 點擊展開全曲目清單並捲動至卡片`;")
-        self.assertHtmlIn("artistLink.title = `${rel.artist} — 前往藝人頁面`;")
+        self.assertHtmlIn("artistLink.title = `${rel.artist} — 點擊展開全曲目清單並捲動至卡片`;")
+
+        # Artist and vinyl cover are internal jump buttons (no external href/target); Bandcamp logo stays sole external link
+        artist_tag = re.search(r'<button[^>]*id="dock-artist-link"[^>]*>', self.html_content)
+        self.assertIsNotNone(artist_tag)
+        self.assertIn('onclick="jumpToActiveReleaseCard()"', artist_tag.group(0))
+        self.assertNotIn("href=", artist_tag.group(0))
+        self.assertNotIn("target=", artist_tag.group(0))
+
+        vinyl_tag = re.search(r'<button[^>]*id="dock-vinyl-link"[^>]*>', self.html_content)
+        self.assertIsNotNone(vinyl_tag)
+        self.assertIn('onclick="jumpToActiveReleaseCard()"', vinyl_tag.group(0))
+        self.assertNotIn("href=", vinyl_tag.group(0))
+        self.assertNotIn("target=", vinyl_tag.group(0))
+
+        cover_link_tag = re.search(r'<a[^>]*id="dock-cover-link"[^>]*>', self.html_content)
+        self.assertIsNotNone(cover_link_tag)
+        self.assertIn('target="_blank"', cover_link_tag.group(0))
+
+        # Floating Deck tracklist header uses ⭐ to match Release List View while row buttons stay +/✓
+        drawer_match = re.search(r'<div id="multi-track-drawer"[^>]*>.*?</div>', self.html_content, re.S)
+        self.assertIsNotNone(drawer_match)
+        self.assertIn("⭐", drawer_match.group(0))
+        self.assertNotIn("＋/✓", drawer_match.group(0))
 
     def test_player_dock_right_utility_toggles_fixed_dimensions(self):
         """Ticket 02: Verify Mute and Starred utility buttons maintain fixed w-8 h-8 square geometry across initial markup and runtime state updates."""

@@ -112,13 +112,18 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
                 silentHigh: avgSlice(wf.high, silentStart, silentEnd),
             }));
         """)
-        self.assertEqual(res["v"], 2)
+        self.assertEqual(res["v"], 3)
         self.assertEqual(res["buckets"], 256)
-        self.assertGreater(res["introLow"], 180)
-        # Breakdown has no sub-bass: low drops sharply while mid & high remain strong
-        self.assertLess(res["breakLow"], 35)
-        self.assertGreaterEqual(res["breakMid"], 180)
-        self.assertGreaterEqual(res["breakHigh"], 180)
+        self.assertGreater(res["introLow"], 100)
+        # In v3 global stacked energy normalization:
+        #   intro (bass + mid + high) has higher total energy than bassless breakdown (mid + high only)
+        intro_total = res["introLow"] + res["introMid"] + res["introHigh"]
+        break_total = res["breakLow"] + res["breakMid"] + res["breakHigh"]
+        self.assertGreater(intro_total, break_total * 1.5)
+        # Breakdown has no sub-bass: low drops sharply while mid & high remain clearly readable
+        self.assertLess(res["breakLow"], 25)
+        self.assertGreater(res["breakMid"], 15)
+        self.assertGreater(res["breakHigh"], 10)
         # Silence stays gated near zero
         self.assertLessEqual(res["silentLow"], 5)
         self.assertLessEqual(res["silentMid"], 5)
@@ -201,10 +206,10 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
                         "key2": "8B",
                         "key2_confidence": "medium",
                         "waveform": {
-                            "v": 2,
-                            "low": [180] * 256,
-                            "mid": [220] * 256,
-                            "high": [205] * 256,
+                            "v": 3,
+                            "low": [120] * 256,
+                            "mid": [70] * 256,
+                            "high": [45] * 256,
                         },
                         "analysis_status": "complete",
                         "analysis_error": None,
@@ -213,11 +218,11 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
             )
             try:
                 state = session.act("click_card", releaseId=rel_id)
-                # Background v1 -> v2 upgrade should have run & persisted v2 waveform
+                # Background v1 -> v3 upgrade should have run & persisted v3 waveform
                 resp = self.client.get("/api/releases?filter=all")
                 tracks = resp.json()["weeks"][0]["releases"][0]["tracks"]
                 tr = tracks[0]
-                self.assertEqual(tr["waveform"].get("v"), 2)
+                self.assertEqual(tr["waveform"].get("v"), 3)
                 self.assertEqual(len(tr["waveform"]["low"]), 256)
                 # Locked BPM & Key MUST remain untouched!
                 self.assertEqual(tr["bpm"], 129)

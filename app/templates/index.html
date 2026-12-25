@@ -689,19 +689,19 @@
                     <div class="flex items-center gap-2.5 min-w-0 flex-1">
                         <!-- 微型黑膠唱盤 -->
                         <div class="relative w-10 h-10 flex-shrink-0 flex items-center justify-center">
-                            <a id="dock-vinyl-link" href="#" target="_blank" rel="noopener noreferrer" title="在 Bandcamp 開啟">
+                            <button type="button" id="dock-vinyl-link" onclick="jumpToActiveReleaseCard()" class="block rounded-full cursor-pointer" title="點擊捲動至發行卡片">
                                 <div id="dock-vinyl-disc" class="w-10 h-10 rounded-full vinyl-grooves border border-zinc-800 flex items-center justify-center shadow-lg transition-transform duration-300">
                                     <img id="dock-cover" src="" class="w-5 h-5 rounded-full object-cover border border-zinc-900" onerror="handleImgError(this)">
                                 </div>
-                            </a>
+                            </button>
                             <div id="dock-tonearm" class="tonearm-rest absolute -top-1 -right-1 w-3.5 h-4 pointer-events-none text-zinc-400 text-[10px]">\</div>
                         </div>
 
                         <div class="min-w-0 flex-1">
                             <div class="flex items-center gap-1.5 min-w-0">
-                                <a id="dock-artist-link" href="#" target="_blank" rel="noopener noreferrer" class="text-sm font-extrabold truncate hover:text-bc-400 transition deck-primary-text" title="前往藝人頁面">
+                                <button type="button" id="dock-artist-link" onclick="jumpToActiveReleaseCard()" class="text-sm font-extrabold truncate hover:text-bc-400 transition deck-primary-text text-left cursor-pointer" title="點擊捲動至發行卡片">
                                     Artist
-                                </a>
+                                </button>
                                 <span id="dock-track-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded deck-subsurface text-bc-400 font-mono flex-shrink-0">多軌</span>
                                 <span id="deck-playlist-badge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold truncate max-w-[140px] flex-shrink-0" title="目前為播放清單佇列模式"></span>
                             </div>
@@ -986,7 +986,7 @@
                         <button id="deck-sort-key1" type="button" onclick="setTracklistSort('key1')" class="text-center hover:text-bc-400 transition">KEY</button>
                         <button id="deck-sort-bpm" type="button" onclick="setTracklistSort('bpm')" class="text-right hover:text-bc-400 transition">BPM</button>
                         <span class="text-right">T</span>
-                        <span class="text-center" title="點擊加入或管理播放清單">＋/✓</span>
+                        <span class="text-center" title="點擊加入或管理播放清單">⭐</span>
                         <span class="text-center" title="Bandcamp 單曲連結">↗</span>
                     </div>
                     <div id="drawer-track-list" class="space-y-0.5">
@@ -1116,7 +1116,11 @@
             <div class="border-t border-studio-border pt-3 space-y-1.5 text-[11px] font-mono text-zinc-400">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">三頻段 RGB 波形</span>
-                    <span class="text-zinc-200">低頻=紅 · 中頻=綠 · 高頻=青藍</span>
+                    <span class="text-zinc-200">低頻=紅 · 中頻=綠 · 高頻=青藍（累積堆疊）</span>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-zinc-500">Deck 標頭導向</span>
+                    <span class="text-zinc-200">藝人／標題／封面定位回站內；▰ 外開 Bandcamp</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">單曲收藏與清單</span>
@@ -2994,8 +2998,8 @@
         let lastRenderedActiveMiniTarget = null;
 
         // === [SECTION 4] Shared 3-Band Waveform Core, Lazy Mini Waveforms & 429 Preload Queue ===
-        function isTrackWaveformV2(tr) {
-            return Boolean(tr && tr.waveform && Number(tr.waveform.v) >= 2 && Array.isArray(tr.waveform.low) && tr.waveform.low.length > 0);
+        function isTrackWaveformV3(tr) {
+            return Boolean(tr && tr.waveform && Number(tr.waveform.v) >= 3 && Array.isArray(tr.waveform.low) && tr.waveform.low.length > 0);
         }
 
         function normalizeRenderBandValues(arr, isV2) {
@@ -3102,6 +3106,7 @@
             const lowArr = wf.low;
             const midArr = Array.isArray(wf.mid) && wf.mid.length === lowArr.length ? wf.mid : lowArr;
             const highArr = Array.isArray(wf.high) && wf.high.length === lowArr.length ? wf.high : lowArr;
+            const isV3 = Number(wf.v) >= 3;
             const isV2 = Number(wf.v) >= 2;
             const normLow = normalizeRenderBandValues(lowArr, isV2);
             const normMid = normalizeRenderBandValues(midArr, isV2);
@@ -3111,6 +3116,19 @@
             const bottomY = cssH - padV;
             const maxH = Math.max(4, cssH - padV * 2);
 
+            let stackedMid = null;
+            let stackedTotal = null;
+            if (isV3) {
+                const count = normLow.length;
+                stackedMid = new Float32Array(count);
+                stackedTotal = new Float32Array(count);
+                for (let i = 0; i < count; i++) {
+                    const lm = Math.min(1, normLow[i] + normMid[i]);
+                    stackedMid[i] = lm;
+                    stackedTotal[i] = Math.min(1, lm + normHigh[i]);
+                }
+            }
+
             const drawPass = (clipX, clipW, colors) => {
                 if (clipW <= 0) return;
                 ctx.save();
@@ -3119,10 +3137,18 @@
                     ctx.rect(clipX, 0, clipW, cssH);
                     ctx.clip();
                 }
-                // Bottom-aligned 3-layer RGB area overlay: High (cyan/blue) -> Mid (emerald/green) -> Low (red/coral)
-                fillSmoothRgbBandArea(ctx, normHigh, cssW, bottomY, maxH, colors.high);
-                fillSmoothRgbBandArea(ctx, normMid, cssW, bottomY, maxH * 0.96, colors.mid);
-                fillSmoothRgbBandArea(ctx, normLow, cssW, bottomY, maxH * 0.90, colors.low);
+                if (isV3) {
+                    // Cumulative stacked 3-band energy view:
+                    //   Low (red/coral) base -> Mid (emerald/green) middle -> High (cyan/blue) top
+                    fillSmoothRgbBandArea(ctx, stackedTotal, cssW, bottomY, maxH, colors.high);
+                    fillSmoothRgbBandArea(ctx, stackedMid, cssW, bottomY, maxH, colors.mid);
+                    fillSmoothRgbBandArea(ctx, normLow, cssW, bottomY, maxH, colors.low);
+                } else {
+                    // Legacy v1/v2 bottom-aligned overlapping render before upgrade to v3 finishes
+                    fillSmoothRgbBandArea(ctx, normHigh, cssW, bottomY, maxH, colors.high);
+                    fillSmoothRgbBandArea(ctx, normMid, cssW, bottomY, maxH * 0.96, colors.mid);
+                    fillSmoothRgbBandArea(ctx, normLow, cssW, bottomY, maxH * 0.90, colors.low);
+                }
                 ctx.restore();
             };
 
@@ -3729,7 +3755,7 @@
             const activeTr = tracks[activeIdx];
             if (activeTr && activeTr.stream_url) {
                 const isActiveComplete = getTrackCompletenessState(activeTr) === 'complete';
-                const needsWaveformUpgrade = hasTrackWaveform(activeTr) && !isTrackWaveformV2(activeTr);
+                const needsWaveformUpgrade = hasTrackWaveform(activeTr) && !isTrackWaveformV3(activeTr);
                 const needsActive = forceCurrent || forceAll || !isActiveComplete || needsWaveformUpgrade;
                 const waveformOnlyUpgrade = needsWaveformUpgrade && isActiveComplete && !forceCurrent && !forceAll;
                 const alreadyRunningActive = analysisQueueState.currentJob &&
@@ -6039,7 +6065,9 @@
             dockCoverLink.href = rel.url || '#';
             dockCoverLink.title = '開啟此發行 Bandcamp 頁面';
             const vinylLink = document.getElementById('dock-vinyl-link');
-            if (vinylLink) vinylLink.href = rel.url;
+            if (vinylLink) {
+                vinylLink.title = `${rel.title} — 點擊展開全曲目清單並捲動至卡片`;
+            }
             
             const titleLink = document.getElementById('dock-title-link');
             const fullDisplayTitle = tracks.length > 1 ? `${track.title} (${rel.title})` : rel.title;
@@ -6056,8 +6084,7 @@
 
             const artistLink = document.getElementById('dock-artist-link');
             artistLink.innerText = rel.artist;
-            artistLink.href = rel.url;
-            artistLink.title = `${rel.artist} — 前往藝人頁面`;
+            artistLink.title = `${rel.artist} — 點擊展開全曲目清單並捲動至卡片`;
             
             const isListenedOrPending = Boolean(rel.is_listened || pendingListenedReleaseId === rel.id);
             const listenBtn = document.getElementById('dock-btn-listen');

@@ -13,7 +13,7 @@ import app.main as main_module
 from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_httpx_client_factory
 
 WF_V2 = {
-    "v": 2,
+    "v": 3,
     "bins": 16,
     "low": [0.4, 0.7, 0.5, 0.8] * 4,
     "mid": [0.3, 0.5, 0.6, 0.4] * 4,

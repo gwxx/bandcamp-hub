@@ -180,7 +180,7 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
             self.assertFalse(state["favoritesHasListenedToggle"])
 
             # FAV-04 & FAV-05: Sidebar has 未分類 + custom playlists, NO rename/delete icons in sidebar or mobile
-            self.assertEqual([p["id"] for p in state["sidebarPlaylistItems"]], [uncat_id, pl_psy["id"], pl_hi["id"]])
+            self.assertEqual([p["id"] for p in state["sidebarPlaylistItems"]], [uncat_id, pl_hi["id"], pl_psy["id"]])
             for item in state["sidebarPlaylistItems"]:
                 self.assertFalse(item["hasRenameBtn"])
                 self.assertFalse(item["hasDeleteBtn"])
@@ -233,9 +233,9 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
             state = session.act("drag_playlist_row", sourceItemId=last_id, targetItemId=first_id)
             self.assertEqual(state["playlistTrackRows"][0]["itemId"], last_id)
 
-            # Drag custom sidebar playlist HiTech above PSYTECH
-            state = session.act("drag_sidebar_playlist", sourcePlaylistId=pl_hi["id"], targetPlaylistId=pl_psy["id"])
-            self.assertEqual([p["id"] for p in state["sidebarPlaylistItems"]], [uncat_id, pl_hi["id"], pl_psy["id"]])
+            # Drag custom sidebar playlist PSYTECH above HiTech (HiTech starts first as newest-created)
+            state = session.act("drag_sidebar_playlist", sourcePlaylistId=pl_psy["id"], targetPlaylistId=pl_hi["id"])
+            self.assertEqual([p["id"] for p in state["sidebarPlaylistItems"]], [uncat_id, pl_psy["id"], pl_hi["id"]])
 
             # FAV-06: Open export checklist modal from sidebar icon
             state = session.act("click_sidebar_export_playlists")
@@ -246,7 +246,7 @@ class TestFavoritesWorkspaceAndMultiExport(unittest.TestCase):
             self.assertTrue(state["sidebarPlaylistsPanelVisible"])
             self.assertTrue(state["playlistViewActive"])
             # Lists 未分類 + custom playlists only (NO 全部收藏)
-            self.assertEqual([p["id"] for p in state["exportModalItems"]], [uncat_id, pl_hi["id"], pl_psy["id"]])
+            self.assertEqual([p["id"] for p in state["exportModalItems"]], [uncat_id, pl_psy["id"], pl_hi["id"]])
 
             # Deselect all -> confirm disabled; Select all -> confirm enabled
             state = session.act("click_export_deselect_all")

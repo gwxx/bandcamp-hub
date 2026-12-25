@@ -127,11 +127,11 @@ class TestPlaylistPersistenceAndApi(unittest.TestCase):
         self.assertEqual(resp2.status_code, 201)
         p2 = resp2.json()["playlist"]
 
-        # GET /api/playlists returns Uncategorized first, then custom playlists in position ASC order
+        # GET /api/playlists returns Uncategorized first, then newly created custom playlists first (position ASC)
         list_resp = self.client.get("/api/playlists")
         self.assertEqual(list_resp.status_code, 200)
         names = [p["name"] for p in list_resp.json()["playlists"]]
-        self.assertEqual(names, ["未分類", "Warmup Techno", name_60])
+        self.assertEqual(names, ["未分類", name_60, "Warmup Techno"])
 
     def test_add_track_auto_stars_promotes_single_track_blocks_duplicate_and_allows_many_to_many(self):
         p1 = self.client.post("/api/playlists", json={"name": "Set A"}).json()["playlist"]
@@ -738,7 +738,7 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             self.assertTrue(st["mobilePlaylistsBarVisible"])
             self.assertFalse(st["viewModeSwitcherVisible"])
             self.assertFalse(st["timelineWeeksVisible"])
-            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [uncat_id, p_empty["id"], p_main["id"]])
+            self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [uncat_id, p_main["id"], p_empty["id"]])
             self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["sidebarPlaylistItems"]))
             self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["mobilePlaylistItems"]))
 
@@ -1064,9 +1064,9 @@ class TestTargetedPlaylistCsvExportAndSingleEntry(unittest.TestCase):
             # Opening sidebar export modal in 全部收藏 pre-selects all playlists (未分類 + custom)
             st = s.act("click_sidebar_export_playlists")
             self.assertTrue(st["exportModalOpen"])
-            self.assertEqual([p["id"] for p in st["exportModalItems"]], [uncat_id, p_empty["id"], p_set["id"]])
+            self.assertEqual([p["id"] for p in st["exportModalItems"]], [uncat_id, p_set["id"], p_empty["id"]])
             st = s.act("click_export_confirm")
-            self.assertIn(f"/api/export/csv?playlist_ids={uncat_id},{p_empty['id']},{p_set['id']}&key_notation=camelot", st["locationHref"])
+            self.assertIn(f"/api/export/csv?playlist_ids={uncat_id},{p_set['id']},{p_empty['id']}&key_notation=camelot", st["locationHref"])
 
             # Switching to specific playlist pre-selects that playlist; search filter does NOT truncate export
             st = s.act("click_playlist_nav_item", playlistId=p_set["id"])
