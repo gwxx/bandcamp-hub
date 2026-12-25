@@ -380,19 +380,30 @@
   }
 
   function getIsoWeekRange(isoWeekStr) {
-    if (!isoWeekStr || typeof isoWeekStr !== 'string' || !isoWeekStr.includes('-W')) {
+    if (!isoWeekStr || typeof isoWeekStr !== 'string') {
       return { start: '', end: '', full: '', compact: '' };
     }
-    const parts = isoWeekStr.split('-W');
-    const year = parseInt(parts[0], 10);
-    const week = parseInt(parts[1], 10);
-    if (Number.isNaN(year) || Number.isNaN(week) || week < 1 || week > 53) {
+    const match = /^(\d{4})-W(\d{2})$/.exec(isoWeekStr.trim());
+    if (!match) {
+      return { start: '', end: '', full: '', compact: '' };
+    }
+    const year = Number(match[1]);
+    const week = Number(match[2]);
+    if (week < 1 || week > 53) {
       return { start: '', end: '', full: '', compact: '' };
     }
     const jan4 = new Date(Date.UTC(year, 0, 4));
     const dayOfWeek = jan4.getUTCDay() || 7;
     const mondayWeek1 = new Date(jan4.getTime() - (dayOfWeek - 1) * 86400000);
     const targetMonday = new Date(mondayWeek1.getTime() + (week - 1) * 7 * 86400000);
+    // Reject W53 for 52-week ISO years (where Thursday falls into the next ISO year).
+    const targetThursday = new Date(targetMonday.getTime() + 3 * 86400000);
+    const thursJan4 = new Date(Date.UTC(targetThursday.getUTCFullYear(), 0, 4));
+    const thursWeek1 = new Date(thursJan4.getTime() - ((thursJan4.getUTCDay() || 7) - 1) * 86400000);
+    const actualIsoWeek = Math.floor((targetThursday.getTime() - thursWeek1.getTime()) / (7 * 86400000)) + 1;
+    if (targetThursday.getUTCFullYear() !== year || actualIsoWeek !== week) {
+      return { start: '', end: '', full: '', compact: '' };
+    }
     const targetSunday = new Date(targetMonday.getTime() + 6 * 86400000);
 
     const fmtFull = (d) => {
@@ -460,7 +471,8 @@
       ? Math.max(0, Math.floor(Number(totalWeeks)))
       : null;
     if (total != null && cur >= total) return cur;
-    return cur + s;
+    const next = cur + s;
+    return total != null ? Math.min(next, total) : next;
   }
 
   const api = {

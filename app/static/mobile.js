@@ -345,15 +345,14 @@
     }).join('');
 
     const pickerModel = getWeekPickerModel(currentWeek.week);
-    const activeRow = pickerModel.rows[weekIdx];
-    const countLabel = activeRow ? activeRow.countLabel : (state.showListened ? `${releases.length} 張` : '0 未聽');
+    const countLabel = pickerModel.rows[weekIdx].countLabel;
 
     host.innerHTML = `
       <div class="m-week-bar">
         <button class="m-icon-btn" type="button" data-action="prev-week" ${weekIdx >= state.weeks.length - 1 ? 'disabled' : ''} aria-label="上一週">‹</button>
         <button class="m-week-trigger" type="button" data-action="open-week-sheet" ${pickerModel.canOpen ? '' : 'disabled'} aria-haspopup="dialog" aria-label="選擇 ISO Week">
           <span>${esc(currentWeek.week)}</span>
-          <span class="m-count-chip">${countLabel}</span>
+          <span class="m-count-chip">${esc(countLabel)}</span>
           ${pickerModel.canOpen ? '<span class="m-week-chevron" aria-hidden="true">▾</span>' : ''}
         </button>
         <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週">›</button>
@@ -378,16 +377,30 @@
     if (!el('m-week-sheet-scrim').classList.contains('hidden')) renderWeekSheet();
   }
 
+  function updateWeekSheetFooter(model) {
+    const footerEl = el('m-week-sheet-footer');
+    const loadMoreBtn = el('m-week-sheet-load-more');
+    if (!footerEl || !loadMoreBtn) return;
+    footerEl.classList.toggle('hidden', !model.hasMore);
+    if (model.hasMore) {
+      loadMoreBtn.disabled = state.isLoading;
+      loadMoreBtn.textContent = state.isLoading
+        ? '載入中…'
+        : `載入更早週次（尚有 ${model.remainingWeeks} 週）`;
+    }
+  }
+
   function renderWeekSheet() {
     const listEl = el('m-week-sheet-list');
     if (!listEl) return;
+    const prevScrollTop = listEl.scrollTop;
     const model = getWeekPickerModel();
     listEl.innerHTML = model.rows.map((row) => `
       <button class="m-week-row ${row.isSelected ? 'is-selected' : ''}" type="button" data-action="select-week" data-week="${esc(row.week)}">
         <div class="m-week-row-main">
           <span class="m-week-row-code">
             <span>${esc(row.week)}</span>
-            ${row.isPlayingWeek ? '<span class="m-week-playing-dot" title="播放中" aria-label="播放中">▸</span>' : ''}
+            ${row.isPlayingWeek ? '<span class="m-week-playing-indicator" title="播放中" aria-label="播放中">▸</span>' : ''}
           </span>
           <span class="m-week-row-range">${esc(row.dateRange)}</span>
         </div>
@@ -397,17 +410,8 @@
         </div>
       </button>
     `).join('');
-    const footerEl = el('m-week-sheet-footer');
-    const loadMoreBtn = el('m-week-sheet-load-more');
-    if (footerEl && loadMoreBtn) {
-      footerEl.classList.toggle('hidden', !model.hasMore);
-      if (model.hasMore) {
-        loadMoreBtn.disabled = state.isLoading;
-        loadMoreBtn.textContent = state.isLoading
-          ? '載入中…'
-          : `載入更早週次（尚有 ${model.remainingWeeks} 週）`;
-      }
-    }
+    listEl.scrollTop = prevScrollTop;
+    updateWeekSheetFooter(model);
   }
 
   async function loadMoreWeeks() {
@@ -420,15 +424,18 @@
     if (nextLimit === prevLimit) return;
     state.limitWeeks = nextLimit;
     state.isLoading = true;
-    renderWeekSheet();
+    updateWeekSheetFooter(getWeekPickerModel());
+    let loaded = false;
     try {
       await loadWeekly({ preserveWeek: true });
+      loaded = true;
     } catch (_err) {
       state.limitWeeks = prevLimit;
       showRefreshError();
     } finally {
       state.isLoading = false;
-      renderWeekSheet();
+      if (loaded) renderWeekSheet();
+      else updateWeekSheetFooter(getWeekPickerModel());
     }
   }
 

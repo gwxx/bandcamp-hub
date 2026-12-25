@@ -1148,7 +1148,7 @@ html, body {
   flex-shrink: 0;
 }
 
-.m-week-playing-dot {
+.m-week-playing-indicator {
   color: var(--cyan-300);
   font-size: 11px;
 }

@@ -43,7 +43,7 @@ Turn the **ISO Week** label at the center of the **Mobile Companion** week navig
 ### UI Shell & Styling
 - Reuse the existing **Bottom Sheet** scrim, header, scrollable list, and button visual tokens used by **Playlist** curation in **Mobile Companion** so both sheets share identical dark-theme aesthetics, safe-area padding, and `max-height` scrolling behavior.
 - Convert the center week label inside the week bar into an accessible button displaying `YYYY-Www`, the count chip, and a subtle `▾` indicator; disable it and hide `▾` when the picker has at most one loaded week and no unloaded older weeks on the server.
-- Render each picker row with the **ISO Week** code, compact calendar date range (`MM/DD ~ MM/DD`), active-filter count badge (`N 未聽` or `N 張`), selected state highlight (`✓`), and an optional playing-elsewhere indicator (`▸`) when the **Active Release** belongs to a different **ISO Week**.
+- Render each picker row with the **ISO Week** code, compact calendar date range (`MM/DD ~ MM/DD`), active-filter count badge (`N 未聽` or `N 張`), selected state highlight (`✓`), and an optional playing-elsewhere indicator (`▸`) when the **Active Release** is playing from a different **ISO Week**.
 - Do not allow concurrent overlay stacking with the existing **Playlist** curation sheet or full-screen Now Playing sheet.
 
 ### Pure Helper Logic (Shared Testable Core)

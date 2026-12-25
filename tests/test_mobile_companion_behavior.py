@@ -295,6 +295,9 @@ const core = require('./app/static/mobile_core.js');
 
 const w52 = core.getIsoWeekRange('2026-W52');
 const w01 = core.getIsoWeekRange('2026-W01');
+const w53Valid = core.getIsoWeekRange('2020-W53');
+const w53Invalid = core.getIsoWeekRange('2025-W53');
+const trailingGarbage = core.getIsoWeekRange('2026-W1abc');
 const bad = core.getIsoWeekRange('invalid');
 const empty = core.getIsoWeekRange('');
 
@@ -339,7 +342,7 @@ const multiAll = core.buildWeekPickerModel(
   }
 );
 
-console.log(JSON.stringify({ w52, w01, bad, empty, singleNoMore, singleWithMore, multiUnlistened, multiAll }));
+console.log(JSON.stringify({ w52, w01, w53Valid, w53Invalid, trailingGarbage, bad, empty, singleNoMore, singleWithMore, multiUnlistened, multiAll }));
 """
         out = run_node(script)
         self.assertEqual(out["w52"], {
@@ -355,18 +358,30 @@ console.log(JSON.stringify({ w52, w01, bad, empty, singleNoMore, singleWithMore,
             "full": "2025-12-29 ~ 2026-01-04",
             "compact": "12/29 ~ 01/04",
         })
+        self.assertEqual(out["w53Valid"], {
+            "start": "2020-12-28",
+            "end": "2021-01-03",
+            "full": "2020-12-28 ~ 2021-01-03",
+            "compact": "12/28 ~ 01/03",
+        })
+        self.assertEqual(out["w53Invalid"]["compact"], "")
+        self.assertEqual(out["trailingGarbage"]["compact"], "")
         self.assertEqual(out["bad"]["compact"], "")
         self.assertEqual(out["empty"]["compact"], "")
 
         self.assertFalse(out["singleNoMore"]["canOpen"])
+        self.assertFalse(out["singleNoMore"]["hasMore"])
         self.assertTrue(out["singleWithMore"]["canOpen"])
+        self.assertTrue(out["singleWithMore"]["hasMore"])
         self.assertEqual(out["singleWithMore"]["remainingWeeks"], 4)
 
         rows = out["multiUnlistened"]["rows"]
         self.assertTrue(out["multiUnlistened"]["canOpen"])
+        self.assertFalse(out["multiUnlistened"]["hasMore"])
         self.assertEqual(rows[0]["countLabel"], "1 未聽")
         self.assertTrue(rows[0]["isSelected"])
         self.assertFalse(rows[0]["isPlayingWeek"])
+        self.assertFalse(rows[1]["isPlayingWeek"])
         self.assertEqual(rows[2]["countLabel"], "2 未聽")
         self.assertFalse(rows[2]["isSelected"])
         self.assertTrue(rows[2]["isPlayingWeek"])
@@ -408,9 +423,9 @@ console.log(JSON.stringify({
         out = run_node(script)
         self.assertEqual(out["step"], 16)
         self.assertEqual(out["inc1"], 32)
-        self.assertEqual(out["inc2"], 48)
+        self.assertEqual(out["inc2"], 40)
         self.assertEqual(out["incDone"], 40)
-        self.assertEqual(out["incInvalid"], 32)
+        self.assertEqual(out["incInvalid"], 25)
 
         html = (ROOT / "app" / "templates" / "mobile.html").read_text(encoding="utf-8")
         src = MOBILE_JS.read_text(encoding="utf-8")
@@ -422,6 +437,211 @@ console.log(JSON.stringify({
         self.assertIn("載入中…", src)
         self.assertIn("prevLimit", src)
         self.assertIn("syncWeekSheetIfOpen", src)
+
+    def test_mobile_js_week_picker_orchestration_behavior(self):
+        script = r"""
+const fs = require('fs');
+const vm = require('vm');
+const core = require('./app/static/mobile_core.js');
+const src = fs.readFileSync('./app/static/mobile.js', 'utf8');
+
+function makeClassList(initial = []) {
+  const set = new Set(initial);
+  return {
+    add: (...cs) => cs.forEach((c) => set.add(c)),
+    remove: (...cs) => cs.forEach((c) => set.delete(c)),
+    toggle: (c, force) => {
+      const next = force !== undefined ? Boolean(force) : !set.has(c);
+      if (next) set.add(c); else set.delete(c);
+      return next;
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
+function makeEl(id, hidden = false) {
+  const listeners = {};
+  return {
+    id,
+    innerHTML: '',
+    textContent: '',
+    disabled: false,
+    scrollTop: 0,
+    style: {},
+    classList: makeClassList(hidden ? ['hidden'] : []),
+    attributes: {},
+    setAttribute(k, v) { this.attributes[k] = String(v); },
+    addEventListener(evt, fn) { (listeners[evt] ||= []).push(fn); },
+    dispatch(evt, eventObj) { (listeners[evt] || []).forEach((fn) => fn(eventObj || {})); },
+    querySelector(sel) {
+      if (sel === '.m-week-row.is-selected') return { scrollIntoView(opts) { this._scrolled = opts; } };
+      return null;
+    },
+    closest() { return null; },
+    removeAttribute() {},
+    paused: false,
+    play() { this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; this._pauseCalls = (this._pauseCalls || 0) + 1; },
+  };
+}
+
+const hiddenIds = new Set(['m-now-playing', 'm-sheet-scrim', 'm-week-sheet-scrim', 'm-week-sheet-footer', 'm-toast', 'm-error-bar', 'm-mini-player', 'm-playlists-view']);
+const els = new Map();
+const getEl = (id) => {
+  if (!els.has(id)) els.set(id, makeEl(id, hiddenIds.has(id)));
+  return els.get(id);
+};
+
+const fetchCalls = [];
+let nextFail = false;
+let mockTotalWeeks = 24;
+const weeksData = [
+  { week: '2026-W52', releases: [{ id: 1, title: 'R1', is_listened: 0, tracks: [{ title: 'T1', stream_url: 'https://a' }] }] },
+  { week: '2026-W51', releases: [{ id: 2, title: 'R2', is_listened: 0, tracks: [{ title: 'T2', stream_url: 'https://b' }] }] },
+];
+
+const sandbox = {
+  window: { MobileCore: core, addEventListener() {} },
+  navigator: {},
+  document: {
+    visibilityState: 'visible',
+    getElementById: getEl,
+    addEventListener() {},
+  },
+  fetch: async (url) => {
+    fetchCalls.push(url);
+    if (nextFail) throw new Error('network down');
+    if (url.startsWith('/api/playlists')) {
+      return { ok: true, json: async () => ({ playlists: [], uncategorized_playlist_id: 1, total_starred_tracks: 0 }) };
+    }
+    const m = /limit_weeks=(\d+)/.exec(url);
+    const lim = m ? Number(m[1]) : 16;
+    const isAll = url.includes('filter=all');
+    const weeks = isAll
+      ? [...weeksData, { week: '2026-W50', releases: [{ id: 3, title: 'R3', is_listened: 1, tracks: [] }] }]
+      : weeksData;
+    return {
+      ok: true,
+      json: async () => ({
+        weeks,
+        total_weeks: lim >= 24 ? weeks.length : mockTotalWeeks,
+        displayed_weeks: weeks.length,
+        uncategorized_playlist_id: 1,
+      }),
+    };
+  },
+  setTimeout,
+  clearTimeout,
+  console,
+};
+
+vm.runInNewContext(src, sandbox);
+
+(async () => {
+  await new Promise((r) => setTimeout(r, 20));
+  const initialUrl = fetchCalls.find((u) => u.startsWith('/api/releases'));
+
+  // 1. Mutual exclusion: opening week sheet blocked when Now Playing is open
+  getEl('m-now-playing').classList.remove('hidden');
+  getEl('m-content').dispatch('click', {
+    target: { closest: (s) => (s === '[data-action]' ? { dataset: { action: 'open-week-sheet' } } : null) },
+  });
+  const blockedByNowPlaying = getEl('m-week-sheet-scrim').classList.contains('hidden');
+
+  // 2. Open week sheet cleanly when overlays are closed
+  getEl('m-now-playing').classList.add('hidden');
+  getEl('m-content').dispatch('click', {
+    target: { closest: (s) => (s === '[data-action]' ? { dataset: { action: 'open-week-sheet' } } : null) },
+  });
+  const opened = !getEl('m-week-sheet-scrim').classList.contains('hidden');
+
+  // 3. Mini-player click is blocked while week sheet is open
+  getEl('m-mini-open').dispatch('click', { target: { closest: () => null } });
+  const miniBlockedBySheet = getEl('m-now-playing').classList.contains('hidden');
+
+  // 4. Selecting a different week closes sheet, scrolls content to 0, never pauses audio
+  getEl('m-content').scrollTop = 420;
+  getEl('m-week-sheet-list').dispatch('click', {
+    target: { closest: () => ({ dataset: { week: '2026-W51' } }) },
+  });
+  const switched = {
+    sheetHidden: getEl('m-week-sheet-scrim').classList.contains('hidden'),
+    scrollTop: getEl('m-content').scrollTop,
+    pauseCalls: getEl('m-audio')._pauseCalls || 0,
+    showsW51: getEl('m-weekly-view').innerHTML.includes('2026-W51'),
+  };
+
+  // 5. Re-selecting same week closes sheet without resetting scrollTop
+  getEl('m-content').dispatch('click', {
+    target: { closest: (s) => (s === '[data-action]' ? { dataset: { action: 'open-week-sheet' } } : null) },
+  });
+  getEl('m-content').scrollTop = 250;
+  getEl('m-week-sheet-list').dispatch('click', {
+    target: { closest: () => ({ dataset: { week: '2026-W51' } }) },
+  });
+  const sameWeekScrollPreserved = getEl('m-content').scrollTop;
+
+  // 6. Toggling 顯示已聽 preserves selectedWeek (2026-W51)
+  getEl('m-toggle-listened').dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  const preservedAfterToggle = getEl('m-weekly-view').innerHTML.includes('2026-W51');
+
+  // 7. loadMoreWeeks failure shows error toast and rolls back limit_weeks to 16
+  getEl('m-content').dispatch('click', {
+    target: { closest: (s) => (s === '[data-action]' ? { dataset: { action: 'open-week-sheet' } } : null) },
+  });
+  getEl('m-week-sheet-list').scrollTop = 180;
+  nextFail = true;
+  getEl('m-week-sheet-load-more').dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  const failedState = {
+    toastError: getEl('m-toast').classList.contains('is-error'),
+    scrollTop: getEl('m-week-sheet-list').scrollTop,
+    stillHasW51: getEl('m-weekly-view').innerHTML.includes('2026-W51'),
+  };
+
+  // 8. Retry loadMoreWeeks succeeds with rolled-back 16 -> 24 (clamped to total_weeks)
+  nextFail = false;
+  getEl('m-week-sheet-load-more').dispatch('click');
+  await new Promise((r) => setTimeout(r, 20));
+  const releaseUrls = fetchCalls.filter((u) => u.startsWith('/api/releases'));
+  const lastUrl = releaseUrls[releaseUrls.length - 1];
+  const footerHiddenWhenDone = getEl('m-week-sheet-footer').classList.contains('hidden');
+
+  console.log(JSON.stringify({
+    initialUrl,
+    blockedByNowPlaying,
+    opened,
+    miniBlockedBySheet,
+    switched,
+    sameWeekScrollPreserved,
+    preservedAfterToggle,
+    failedState,
+    lastUrl,
+    footerHiddenWhenDone,
+  }));
+})();
+"""
+        out = run_node(script)
+        self.assertIn("limit_weeks=16", out["initialUrl"])
+        self.assertTrue(out["blockedByNowPlaying"])
+        self.assertTrue(out["opened"])
+        self.assertTrue(out["miniBlockedBySheet"])
+        self.assertEqual(out["switched"], {
+            "sheetHidden": True,
+            "scrollTop": 0,
+            "pauseCalls": 0,
+            "showsW51": True,
+        })
+        self.assertEqual(out["sameWeekScrollPreserved"], 250)
+        self.assertTrue(out["preservedAfterToggle"])
+        self.assertEqual(out["failedState"], {
+            "toastError": True,
+            "scrollTop": 180,
+            "stillHasW51": True,
+        })
+        self.assertIn("limit_weeks=24", out["lastUrl"])
+        self.assertTrue(out["footerHiddenWhenDone"])
 
 
 if __name__ == "__main__":
