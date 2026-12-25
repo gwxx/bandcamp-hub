@@ -276,6 +276,342 @@ class TestSyncPipeline(unittest.TestCase):
             except Exception:
                 pass
 
+    def test_legacy_sync_watermark_missing_updated_at_migrates_and_advances_incremental_query(self):
+        """Reproduces live pre-v2.1.0 sync_watermark schema (missing updated_at): init_db() migrates idempotently and routine sync transitions from newer_than:30d to after:<watermark>."""
+        import asyncio
+        import gc
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.services.sync_pipeline import run_sync_pipeline
+
+        tmp = tempfile.TemporaryDirectory()
+        db_path = Path(tmp.name) / "legacy_pre_v2_1.db"
+        try:
+            conn = sqlite3.connect(db_path)
+            try:
+                conn.executescript(
+                    """
+                    CREATE TABLE releases (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        url TEXT UNIQUE NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        cover_image_url TEXT,
+                        entity_type TEXT DEFAULT 'album',
+                        entity_id TEXT,
+                        stream_url TEXT,
+                        tracks_json TEXT,
+                        bpm REAL,
+                        key TEXT,
+                        iso_week TEXT NOT NULL,
+                        is_listened INTEGER DEFAULT 0,
+                        is_starred INTEGER DEFAULT 0,
+                        first_synced_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE sync_watermark (
+                        id INTEGER PRIMARY KEY,
+                        last_successful_sync TIMESTAMP,
+                        last_sync_count INTEGER DEFAULT 0,
+                        sync_status TEXT NOT NULL DEFAULT 'idle'
+                    );
+                    """
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            with patch("app.database.DB_PATH", db_path), patch("app.services.sync_pipeline.DB_PATH", db_path):
+                from app.database import get_db_connection, init_db
+                init_db()
+                init_db()
+
+                with get_db_connection() as upgraded:
+                    wm_cols = {
+                        row[1]
+                        for row in upgraded.execute("PRAGMA table_info(sync_watermark);").fetchall()
+                    }
+                self.assertTrue({"id", "last_successful_sync", "updated_at", "last_sync_count", "sync_status"}.issubset(wm_cols))
+
+                observed_queries: list[str] = []
+                scraped_meta = {
+                    "url": "https://mollonobass.bandcamp.com/album/seeds-of-tomorrow-part-1",
+                    "title": "Seeds of Tomorrow Part 1",
+                    "artist": "Mollono.Bass",
+                    "cover_image_url": "",
+                    "entity_type": "album",
+                    "entity_id": "7701",
+                    "stream_url": "https://stream.test/1.mp3",
+                    "tracks_json": json.dumps([
+                        {"track_num": 1, "title": "Tomorrow", "duration": 320, "stream_url": "https://stream.test/1.mp3"}
+                    ]),
+                }
+
+                def fake_fetch_first(_svc, q, _cap):
+                    observed_queries.append(q)
+                    return [{"id": "msg_1"}]
+
+                def fake_fetch_second(_svc, q, _cap):
+                    observed_queries.append(q)
+                    return []
+
+                fake_service = MagicMock()
+                fake_service.users().messages().get().execute.return_value = {
+                    "internalDate": str(int(datetime(2026, 12, 24, 13, 0, tzinfo=timezone.utc).timestamp() * 1000)),
+                    "payload": {},
+                }
+
+                async def _run_two_cycles():
+                    first_events = []
+                    with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                         patch("app.services.sync_pipeline.fetch_messages_paginated", side_effect=fake_fetch_first), \
+                         patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://mollonobass.bandcamp.com/album/seeds-of-tomorrow-part-1">release</a>'), \
+                         patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=scraped_meta):
+                        async for raw in run_sync_pipeline(force_rescan=False, limit=20):
+                            if raw.startswith("data: "):
+                                first_events.append(json.loads(raw[6:].strip()))
+
+                    second_events = []
+                    with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                         patch("app.services.sync_pipeline.fetch_messages_paginated", side_effect=fake_fetch_second):
+                        async for raw in run_sync_pipeline(force_rescan=False, limit=20):
+                            if raw.startswith("data: "):
+                                second_events.append(json.loads(raw[6:].strip()))
+                    return first_events, second_events
+
+                first_evts, second_evts = asyncio.run(_run_two_cycles())
+
+                first_complete = next(e for e in first_evts if e.get("status") == "complete")
+                self.assertEqual(first_complete["added"], 1)
+                self.assertEqual(first_complete["warnings"], [])
+                self.assertEqual(first_complete["warning_codes"], [])
+
+                with get_db_connection() as conn:
+                    wm_row = conn.execute(
+                        "SELECT last_successful_sync, updated_at, sync_status FROM sync_watermark WHERE id = 1;"
+                    ).fetchone()
+                self.assertIsNotNone(wm_row)
+                self.assertTrue(str(wm_row["last_successful_sync"]).isdigit())
+                self.assertTrue(bool(str(wm_row["updated_at"]).strip()))
+                self.assertEqual(wm_row["sync_status"], "idle")
+
+                self.assertEqual(len(observed_queries), 2)
+                self.assertIn("newer_than:30d", observed_queries[0])
+                self.assertNotIn("after:", observed_queries[0])
+                self.assertIn(f"after:{wm_row['last_successful_sync']}", observed_queries[1])
+                self.assertNotIn("newer_than:30d", observed_queries[1])
+                second_complete = next(e for e in second_evts if e.get("status") == "complete")
+                self.assertEqual(second_complete["warnings"], [])
+        finally:
+            gc.collect()
+            try:
+                tmp.cleanup()
+            except Exception:
+                pass
+
+    def test_legacy_last_synced_timestamp_and_iso_string_watermarks_backfill_and_self_heal(self):
+        """Legacy last_synced_timestamp and ISO datetime strings normalize into Unix epoch queries, and runtime sync self-heals even without prior init_db()."""
+        import asyncio
+        import gc
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.services.sync_pipeline import run_sync_pipeline
+
+        tmp = tempfile.TemporaryDirectory()
+        db_legacy_ts = Path(tmp.name) / "legacy_synced_ts.db"
+        db_uninit_iso = Path(tmp.name) / "uninit_iso_wm.db"
+        try:
+            # Case A: Legacy `last_synced_timestamp` table upgraded via init_db()
+            conn_a = sqlite3.connect(db_legacy_ts)
+            try:
+                conn_a.execute("CREATE TABLE sync_watermark (id INTEGER PRIMARY KEY CHECK (id = 1), last_synced_timestamp INTEGER);")
+                conn_a.execute("INSERT INTO sync_watermark (id, last_synced_timestamp) VALUES (1, 1732579200);")
+                conn_a.commit()
+            finally:
+                conn_a.close()
+
+            with patch("app.database.DB_PATH", db_legacy_ts), patch("app.services.sync_pipeline.DB_PATH", db_legacy_ts):
+                from app.database import init_db
+                init_db()
+                captured_a: list[str] = []
+                with patch("app.services.sync_pipeline.build_gmail_service", return_value=MagicMock()), \
+                     patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                     patch("app.services.sync_pipeline.fetch_messages_paginated", side_effect=lambda _s, q, _c: (captured_a.append(q) or [])):
+                    async def _run_a():
+                        async for _ in run_sync_pipeline(force_rescan=False, limit=10):
+                            pass
+                    asyncio.run(_run_a())
+                self.assertEqual(len(captured_a), 1)
+                self.assertIn("after:1732579200", captured_a[0])
+
+            # Case B: Uninitialized DB missing updated_at and storing an ISO timestamp string self-heals at runtime
+            iso_dt = "2026-12-20T08:30:00Z"
+            expected_epoch = str(int(datetime(2026, 12, 20, 8, 30, tzinfo=timezone.utc).timestamp()))
+            conn_b = sqlite3.connect(db_uninit_iso)
+            try:
+                conn_b.executescript(
+                    """
+                    CREATE TABLE releases (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        url TEXT UNIQUE NOT NULL,
+                        title TEXT NOT NULL,
+                        artist TEXT NOT NULL,
+                        cover_image_url TEXT,
+                        entity_type TEXT DEFAULT 'album',
+                        entity_id TEXT,
+                        stream_url TEXT,
+                        tracks_json TEXT,
+                        bpm REAL,
+                        key TEXT,
+                        iso_week TEXT NOT NULL,
+                        release_date TEXT,
+                        is_listened INTEGER DEFAULT 0,
+                        is_starred INTEGER DEFAULT 0,
+                        source TEXT NOT NULL DEFAULT 'Mail',
+                        first_synced_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    );
+                    CREATE TABLE sync_watermark (
+                        id INTEGER PRIMARY KEY,
+                        last_successful_sync TIMESTAMP
+                    );
+                    """
+                )
+                conn_b.execute("INSERT INTO sync_watermark (id, last_successful_sync) VALUES (1, ?);", (iso_dt,))
+                conn_b.commit()
+            finally:
+                conn_b.close()
+
+            with patch("app.database.DB_PATH", db_uninit_iso), patch("app.services.sync_pipeline.DB_PATH", db_uninit_iso):
+                from app.database import get_db_connection
+                captured_b: list[str] = []
+                fake_service = MagicMock()
+                fake_service.users().messages().get().execute.return_value = {
+                    "internalDate": str(int(datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc).timestamp() * 1000)),
+                    "payload": {},
+                }
+                async def _run_b():
+                    evts = []
+                    with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                         patch("app.services.sync_pipeline.fetch_messages_paginated", side_effect=lambda _s, q, _c: (captured_b.append(q) or [{"id": "m_iso"}])), \
+                         patch("app.services.sync_pipeline.extract_email_html", return_value=""), \
+                         patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=None):
+                        async for raw in run_sync_pipeline(force_rescan=False, limit=10):
+                            if raw.startswith("data: "):
+                                evts.append(json.loads(raw[6:].strip()))
+                    return evts
+
+                evts_b = asyncio.run(_run_b())
+                self.assertIn(f"after:{expected_epoch}", captured_b[0])
+                comp_b = next(e for e in evts_b if e.get("status") == "complete")
+                self.assertEqual(comp_b["warnings"], [])
+                with get_db_connection() as conn:
+                    wm_b = conn.execute("SELECT last_successful_sync, updated_at FROM sync_watermark WHERE id = 1;").fetchone()
+                self.assertTrue(str(wm_b["last_successful_sync"]).isdigit())
+                self.assertNotEqual(str(wm_b["updated_at"]).strip(), "")
+        finally:
+            gc.collect()
+            try:
+                tmp.cleanup()
+            except Exception:
+                pass
+
+    def test_persistent_watermark_sqlite_error_is_isolated_from_gmail_auth_and_preserves_added_count(self):
+        """Local SQLite watermark failure (even containing '401') never logs 'Gmail API 查詢異常', never revokes OAuth token, and preserves single-source added counts & cap notice."""
+        import asyncio
+        import gc
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from app.services.sync_pipeline import run_sync_pipeline
+
+        tmp = tempfile.TemporaryDirectory()
+        db_path = Path(tmp.name) / "watermark_trigger_fail.db"
+        try:
+            with patch("app.database.DB_PATH", db_path), patch("app.services.sync_pipeline.DB_PATH", db_path):
+                from app.database import get_db_connection, init_db
+                init_db()
+                with get_db_connection() as conn:
+                    conn.execute(
+                        """
+                        CREATE TRIGGER block_watermark_write
+                        BEFORE INSERT ON sync_watermark
+                        BEGIN
+                            SELECT RAISE(ABORT, 'SQLite error 401: watermark write blocked');
+                        END;
+                        """
+                    )
+                    conn.commit()
+
+                fake_service = MagicMock()
+                fake_service.users().messages().get().execute.return_value = {
+                    "internalDate": str(int(datetime(2026, 12, 24, 18, 0, tzinfo=timezone.utc).timestamp() * 1000)),
+                    "payload": {},
+                }
+                scraped_meta = {
+                    "url": "https://artist.bandcamp.com/album/preserved-release",
+                    "title": "Preserved Release",
+                    "artist": "Test Artist",
+                    "cover_image_url": "",
+                    "entity_type": "album",
+                    "entity_id": "8801",
+                    "stream_url": "https://stream.test/p1.mp3",
+                    "tracks_json": json.dumps([
+                        {"track_num": 1, "title": "Track 1", "duration": 210, "stream_url": "https://stream.test/p1.mp3"}
+                    ]),
+                }
+
+                async def _run():
+                    evts = []
+                    with patch("app.services.sync_pipeline.build_gmail_service", return_value=fake_service), \
+                         patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                         patch("app.services.sync_pipeline.disconnect_account") as mock_disconnect, \
+                         patch("app.services.sync_pipeline.logger") as mock_logger, \
+                         patch("app.services.sync_pipeline.fetch_messages_paginated", return_value=[{"id": "m1"}]), \
+                         patch("app.services.sync_pipeline.extract_email_html", return_value='<a href="https://artist.bandcamp.com/album/preserved-release">ep</a>'), \
+                         patch("app.services.sync_pipeline.scrape_bandcamp_metadata", return_value=scraped_meta):
+                        async for raw in run_sync_pipeline(force_rescan=False, limit=1):
+                            if raw.startswith("data: "):
+                                evts.append(json.loads(raw[6:].strip()))
+                        return evts, mock_disconnect, mock_logger
+
+                events, mock_disconnect, mock_logger = asyncio.run(_run())
+
+                mock_disconnect.assert_not_called()
+                logged_errors = [str(c.args[0]) for c in mock_logger.error.call_args_list if c.args]
+                self.assertTrue(any("Sync Watermark 寫入異常" in msg for msg in logged_errors))
+                self.assertFalse(any("Gmail API 查詢異常" in msg for msg in logged_errors))
+
+                statuses = [e.get("status") for e in events]
+                self.assertIn("complete", statuses)
+                self.assertNotIn("error", statuses)
+                self.assertNotIn("auth_expired", statuses)
+
+                complete_evt = next(e for e in events if e.get("status") == "complete")
+                self.assertEqual(complete_evt["added"], 1)
+                self.assertIn("sync_watermark_error", complete_evt["warning_codes"])
+                self.assertIn("已達單次上限 1 封", complete_evt["message"])
+
+                with get_db_connection() as conn:
+                    rel_count = conn.execute("SELECT COUNT(*) FROM releases;").fetchone()[0]
+                self.assertEqual(rel_count, 1)
+        finally:
+            gc.collect()
+            try:
+                tmp.cleanup()
+            except Exception:
+                pass
+
     from contextlib import contextmanager
     @contextmanager
     def _mock_sync_pipeline(self, messages=None):

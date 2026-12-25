@@ -1,6 +1,6 @@
 import json
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timezone
 from app.config import DB_PATH, DATA_DIR, logger
 from app.services.bandcamp_url_utils import (
     canonicalize_bandcamp_url,
@@ -24,6 +24,76 @@ def normalize_playlist_name(raw_name: str | None) -> tuple[str, str]:
 
 def normalize_release_source(source: str | None) -> str:
     return source if source in ALLOWED_RELEASE_SOURCES else "Mail"
+
+
+def normalize_sync_watermark(raw_val) -> str | None:
+    """Normalize a stored Sync Watermark value into a positive Unix timestamp string, or None."""
+    if raw_val is None or isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, (int, float)):
+        ts = int(raw_val)
+        return str(ts) if ts > 0 else None
+    if not isinstance(raw_val, str):
+        return None
+    text = raw_val.strip()
+    if not text:
+        return None
+    if text.isdigit():
+        ts = int(text)
+        return str(ts) if ts > 0 else None
+    try:
+        iso_text = text[:-1] + "+00:00" if text.endswith("Z") else text
+        dt = datetime.fromisoformat(iso_text)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        ts = int(dt.timestamp())
+        return str(ts) if ts > 0 else None
+    except ValueError:
+        return None
+
+
+def ensure_sync_watermark_schema(conn) -> None:
+    """Idempotently ensure sync_watermark exists with last_successful_sync and updated_at columns (ADR-0003)."""
+    conn.execute("""
+    CREATE TABLE IF NOT EXISTS sync_watermark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_successful_sync TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+    cur = conn.cursor()
+    cur.execute("PRAGMA table_info(sync_watermark);")
+    wm_columns = [row[1] for row in cur.fetchall()]
+    if "last_successful_sync" not in wm_columns:
+        conn.execute("ALTER TABLE sync_watermark ADD COLUMN last_successful_sync TEXT NOT NULL DEFAULT '';")
+        logger.info("自動補齊 sync_watermark 資料庫欄位: last_successful_sync")
+    if "last_synced_timestamp" in wm_columns:
+        conn.execute(
+            """
+            UPDATE sync_watermark
+            SET last_successful_sync = CAST(last_synced_timestamp AS TEXT)
+            WHERE (last_successful_sync IS NULL OR TRIM(CAST(last_successful_sync AS TEXT)) = '')
+              AND last_synced_timestamp IS NOT NULL;
+            """
+        )
+    if "updated_at" not in wm_columns:
+        conn.execute("ALTER TABLE sync_watermark ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';")
+        logger.info("自動補齊 sync_watermark 資料庫欄位: updated_at")
+
+    rows = conn.execute("SELECT id, last_successful_sync, updated_at FROM sync_watermark;").fetchall()
+    now_iso = datetime.now(timezone.utc).isoformat()
+    for row in rows:
+        raw_sync = row["last_successful_sync"]
+        norm_sync = normalize_sync_watermark(raw_sync)
+        target_sync = norm_sync if norm_sync is not None else ""
+        raw_updated = str(row["updated_at"] or "").strip()
+        target_updated = raw_updated or (now_iso if target_sync else "")
+        if str(raw_sync if raw_sync is not None else "") != target_sync or raw_updated != target_updated:
+            conn.execute(
+                "UPDATE sync_watermark SET last_successful_sync = ?, updated_at = ? WHERE id = ?;",
+                (target_sync, target_updated, row["id"]),
+            )
+    conn.commit()
 
 
 def parse_tracks_list(tracks_json: str | None) -> list[dict]:
@@ -283,6 +353,7 @@ def init_db():
                 conn.execute(f"ALTER TABLE playlists ADD COLUMN {col} {col_def};")
                 logger.info(f"自動補齊 playlists 資料庫欄位: {col}")
         conn.commit()
+        ensure_sync_watermark_schema(conn)
         migrate_legacy_release_stars(conn)
         ensure_uncategorized_playlist(conn)
         initialize_custom_playlist_positions(conn)

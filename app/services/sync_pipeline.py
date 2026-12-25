@@ -1,10 +1,16 @@
 import json
 import base64
 import asyncio
+import sqlite3
 from datetime import datetime, timezone
 from bs4 import BeautifulSoup
 from app.config import DB_PATH, logger  # noqa: F401 (DB_PATH patched by test fixtures)
-from app.database import get_db_connection, upsert_release_preserving_state
+from app.database import (
+    ensure_sync_watermark_schema,
+    get_db_connection,
+    normalize_sync_watermark,
+    upsert_release_preserving_state,
+)
 from app.services.gmail_service import build_gmail_service, disconnect_account
 from app.services import bandcamp_auth_service
 from app.services import bandcamp_feed_service
@@ -91,25 +97,47 @@ async def run_sync_pipeline(
         # Phase 1: Isolated Gmail Notification Sync
         if gmail_service is not None:
             yield f"data: {json.dumps({'status': 'start', 'source': 'Mail', 'message': '正在連線 Gmail 查詢發行通知...'})}\n\n"
+            query = 'from:(Bandcamp OR "noreply@bandcamp.com") ("New Release" OR "released" OR "out now" OR "pre-order") -merch -"t-shirt" -receipt -purchased -community -ticket -campaign'
+            watermark = None
+            if not force_rescan:
+                try:
+                    with get_db_connection() as conn:
+                        cur = conn.cursor()
+                        cur.execute("SELECT last_successful_sync FROM sync_watermark WHERE id = 1;")
+                        row = cur.fetchone()
+                        watermark = normalize_sync_watermark(row[0]) if row else None
+                except sqlite3.OperationalError:
+                    try:
+                        with get_db_connection() as conn:
+                            ensure_sync_watermark_schema(conn)
+                            cur = conn.cursor()
+                            cur.execute("SELECT last_successful_sync FROM sync_watermark WHERE id = 1;")
+                            row = cur.fetchone()
+                            watermark = normalize_sync_watermark(row[0]) if row else None
+                    except sqlite3.Error as db_err:
+                        logger.error(f"Sync Watermark 讀取異常，退回 30 天查詢視窗: {db_err}")
+                        warning_codes.append("sync_watermark_error")
+                        warnings.append(f"同步水位線讀取失敗（已退回 30 天視窗）: {db_err}")
+                except sqlite3.Error as db_err:
+                    logger.error(f"Sync Watermark 讀取異常，退回 30 天查詢視窗: {db_err}")
+                    warning_codes.append("sync_watermark_error")
+                    warnings.append(f"同步水位線讀取失敗（已退回 30 天視窗）: {db_err}")
+
+            if watermark:
+                query += f" after:{watermark}"
+            else:
+                query += " newer_than:30d"
+
+            total_msgs = 0
+            now_iso = datetime.now(timezone.utc).isoformat()
+            mail_query_succeeded = False
             try:
-                query = 'from:(Bandcamp OR "noreply@bandcamp.com") ("New Release" OR "released" OR "out now" OR "pre-order") -merch -"t-shirt" -receipt -purchased -community -ticket -campaign'
-                with get_db_connection() as conn:
-                    cur = conn.cursor()
-                    cur.execute("SELECT last_successful_sync FROM sync_watermark WHERE id = 1;")
-                    row = cur.fetchone()
-                    watermark = row[0] if (row and not force_rescan) else None
-
-                if watermark:
-                    query += f" after:{watermark}"
-                else:
-                    query += " newer_than:30d"
-
                 messages = await asyncio.to_thread(fetch_messages_paginated, gmail_service, query, effective_limit)
+                mail_query_succeeded = True
                 total_msgs = len(messages)
                 yield f"data: {json.dumps({'status': 'progress', 'source': 'Mail', 'current': 0, 'total': total_msgs, 'message': f'發現 {total_msgs} 封候選通知信件'})}\n\n"
 
                 if total_msgs > 0:
-                    now_iso = datetime.now(timezone.utc).isoformat()
                     for idx, msg_meta in enumerate(messages, 1):
                         try:
                             mid = msg_meta["id"]
@@ -151,22 +179,6 @@ async def run_sync_pipeline(
                             logger.error(f"信件 {msg_meta['id']} 處理異常: {ex}")
 
                         yield f"data: {json.dumps({'status': 'progress', 'source': 'Mail', 'current': idx, 'total': total_msgs, 'message': f'正在處理第 {idx}/{total_msgs} 封信件...'})}\n\n"
-
-                    new_watermark = str(int(datetime.now(timezone.utc).timestamp()))
-                    with get_db_connection() as conn:
-                        conn.execute(
-                            """
-                            INSERT INTO sync_watermark (id, last_successful_sync, updated_at)
-                            VALUES (1, ?, ?)
-                            ON CONFLICT(id) DO UPDATE SET
-                                last_successful_sync = excluded.last_successful_sync,
-                                updated_at = excluded.updated_at;
-                            """,
-                            (new_watermark, now_iso),
-                        )
-                        conn.commit()
-                    if total_msgs >= effective_limit and not force_rescan:
-                        gmail_hit_cap = True
             except Exception as e:
                 logger.error(f"Gmail API 查詢異常: {e}")
                 if "invalid_grant" in str(e).lower() or "401" in str(e):
@@ -183,6 +195,31 @@ async def run_sync_pipeline(
                 warning_codes.append(mail_warn_code)
                 warnings.append(mail_warn)
                 mail_aborted = True
+
+            if mail_query_succeeded and total_msgs > 0:
+                if total_msgs >= effective_limit and not force_rescan:
+                    gmail_hit_cap = True
+                new_watermark = str(int(datetime.now(timezone.utc).timestamp()))
+                watermark_sql = """
+                    INSERT INTO sync_watermark (id, last_successful_sync, updated_at)
+                    VALUES (1, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        last_successful_sync = excluded.last_successful_sync,
+                        updated_at = excluded.updated_at;
+                """
+                try:
+                    with get_db_connection() as conn:
+                        try:
+                            conn.execute(watermark_sql, (new_watermark, now_iso))
+                            conn.commit()
+                        except sqlite3.OperationalError:
+                            ensure_sync_watermark_schema(conn)
+                            conn.execute(watermark_sql, (new_watermark, now_iso))
+                            conn.commit()
+                except sqlite3.Error as db_err:
+                    logger.error(f"Sync Watermark 寫入異常: {db_err}")
+                    warning_codes.append("sync_watermark_error")
+                    warnings.append(f"同步水位線寫入失敗: {db_err}")
 
         # Phase 2: Isolated Personal Bandcamp Feed Sync
         feed_aborted = False
