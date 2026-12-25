@@ -1073,6 +1073,94 @@ html, body {
   color: var(--rose-400);
 }
 
+.m-week-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-850);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.m-week-trigger:disabled {
+  border-color: transparent;
+  background: transparent;
+  cursor: default;
+}
+
+.m-week-chevron {
+  font-size: 11px;
+  color: var(--muted);
+  margin-left: -2px;
+}
+
+.m-week-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-800);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.m-week-row.is-selected {
+  border-color: rgba(34, 211, 238, 0.5);
+  background: rgba(6, 182, 212, 0.12);
+}
+
+.m-week-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.m-week-row-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.m-week-row-range {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.m-week-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.m-week-playing-dot {
+  color: var(--cyan-300);
+  font-size: 11px;
+}
+
+.m-week-check {
+  color: var(--cyan-300);
+  font-size: 13px;
+  font-weight: 800;
+  width: 14px;
+  text-align: center;
+}
+
 .hidden {
   display: none !important;
 }

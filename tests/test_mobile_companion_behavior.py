@@ -289,6 +289,139 @@ console.log(JSON.stringify({
         self.assertEqual(out["toastPersist"], {"text": "更新中…", "isError": False, "persist": True, "durationMs": 0, "visible": True})
         self.assertEqual(out["toastError"], {"text": "更新失敗，請稍後再試", "isError": True, "persist": False, "durationMs": 1800, "visible": True})
 
+    def test_iso_week_range_and_picker_model(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+
+const w52 = core.getIsoWeekRange('2026-W52');
+const w01 = core.getIsoWeekRange('2026-W01');
+const bad = core.getIsoWeekRange('invalid');
+const empty = core.getIsoWeekRange('');
+
+const singleNoMore = core.buildWeekPickerModel(
+  [{ week: '2026-W52', releases: [{ id: 1, is_listened: 0 }] }],
+  { selectedWeek: '2026-W52', showListened: false, totalWeeks: 1, displayedWeeks: 1 }
+);
+
+const singleWithMore = core.buildWeekPickerModel(
+  [{ week: '2026-W52', releases: [{ id: 1, is_listened: 0 }] }],
+  { selectedWeek: '2026-W52', showListened: false, totalWeeks: 5, displayedWeeks: 1 }
+);
+
+const multiUnlistened = core.buildWeekPickerModel(
+  [
+    { week: '2026-W52', releases: [{ id: 1, is_listened: 0 }, { id: 2, is_listened: 1 }] },
+    { week: '2026-W51', releases: [{ id: 3, is_listened: 0 }] },
+    { week: '2026-W50', releases: [{ id: 4, is_listened: 0 }, { id: 5, is_listened: 0 }] },
+  ],
+  {
+    selectedWeek: '2026-W52',
+    activeWeek: '2026-W50',
+    isPlaying: true,
+    showListened: false,
+    totalWeeks: 3,
+    displayedWeeks: 3,
+  }
+);
+
+const multiAll = core.buildWeekPickerModel(
+  [
+    { week: '2026-W52', releases: [{ id: 1, is_listened: 0 }, { id: 2, is_listened: 1 }] },
+    { week: '2026-W51', releases: [{ id: 3, is_listened: 1 }] },
+  ],
+  {
+    selectedWeek: '2026-W52',
+    activeWeek: '2026-W52',
+    isPlaying: true,
+    showListened: true,
+    totalWeeks: 2,
+    displayedWeeks: 2,
+  }
+);
+
+console.log(JSON.stringify({ w52, w01, bad, empty, singleNoMore, singleWithMore, multiUnlistened, multiAll }));
+"""
+        out = run_node(script)
+        self.assertEqual(out["w52"], {
+            "start": "2026-12-21",
+            "end": "2026-12-27",
+            "full": "2026-12-21 ~ 2026-12-27",
+            "compact": "12/21 ~ 12/27",
+        })
+        # Year-boundary ISO week 2026-W01 spans Dec 29, 2025 -> Jan 4, 2026
+        self.assertEqual(out["w01"], {
+            "start": "2025-12-29",
+            "end": "2026-01-04",
+            "full": "2025-12-29 ~ 2026-01-04",
+            "compact": "12/29 ~ 01/04",
+        })
+        self.assertEqual(out["bad"]["compact"], "")
+        self.assertEqual(out["empty"]["compact"], "")
+
+        self.assertFalse(out["singleNoMore"]["canOpen"])
+        self.assertTrue(out["singleWithMore"]["canOpen"])
+        self.assertEqual(out["singleWithMore"]["remainingWeeks"], 4)
+
+        rows = out["multiUnlistened"]["rows"]
+        self.assertTrue(out["multiUnlistened"]["canOpen"])
+        self.assertEqual(rows[0]["countLabel"], "1 未聽")
+        self.assertTrue(rows[0]["isSelected"])
+        self.assertFalse(rows[0]["isPlayingWeek"])
+        self.assertEqual(rows[2]["countLabel"], "2 未聽")
+        self.assertFalse(rows[2]["isSelected"])
+        self.assertTrue(rows[2]["isPlayingWeek"])
+
+        all_rows = out["multiAll"]["rows"]
+        self.assertEqual(all_rows[0]["countLabel"], "2 張")
+        self.assertFalse(all_rows[0]["isPlayingWeek"])  # same as selected week
+        self.assertEqual(all_rows[1]["countLabel"], "1 張")
+
+    def test_week_picker_sheet_wiring_contracts(self):
+        html = (ROOT / "app" / "templates" / "mobile.html").read_text(encoding="utf-8")
+        src = MOBILE_JS.read_text(encoding="utf-8")
+        css = (ROOT / "app" / "static" / "mobile.css").read_text(encoding="utf-8")
+
+        self.assertIn('id="m-week-sheet-scrim"', html)
+        self.assertIn('id="m-week-sheet-list"', html)
+        self.assertIn('id="m-week-sheet-close"', html)
+        self.assertIn('data-action="open-week-sheet"', src)
+        self.assertIn('data-action="select-week"', src)
+        self.assertIn("scrollIntoView({ block: 'center' })", src)
+        self.assertIn("expandedReleaseId = null", src)
+        self.assertIn("scrollTop = 0", src)
+        # Toggling 顯示已聽 must always preserve selectedWeek when still present
+        self.assertNotIn("preserveWeek: nextVal ? false : true", src)
+        self.assertIn("preserveWeek: true", src)
+        self.assertIn(".m-week-trigger", css)
+
+    def test_week_limit_pagination_helper_and_contracts(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+console.log(JSON.stringify({
+  step: core.WEEK_LIMIT_STEP,
+  inc1: core.computeNextWeekLimit(16, 40),
+  inc2: core.computeNextWeekLimit(32, 40),
+  incDone: core.computeNextWeekLimit(40, 40),
+  incInvalid: core.computeNextWeekLimit(0, 25),
+}));
+"""
+        out = run_node(script)
+        self.assertEqual(out["step"], 16)
+        self.assertEqual(out["inc1"], 32)
+        self.assertEqual(out["inc2"], 48)
+        self.assertEqual(out["incDone"], 40)
+        self.assertEqual(out["incInvalid"], 32)
+
+        html = (ROOT / "app" / "templates" / "mobile.html").read_text(encoding="utf-8")
+        src = MOBILE_JS.read_text(encoding="utf-8")
+        self.assertIn('id="m-week-sheet-load-more"', html)
+        self.assertIn("limit_weeks=${state.limitWeeks}", src)
+        self.assertIn("state.totalWeeks", src)
+        self.assertIn("state.displayedWeeks", src)
+        self.assertIn("載入更早週次", src)
+        self.assertIn("載入中…", src)
+        self.assertIn("prevLimit", src)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -379,11 +379,99 @@
     };
   }
 
+  function getIsoWeekRange(isoWeekStr) {
+    if (!isoWeekStr || typeof isoWeekStr !== 'string' || !isoWeekStr.includes('-W')) {
+      return { start: '', end: '', full: '', compact: '' };
+    }
+    const parts = isoWeekStr.split('-W');
+    const year = parseInt(parts[0], 10);
+    const week = parseInt(parts[1], 10);
+    if (Number.isNaN(year) || Number.isNaN(week) || week < 1 || week > 53) {
+      return { start: '', end: '', full: '', compact: '' };
+    }
+    const jan4 = new Date(Date.UTC(year, 0, 4));
+    const dayOfWeek = jan4.getUTCDay() || 7;
+    const mondayWeek1 = new Date(jan4.getTime() - (dayOfWeek - 1) * 86400000);
+    const targetMonday = new Date(mondayWeek1.getTime() + (week - 1) * 7 * 86400000);
+    const targetSunday = new Date(targetMonday.getTime() + 6 * 86400000);
+
+    const fmtFull = (d) => {
+      const y = d.getUTCFullYear();
+      const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    };
+    const fmtCompact = (d) => {
+      const m = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const day = String(d.getUTCDate()).padStart(2, '0');
+      return `${m}/${day}`;
+    };
+
+    const sFull = fmtFull(targetMonday);
+    const eFull = fmtFull(targetSunday);
+    return {
+      start: sFull,
+      end: eFull,
+      full: `${sFull} ~ ${eFull}`,
+      compact: `${fmtCompact(targetMonday)} ~ ${fmtCompact(targetSunday)}`,
+    };
+  }
+
+  function buildWeekPickerModel(weeks, opts) {
+    const list = Array.isArray(weeks) ? weeks : [];
+    const o = opts || {};
+    const showListened = Boolean(o.showListened);
+    const selectedWeek = o.selectedWeek || null;
+    const activeWeek = o.activeWeek || null;
+    const isPlaying = Boolean(o.isPlaying);
+    const displayed = o.displayedWeeks != null ? Number(o.displayedWeeks) : list.length;
+    const total = o.totalWeeks != null ? Number(o.totalWeeks) : list.length;
+    const remainingWeeks = Math.max(0, total - displayed);
+    const rows = list.map((w) => {
+      const releases = (w && Array.isArray(w.releases)) ? w.releases : [];
+      const count = showListened
+        ? releases.length
+        : releases.filter((r) => !r.is_listened).length;
+      const isSelected = Boolean(w && w.week === selectedWeek);
+      const isPlayingWeek = Boolean(isPlaying && activeWeek && w && w.week === activeWeek && !isSelected);
+      return {
+        week: w ? w.week : '',
+        dateRange: getIsoWeekRange(w ? w.week : '').compact,
+        count,
+        countLabel: showListened ? `${count} 張` : `${count} 未聽`,
+        isSelected,
+        isPlayingWeek,
+      };
+    });
+    return {
+      canOpen: list.length > 1 || remainingWeeks > 0,
+      remainingWeeks,
+      hasMore: remainingWeeks > 0,
+      rows,
+    };
+  }
+
+  const WEEK_LIMIT_STEP = 16;
+
+  function computeNextWeekLimit(currentLimit, totalWeeks, step) {
+    const s = Number(step) > 0 ? Math.floor(Number(step)) : WEEK_LIMIT_STEP;
+    const cur = Number(currentLimit) > 0 ? Math.floor(Number(currentLimit)) : s;
+    const total = totalWeeks != null && !Number.isNaN(Number(totalWeeks))
+      ? Math.max(0, Math.floor(Number(totalWeeks)))
+      : null;
+    if (total != null && cur >= total) return cur;
+    return cur + s;
+  }
+
   const api = {
     CAMELOT_TO_MUSICAL,
+    WEEK_LIMIT_STEP,
     getPlayableTrackIndices,
     isDegradedRelease,
     pickInitialIsoWeek,
+    getIsoWeekRange,
+    buildWeekPickerModel,
+    computeNextWeekLimit,
     formatTrackTempoKey,
     createPlaybackAttemptState,
     advancePlaybackAttempt,

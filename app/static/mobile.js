@@ -18,6 +18,9 @@
     showListened: false,
     weeks: [],
     selectedWeek: null,
+    limitWeeks: core.WEEK_LIMIT_STEP,
+    totalWeeks: 0,
+    displayedWeeks: 0,
     expandedReleaseId: null,
     playlists: [],
     uncategorizedId: null,
@@ -186,8 +189,10 @@
 
   async function loadWeekly({ preserveWeek = true } = {}) {
     const filter = state.showListened ? 'all' : 'unlistened';
-    const data = await apiFetch(`/api/releases?filter=${filter}&limit_weeks=16`);
+    const data = await apiFetch(`/api/releases?filter=${filter}&limit_weeks=${state.limitWeeks}`);
     state.weeks = Array.isArray(data.weeks) ? data.weeks : [];
+    state.totalWeeks = data.total_weeks != null ? Number(data.total_weeks) : state.weeks.length;
+    state.displayedWeeks = data.displayed_weeks != null ? Number(data.displayed_weeks) : state.weeks.length;
     if (data.uncategorized_playlist_id != null) {
       state.uncategorizedId = Number(data.uncategorized_playlist_id);
     }
@@ -339,18 +344,106 @@
       </article>`;
     }).join('');
 
+    const pickerModel = core.buildWeekPickerModel(state.weeks, {
+      selectedWeek: currentWeek.week,
+      activeWeek: state.activeWeek,
+      isPlaying: state.isPlaying,
+      showListened: state.showListened,
+      totalWeeks: state.totalWeeks,
+      displayedWeeks: state.displayedWeeks,
+    });
+    const countLabel = state.showListened ? `${releases.length} 張` : `${unlistenedCount} 未聽`;
+
     host.innerHTML = `
       <div class="m-week-bar">
         <button class="m-icon-btn" type="button" data-action="prev-week" ${weekIdx >= state.weeks.length - 1 ? 'disabled' : ''} aria-label="上一週">‹</button>
-        <div class="m-week-label">
+        <button class="m-week-trigger" type="button" data-action="open-week-sheet" ${pickerModel.canOpen ? '' : 'disabled'} aria-haspopup="dialog" aria-label="選擇 ISO Week">
           <span>${esc(currentWeek.week)}</span>
-          <span class="m-count-chip">${state.showListened ? `${releases.length} 張` : `${unlistenedCount} 未聽`}</span>
-        </div>
+          <span class="m-count-chip">${countLabel}</span>
+          ${pickerModel.canOpen ? '<span class="m-week-chevron" aria-hidden="true">▾</span>' : ''}
+        </button>
         <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週">›</button>
       </div>
       <div class="m-list">${cardsHtml || '<div class="m-empty">本週沒有符合條件的發行</div>'}</div>
       ${DESKTOP_SWITCH_LINK_HTML}
     `;
+  }
+
+  function renderWeekSheet() {
+    const listEl = el('m-week-sheet-list');
+    if (!listEl) return;
+    const model = core.buildWeekPickerModel(state.weeks, {
+      selectedWeek: state.selectedWeek,
+      activeWeek: state.activeWeek,
+      isPlaying: state.isPlaying,
+      showListened: state.showListened,
+      totalWeeks: state.totalWeeks,
+      displayedWeeks: state.displayedWeeks,
+    });
+    listEl.innerHTML = model.rows.map((row) => `
+      <button class="m-week-row ${row.isSelected ? 'is-selected' : ''}" type="button" data-action="select-week" data-week="${esc(row.week)}">
+        <div class="m-week-row-main">
+          <span class="m-week-row-code">
+            <span>${esc(row.week)}</span>
+            ${row.isPlayingWeek ? '<span class="m-week-playing-dot" title="播放中" aria-label="播放中">▸</span>' : ''}
+          </span>
+          <span class="m-week-row-range">${esc(row.dateRange)}</span>
+        </div>
+        <div class="m-week-row-right">
+          <span class="m-count-chip">${esc(row.countLabel)}</span>
+          <span class="m-week-check" aria-hidden="true">${row.isSelected ? '✓' : ''}</span>
+        </div>
+      </button>
+    `).join('');
+    const footerEl = el('m-week-sheet-footer');
+    const loadMoreBtn = el('m-week-sheet-load-more');
+    if (footerEl && loadMoreBtn) {
+      footerEl.classList.toggle('hidden', !model.hasMore);
+      if (model.hasMore) {
+        loadMoreBtn.disabled = state.isLoading;
+        loadMoreBtn.textContent = state.isLoading
+          ? '載入中…'
+          : `載入更早週次（尚有 ${model.remainingWeeks} 週）`;
+      }
+    }
+  }
+
+  async function loadMoreWeeks() {
+    if (!core.canRefreshMobileState(getRefreshGuardFlags())) return;
+    const prevLimit = state.limitWeeks;
+    const nextLimit = core.computeNextWeekLimit(prevLimit, state.totalWeeks);
+    if (nextLimit === prevLimit) return;
+    state.limitWeeks = nextLimit;
+    state.isLoading = true;
+    const loadMoreBtn = el('m-week-sheet-load-more');
+    if (loadMoreBtn) {
+      loadMoreBtn.disabled = true;
+      loadMoreBtn.textContent = '載入中…';
+    }
+    try {
+      await loadWeekly({ preserveWeek: true });
+    } catch (_err) {
+      state.limitWeeks = prevLimit;
+      showRefreshError();
+    } finally {
+      state.isLoading = false;
+      renderWeekSheet();
+    }
+  }
+
+  function openWeekSheet() {
+    if (!el('m-now-playing').classList.contains('hidden')) return;
+    if (!el('m-sheet-scrim').classList.contains('hidden')) return;
+    renderWeekSheet();
+    el('m-week-sheet-scrim').classList.remove('hidden');
+    const selectedEl = el('m-week-sheet-list').querySelector('.m-week-row.is-selected');
+    if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
+      selectedEl.scrollIntoView({ block: 'center' });
+    }
+  }
+
+  function closeWeekSheet() {
+    el('m-week-sheet-scrim').classList.add('hidden');
   }
 
   function renderPlaylists() {
@@ -1008,7 +1101,9 @@
     if (!btn) return;
     const action = btn.dataset.action;
 
-    if (action === 'prev-week') {
+    if (action === 'open-week-sheet') {
+      openWeekSheet();
+    } else if (action === 'prev-week') {
       const idx = state.weeks.findIndex((w) => w.week === state.selectedWeek);
       if (idx < state.weeks.length - 1) {
         state.selectedWeek = state.weeks[idx + 1].week;
@@ -1067,7 +1162,7 @@
     state.showListened = Boolean(nextVal);
     state.isLoading = true;
     showToast('切換中…', { persist: true });
-    loadWeekly({ preserveWeek: nextVal ? false : true })
+    loadWeekly({ preserveWeek: true })
       .then(() => showToast(state.showListened ? '已顯示已聽發行' : '僅顯示未聽發行'))
       .catch(() => showRefreshError())
       .finally(() => {
@@ -1139,6 +1234,25 @@
 
   bindScrub(el('m-np-waveform'));
   bindScrub(el('m-np-flat-scrub'));
+
+  // ISO Week Picker Bottom Sheet
+  el('m-week-sheet-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-action="select-week"]');
+    if (!row) return;
+    const nextWeek = row.dataset.week;
+    closeWeekSheet();
+    if (!nextWeek || nextWeek === state.selectedWeek) return;
+    state.selectedWeek = nextWeek;
+    state.expandedReleaseId = null;
+    renderWeekly();
+    const contentEl = el('m-content');
+    if (contentEl) contentEl.scrollTop = 0;
+  });
+  el('m-week-sheet-load-more').addEventListener('click', loadMoreWeeks);
+  el('m-week-sheet-close').addEventListener('click', closeWeekSheet);
+  el('m-week-sheet-scrim').addEventListener('click', (e) => {
+    if (e.target === el('m-week-sheet-scrim')) closeWeekSheet();
+  });
 
   // Bottom Sheet
   el('m-sheet-list').addEventListener('click', (e) => {
