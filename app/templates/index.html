@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#070709">
     <title>Bandcamp Hub - 每週新發行淘歌中心</title>
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -53,6 +54,65 @@
         }
     </script>
     <style>
+        html {
+            color-scheme: dark;
+        }
+        * {
+            -webkit-tap-highlight-color: transparent;
+        }
+        button, a, select, input, [role="button"] {
+            touch-action: manipulation;
+        }
+        button:focus-visible,
+        a:focus-visible,
+        select:focus-visible,
+        input:focus-visible,
+        [role="button"]:focus-visible {
+            outline: 2px solid #22d3ee;
+            outline-offset: 2px;
+        }
+        select option {
+            background-color: #171720;
+            color: #f4f4f5;
+        }
+        .skip-link {
+            position: fixed;
+            top: 8px;
+            left: 8px;
+            z-index: 100;
+            padding: 8px 14px;
+            border-radius: 10px;
+            background: #22d3ee;
+            color: #070709;
+            font-size: 13px;
+            font-weight: 700;
+            text-decoration: none;
+            transform: translateY(-200%);
+            transition: transform 0.15s ease;
+        }
+        .skip-link:focus-visible {
+            transform: translateY(0);
+        }
+        @media (pointer: fine) {
+            html {
+                overscroll-behavior: none;
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .animate-ping,
+            .animate-pulse,
+            .animate-vinyl-spin,
+            .animate-hud {
+                animation: none !important;
+            }
+            .transition,
+            .transition-transform,
+            .transition-opacity,
+            .transition-colors {
+                transition-duration: 0.01ms !important;
+            }
+        }
+
         /* 雙主題匯出圖示漸層變數 (紫羅蘭 Mail → 亮青 Feed) */
         :root {
             --icon-export-start: #8b5cf6;
@@ -332,16 +392,25 @@
                 border-radius: 16px 16px 0 0 !important;
             }
         }
+        #help-modal > div,
+        #playlist-add-list,
+        #playlist-export-list,
+        #multi-track-drawer,
+        #timeline-sidebar nav {
+            overscroll-behavior: contain;
+        }
     </style>
 </head>
-<body class="bg-studio-950 text-zinc-100 min-h-screen flex flex-col font-sans select-none pb-40 custom-scrollbar antialiased">
+<body class="bg-studio-950 text-zinc-100 min-h-screen flex flex-col font-sans select-none pb-40 custom-scrollbar antialiased overflow-x-hidden">
+
+    <a href="#main-content" class="skip-link">跳至主內容</a>
 
     <!-- 核心音訊節點 -->
     <audio id="global-audio" preload="auto"></audio>
 
     <!-- DJ 極速流鍵盤 HUD 提示浮層 -->
-    <div id="keyboard-hud" class="fixed bottom-28 left-1/2 z-50 pointer-events-none hidden px-4 py-1.5 rounded-full glass-panel border border-bc-500/50 shadow-studio-glow text-xs font-mono font-bold tracking-wider text-bc-400 flex items-center gap-2">
-        <span id="hud-icon">⚡</span>
+    <div id="keyboard-hud" role="status" aria-live="polite" class="fixed bottom-28 left-1/2 z-50 pointer-events-none hidden px-4 py-1.5 rounded-full glass-panel border border-bc-500/50 shadow-studio-glow text-xs font-mono font-bold tracking-wider text-bc-400 flex items-center gap-2">
+        <span id="hud-icon" aria-hidden="true">⚡</span>
         <span id="hud-text">SPACE: PLAY</span>
     </div>
 
@@ -351,62 +420,62 @@
             <!-- 品牌 Logo + 呼吸指示燈 -->
             <div class="flex items-center space-x-2.5">
                 <div class="relative flex items-center justify-center w-8 h-8 rounded-lg bg-studio-800 border border-studio-border">
-                    <span class="text-bc-400 text-lg font-black">⚡</span>
-                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-bc-400 animate-ping"></span>
-                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-bc-400"></span>
+                    <span class="text-bc-400 text-lg font-black" aria-hidden="true">⚡</span>
+                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-bc-400 animate-ping" aria-hidden="true"></span>
+                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-bc-400" aria-hidden="true"></span>
                 </div>
                 <div class="flex flex-col">
-                    <span class="text-base font-black tracking-widest text-zinc-100 flex items-center gap-1.5">
+                    <h1 class="text-base font-black tracking-widest text-zinc-100 flex items-center gap-1.5">
                         BANDCAMP<span class="text-bc-400">HUB</span>
-                    </span>
+                    </h1>
                     <div class="flex items-center gap-1.5 -mt-0.5">
                         <span class="text-[10px] font-mono tracking-widest text-zinc-500 uppercase">Studio Edition</span>
-                        <span id="app-version-badge" class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-studio-800 border border-studio-border text-bc-400" title="目前應用程式版本">v{{ app_version }}</span>
-                        <a href="/m" class="md:hidden text-[10px] font-mono px-1.5 py-0.2 rounded bg-bc-500/15 border border-bc-500/40 text-bc-300 hover:bg-bc-500/25 transition" title="切換至 Mobile Companion">手機版 /m</a>
+                        <span id="app-version-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-studio-800 border border-studio-border text-bc-400" title="目前應用程式版本">v{{ app_version }}</span>
+                        <a href="/m" class="md:hidden text-[10px] font-mono px-1.5 py-0.5 rounded bg-bc-500/15 border border-bc-500/40 text-bc-300 hover:bg-bc-500/25 transition" title="切換至 Mobile Companion">手機版 /m</a>
                     </div>
                 </div>
             </div>
 
             <!-- 離線模式警示 -->
-            <div id="offline-badge" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-950/60 text-rose-300 border border-rose-800 animate-pulse">
+            <div id="offline-badge" role="status" aria-live="polite" class="hidden px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-950/60 text-rose-300 border border-rose-800 animate-pulse">
                 ⚠️ 離線模式
             </div>
 
             <!-- 搜尋框 -->
-            <div class="relative w-76">
-                <input id="search-input" type="text" placeholder="搜尋藝人、發行 (Esc 清除)..." 
-                       class="w-full bg-studio-850 border border-studio-border rounded-xl pl-9 pr-8 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-bc-500 focus:ring-1 focus:ring-bc-500 transition shadow-inner font-sans">
-                <span class="absolute left-3 top-2.5 text-zinc-500 text-sm font-mono">⌕</span>
-                <span class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded bg-studio-800 border border-studio-border text-[10px] font-mono text-zinc-400">Esc</span>
-                <button id="clear-search" class="absolute right-2.5 top-2 text-zinc-400 hover:text-zinc-200 hidden text-sm">✕</button>
+            <div class="relative w-80">
+                <input id="search-input" type="text" autocomplete="off" aria-label="搜尋藝人、發行" placeholder="搜尋藝人、發行 (Esc 清除)…" 
+                       class="w-full bg-studio-850 border border-studio-border rounded-xl pl-9 pr-8 py-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none focus-visible:border-bc-500 focus-visible:ring-1 focus-visible:ring-bc-500 transition shadow-inner font-sans">
+                <span class="absolute left-3 top-2.5 text-zinc-500 text-sm font-mono" aria-hidden="true">⌕</span>
+                <span class="absolute right-2.5 top-2 px-1.5 py-0.5 rounded bg-studio-800 border border-studio-border text-[10px] font-mono text-zinc-400" aria-hidden="true">Esc</span>
+                <button id="clear-search" type="button" aria-label="清除搜尋" title="清除搜尋" class="absolute right-2.5 top-2 text-zinc-400 hover:text-zinc-200 hidden text-sm">✕</button>
             </div>
 
             <!-- 檢視模式切換膠囊 -->
             <div class="flex bg-studio-850 p-1 rounded-xl border border-studio-border text-sm font-medium space-x-1">
-                <button onclick="setFilter('unlistened')" id="btn-flt-unlistened" class="px-3.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1.5">
-                    <span>○</span> 未聽優先
+                <button type="button" onclick="setFilter('unlistened')" id="btn-flt-unlistened" class="px-3.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1.5">
+                    <span aria-hidden="true">○</span> 未聽優先
                 </button>
-                <button onclick="setFilter('all')" id="btn-flt-all" class="px-3.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition">
+                <button type="button" onclick="setFilter('all')" id="btn-flt-all" class="px-3.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition">
                     全部發行
                 </button>
-                <button onclick="setFilter('starred')" id="btn-flt-starred" class="px-3 py-1 rounded-lg text-zinc-400 hover:text-amber-400 transition flex items-center justify-center text-base" title="收藏播放清單">
-                    <span>⭐</span>
+                <button type="button" onclick="setFilter('starred')" id="btn-flt-starred" aria-label="收藏播放清單" class="px-3 py-1 rounded-lg text-zinc-400 hover:text-amber-400 transition flex items-center justify-center text-base" title="收藏播放清單">
+                    <span aria-hidden="true">⭐</span>
                 </button>
             </div>
 
             <!-- 瀏覽版面切換器 (Card / List) -->
             <div id="view-mode-switcher" class="flex bg-studio-850 p-1 rounded-xl border border-studio-border text-xs font-mono space-x-1" role="group" aria-label="瀏覽版面切換">
-                <button id="btn-view-card" onclick="setBrowseViewMode('card')" class="px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1" title="專輯版面">
-                    <span>⊞</span> 專輯
+                <button id="btn-view-card" type="button" onclick="setBrowseViewMode('card')" class="px-2.5 py-1 rounded-lg bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1" title="專輯版面">
+                    <span aria-hidden="true">⊞</span> 專輯
                 </button>
-                <button id="btn-view-list" onclick="setBrowseViewMode('list')" class="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1" title="清單版面">
-                    <span>☰</span> 清單
+                <button id="btn-view-list" type="button" onclick="setBrowseViewMode('list')" class="px-2.5 py-1 rounded-lg text-zinc-400 hover:text-zinc-200 transition flex items-center gap-1" title="清單版面">
+                    <span aria-hidden="true">☰</span> 清單
                 </button>
             </div>
 
             <!-- Release Source 篩選器 -->
             <select id="source-filter-select" onchange="setSourceFilter(this.value)" aria-label="來源篩選" title="依 Release Source 篩選"
-                    class="bg-studio-850 hover:bg-studio-800 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus:border-bc-500 transition cursor-pointer">
+                    class="bg-studio-850 hover:bg-studio-800 border border-studio-border rounded-xl px-2.5 py-1.5 text-xs font-mono text-zinc-200 focus:outline-none focus-visible:border-bc-500 transition cursor-pointer">
                 <option value="all" selected>全部來源</option>
                 <option value="feed">Feed</option>
                 <option value="mail">Mail</option>
@@ -428,7 +497,7 @@
                         <span class="text-xs font-mono font-bold text-zinc-200 flex items-center gap-1.5">
                             <span>🔄</span> 同步設定
                         </span>
-                        <button type="button" onclick="closeSyncPopover()" class="text-zinc-500 hover:text-zinc-300 text-xs p-1 rounded-lg hover:bg-studio-800 transition" title="關閉 (Esc)">✕</button>
+                        <button type="button" onclick="closeSyncPopover()" aria-label="關閉同步設定" class="text-zinc-500 hover:text-zinc-300 text-xs p-1 rounded-lg hover:bg-studio-800 transition" title="關閉 (Esc)">✕</button>
                     </div>
 
                     <!-- Mail 來源設定 -->
@@ -439,7 +508,7 @@
                                 <span class="px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[10px] font-semibold">Mail</span>
                                 <span>信件通知</span>
                             </label>
-                            <span id="sync-mail-status" class="text-[10px] font-mono text-zinc-500">檢查中...</span>
+                            <span id="sync-mail-status" class="text-[10px] font-mono text-zinc-500">檢查中…</span>
                         </div>
                         <div id="sync-mail-controls" class="flex items-center justify-between gap-2 pt-1">
                             <label for="sync-limit-select" class="text-[11px] font-mono text-zinc-400">單次信件數量</label>
@@ -460,7 +529,7 @@
                                 <span class="px-1.5 py-0.5 rounded-md bg-bc-500/15 text-bc-300 border border-bc-500/35 text-[10px] font-semibold">Feed</span>
                                 <span>個人動態</span>
                             </label>
-                            <span id="sync-feed-status" class="text-[10px] font-mono text-zinc-500">檢查中...</span>
+                            <span id="sync-feed-status" class="text-[10px] font-mono text-zinc-500">檢查中…</span>
                         </div>
                         <div id="sync-feed-controls" class="space-y-2 pt-1">
                             <div class="flex items-center justify-between gap-2">
@@ -483,16 +552,16 @@
                             </button>
                             <div id="bc-feed-calendar-panel" class="hidden rounded-xl bg-studio-900 border border-studio-border p-2.5 space-y-2 shadow-xl">
                                 <div class="flex items-center justify-between gap-2">
-                                    <button id="bc-cal-prev-month" type="button" onclick="shiftFeedCalendarMonth(-1)" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="上個月">‹</button>
+                                    <button id="bc-cal-prev-month" type="button" onclick="shiftFeedCalendarMonth(-1)" aria-label="上個月" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="上個月">‹</button>
                                     <span id="bc-cal-month-label" class="text-xs font-mono font-bold text-zinc-200"></span>
-                                    <button id="bc-cal-next-month" type="button" onclick="shiftFeedCalendarMonth(1)" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="下個月">›</button>
+                                    <button id="bc-cal-next-month" type="button" onclick="shiftFeedCalendarMonth(1)" aria-label="下個月" class="w-7 h-7 rounded-lg bg-studio-850 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition" title="下個月">›</button>
                                 </div>
                                 <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-mono text-zinc-500 select-none">
                                     <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
                                 </div>
                                 <div id="bc-cal-days-grid" class="grid grid-cols-7 gap-1 text-xs font-mono"></div>
                             </div>
-                            <div id="bc-feed-range-feedback" class="text-[11px] font-mono text-zinc-500 leading-snug">預設掃描最近 7 天動態（最寬 30 天 · 最早 90 天）</div>
+                            <div id="bc-feed-range-feedback" role="status" aria-live="polite" class="text-[11px] font-mono text-zinc-500 leading-snug">預設掃描最近 7 天動態（最寬 30 天 · 最早 90 天）</div>
                         </div>
                     </div>
 
@@ -511,43 +580,43 @@
                     </button>
                 </div>
             </div>
-            <button onclick="openSettings()" class="p-2.5 rounded-xl bg-studio-850 hover:bg-studio-800 text-zinc-400 hover:text-zinc-200 border border-studio-border transition text-sm" title="設定與資料管理">
-                ⚙️
+            <button type="button" onclick="openSettings()" aria-label="設定與資料管理" class="p-2.5 rounded-xl bg-studio-850 hover:bg-studio-800 text-zinc-400 hover:text-zinc-200 border border-studio-border transition text-sm" title="設定與資料管理">
+                <span aria-hidden="true">⚙️</span>
             </button>
-            <button onclick="openHelp()" class="p-2.5 rounded-xl bg-studio-850 hover:bg-studio-800 text-zinc-400 hover:text-zinc-200 border border-studio-border transition text-sm" title="快捷鍵說明 (?)">
-                ❓
+            <button type="button" onclick="openHelp()" aria-label="快捷鍵說明" class="p-2.5 rounded-xl bg-studio-850 hover:bg-studio-800 text-zinc-400 hover:text-zinc-200 border border-studio-border transition text-sm" title="快捷鍵說明 (?)">
+                <span aria-hidden="true">❓</span>
             </button>
         </div>
     </header>
 
     <!-- 頂部非侵入式通知堆疊容器 (同步上限 Toast + 全域 HTTP 429 限速橫幅，避免重疊) -->
     <div id="top-banners-stack" class="sticky top-[69px] z-40 max-w-[1920px] w-full mx-auto px-6 space-y-2 pointer-events-none">
-        <div id="sync-toast-banner" class="hidden pt-2 transition-all duration-300 pointer-events-auto">
+        <div id="sync-toast-banner" role="status" aria-live="polite" class="hidden pt-2 transition-[opacity,transform] duration-300 pointer-events-auto">
             <div class="glass-panel border border-bc-500/40 rounded-2xl px-5 py-3 shadow-2xl flex items-center justify-between gap-4 text-xs font-mono text-zinc-200 bg-studio-900/95 backdrop-blur-xl">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="text-base text-bc-400 flex-shrink-0">ℹ️</span>
+                    <span class="text-base text-bc-400 flex-shrink-0" aria-hidden="true">ℹ️</span>
                     <span id="sync-toast-message" class="truncate font-medium">同步通知</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
-                    <button id="sync-toast-action-btn" onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
-                        ⚙️ 前往設定重掃
+                    <button type="button" id="sync-toast-action-btn" onclick="openSettings(); closeSyncToast();" class="px-3 py-1.5 rounded-xl bg-bc-600 hover:bg-bc-500 text-white font-semibold transition shadow-sm flex items-center gap-1">
+                        <span aria-hidden="true">⚙️</span> 前往設定重掃
                     </button>
-                    <button onclick="closeSyncToast()" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition" title="關閉通知">
+                    <button type="button" onclick="closeSyncToast()" aria-label="關閉通知" class="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition" title="關閉通知">
                         ✕
                     </button>
                 </div>
             </div>
         </div>
 
-        <div id="global-ratelimit-banner" class="hidden pt-2 transition-all duration-300 pointer-events-auto">
+        <div id="global-ratelimit-banner" role="alert" class="hidden pt-2 transition-[opacity,transform] duration-300 pointer-events-auto">
             <div class="glass-panel border border-amber-500/40 rounded-2xl px-5 py-2.5 shadow-2xl flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-amber-200 bg-studio-900/95 backdrop-blur-xl">
                 <div class="flex items-center gap-2.5 min-w-0">
-                    <span class="text-base text-amber-400 flex-shrink-0">⏳</span>
+                    <span class="text-base text-amber-400 flex-shrink-0" aria-hidden="true">⏳</span>
                     <span id="global-ratelimit-text" class="truncate font-medium">Bandcamp 限速中，分析已暫停</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
-                    <button id="global-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-3 py-1 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/40 text-amber-200 font-bold transition">立即重試</button>
-                    <button id="global-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-2.5 py-1 rounded-xl bg-studio-800/80 hover:bg-studio-700 text-zinc-300 transition">關閉預載</button>
+                    <button type="button" id="global-ratelimit-retry" onclick="retryRateLimitedQueue()" class="px-3 py-1 rounded-xl bg-amber-500/25 hover:bg-amber-500/40 border border-amber-500/40 text-amber-200 font-bold transition">立即重試</button>
+                    <button type="button" id="global-ratelimit-disable" onclick="disableAutoPreloadFromBanner()" class="px-2.5 py-1 rounded-xl bg-studio-800/80 hover:bg-studio-700 text-zinc-300 transition">關閉預載</button>
                 </div>
             </div>
         </div>
@@ -605,7 +674,7 @@
                     </div>
                     <div id="timeline-weeks" class="space-y-1">
                         <!-- 動態生成週別列表項目 -->
-                        <div class="text-sm text-zinc-500 font-mono py-2 text-center">載入中...</div>
+                        <div class="text-sm text-zinc-500 font-mono py-2 text-center">載入中…</div>
                     </div>
                 </div>
 
@@ -638,7 +707,7 @@
             <main id="main-content" class="space-y-8">
                 <div id="loading-state" class="text-center py-28 text-zinc-500 font-mono text-xs flex flex-col items-center gap-3">
                     <span class="text-2xl animate-spin">⏳</span>
-                    <span>正在載入發行資料庫...</span>
+                    <span>正在載入發行資料庫…</span>
                 </div>
             </main>
         </div>
@@ -657,28 +726,28 @@
 
         <!-- 迷你膠囊模式 (Mini Pill) -->
         <div id="deck-mini-pill" class="hidden deck-glass-card rounded-2xl px-3.5 py-2.5 flex items-center gap-3 select-none cursor-move">
-            <img id="deck-mini-cover" src="" class="w-9 h-9 rounded-full object-cover border border-white/15 flex-shrink-0" onerror="handleImgError(this)">
-            <button id="deck-mini-play" onclick="togglePlayPause()" class="w-8 h-8 rounded-full bg-gradient-to-tr from-bc-500 to-bc-300 text-studio-950 font-black flex items-center justify-center flex-shrink-0 shadow-studio-glow cursor-pointer" title="播放 / 暫停 (Space)">
-                <span id="deck-mini-play-icon" class="text-xs ml-0.5">▶</span>
+            <img id="deck-mini-cover" src="" width="36" height="36" alt="" class="w-9 h-9 rounded-full object-cover border border-white/15 flex-shrink-0" onerror="handleImgError(this)">
+            <button type="button" id="deck-mini-play" onclick="togglePlayPause()" aria-label="播放或暫停" class="w-8 h-8 rounded-full bg-gradient-to-tr from-bc-500 to-bc-300 text-studio-950 font-black flex items-center justify-center flex-shrink-0 shadow-studio-glow cursor-pointer" title="播放 / 暫停 (Space)">
+                <span id="deck-mini-play-icon" class="text-xs ml-0.5" aria-hidden="true">▶</span>
             </button>
             <div class="flex-1 min-w-0">
                 <div id="deck-mini-title" class="text-xs font-bold truncate deck-primary-text">Title</div>
                 <div class="flex items-center justify-between gap-2 text-[10px] font-mono deck-muted mt-0.5">
-                    <span id="deck-mini-meta" class="truncate">-- BPM</span>
-                    <span id="deck-mini-time" class="flex-shrink-0">0:00 / 0:00</span>
+                    <span id="deck-mini-meta" class="truncate tabular-nums">-- BPM</span>
+                    <span id="deck-mini-time" class="flex-shrink-0 tabular-nums">0:00 / 0:00</span>
                 </div>
                 <div id="deck-mini-progress-container" data-no-drag="true" class="relative w-full py-2 -my-1 min-h-[16px] flex items-center cursor-pointer group/miniprogress select-none" title="點擊或拖曳調整播放時間">
                     <div id="deck-mini-hover-tooltip" data-tooltip-placement="top" class="hidden absolute bottom-full mb-1 -translate-x-1/2 px-1.5 py-0.5 rounded-md bg-studio-900/95 border border-bc-500/40 text-[10px] font-mono text-bc-400 pointer-events-none shadow-lg z-30 whitespace-nowrap">
                         0:00
                     </div>
-                    <div id="deck-mini-progress-rail" class="relative w-full h-1 group-hover/miniprogress:h-1.5 rounded-full bg-studio-800/70 overflow-hidden transition-all">
+                    <div id="deck-mini-progress-rail" class="relative w-full h-1 group-hover/miniprogress:h-1.5 rounded-full bg-studio-800/70 overflow-hidden transition-[height]">
                         <div id="deck-mini-progress-fill" class="h-full w-0 bg-gradient-to-r from-bc-500 to-bc-300 rounded-full"></div>
                     </div>
                     <span id="deck-mini-progress-thumb" class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 bg-white rounded-full opacity-0 group-hover/miniprogress:opacity-100 transition-opacity shadow-studio-glow pointer-events-none z-20"></span>
                 </div>
             </div>
-            <button id="deck-btn-restore" onclick="restoreDeckFromMini()" class="p-1.5 rounded-lg deck-subsurface hover:text-bc-400 transition text-xs font-mono cursor-pointer" title="展開浮動 Deck">⤢</button>
-            <button id="deck-mini-close" onclick="closePlayer()" class="p-1.5 rounded-lg deck-subsurface hover:text-rose-400 transition text-xs font-mono cursor-pointer" title="關閉播放器 (Esc)">✕</button>
+            <button type="button" id="deck-btn-restore" onclick="restoreDeckFromMini()" aria-label="展開浮動 Deck" class="p-1.5 rounded-lg deck-subsurface hover:text-bc-400 transition text-xs font-mono cursor-pointer" title="展開浮動 Deck">⤢</button>
+            <button type="button" id="deck-mini-close" onclick="closePlayer()" aria-label="關閉播放器" class="p-1.5 rounded-lg deck-subsurface hover:text-rose-400 transition text-xs font-mono cursor-pointer" title="關閉播放器 (Esc)">✕</button>
         </div>
 
         <!-- 完整／精簡浮動卡片 (Full / Compact Deck) -->
@@ -692,10 +761,10 @@
                         <div class="relative w-10 h-10 flex-shrink-0 flex items-center justify-center">
                             <button type="button" id="dock-vinyl-link" onclick="jumpToActiveReleaseCard()" class="block rounded-full cursor-pointer" title="點擊捲動至發行卡片">
                                 <div id="dock-vinyl-disc" class="w-10 h-10 rounded-full vinyl-grooves border border-zinc-800 flex items-center justify-center shadow-lg transition-transform duration-300">
-                                    <img id="dock-cover" src="" class="w-5 h-5 rounded-full object-cover border border-zinc-900" onerror="handleImgError(this)">
+                                    <img id="dock-cover" src="" width="20" height="20" alt="" class="w-5 h-5 rounded-full object-cover border border-zinc-900" onerror="handleImgError(this)">
                                 </div>
                             </button>
-                            <div id="dock-tonearm" class="tonearm-rest absolute -top-1 -right-1 w-3.5 h-4 pointer-events-none text-zinc-400 text-[10px]">\</div>
+                            <div id="dock-tonearm" class="tonearm-rest absolute -top-1 -right-1 w-3.5 h-4 pointer-events-none text-zinc-400 text-[10px]" aria-hidden="true">\</div>
                         </div>
 
                         <div class="min-w-0 flex-1">
@@ -703,10 +772,10 @@
                                 <button type="button" id="dock-artist-link" onclick="jumpToActiveReleaseCard()" class="text-sm font-extrabold truncate hover:text-bc-400 transition deck-primary-text text-left cursor-pointer" title="點擊捲動至發行卡片">
                                     Artist
                                 </button>
-                                <span id="dock-track-badge" class="hidden text-[10px] px-1.5 py-0.2 rounded deck-subsurface text-bc-400 font-mono flex-shrink-0">多軌</span>
+                                <span id="dock-track-badge" class="hidden text-[10px] px-1.5 py-0.5 rounded deck-subsurface text-bc-400 font-mono flex-shrink-0">多軌</span>
                                 <span id="deck-playlist-badge" class="hidden text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 font-mono font-bold truncate max-w-[140px] flex-shrink-0" title="目前為播放清單佇列模式"></span>
                             </div>
-                            <button onclick="jumpToActiveReleaseCard()" id="dock-title-link" class="min-w-0 w-full text-xs font-semibold truncate deck-muted hover:text-bc-400 transition text-left block mt-0.5" title="點擊捲動至發行卡片">
+                            <button type="button" onclick="jumpToActiveReleaseCard()" id="dock-title-link" class="min-w-0 w-full text-xs font-semibold truncate deck-muted hover:text-bc-400 transition text-left block mt-0.5" title="點擊捲動至發行卡片">
                                 Title
                             </button>
                         </div>
@@ -714,9 +783,9 @@
 
                     <!-- 右上角工具組：設定、最小化、關閉 -->
                     <div class="flex items-center gap-1 flex-shrink-0">
-                        <button id="deck-btn-settings" onclick="toggleDeckSettings()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs" title="Deck 設定">🔧</button>
-                        <button id="deck-btn-minimize" onclick="minimizeDeckToMini()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs font-mono" title="收合為迷你膠囊">—</button>
-                        <button id="deck-btn-close" onclick="closePlayer()" class="w-7 h-7 rounded-lg deck-subsurface hover:text-rose-400 transition flex items-center justify-center text-xs font-mono" title="關閉播放器 (Esc)">✕</button>
+                        <button type="button" id="deck-btn-settings" onclick="toggleDeckSettings()" aria-label="Deck 設定" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs" title="Deck 設定"><span aria-hidden="true">🔧</span></button>
+                        <button type="button" id="deck-btn-minimize" onclick="minimizeDeckToMini()" aria-label="收合為迷你膠囊" class="w-7 h-7 rounded-lg deck-subsurface hover:text-bc-400 transition flex items-center justify-center text-xs font-mono" title="收合為迷你膠囊">—</button>
+                        <button type="button" id="deck-btn-close" onclick="closePlayer()" aria-label="關閉播放器" class="w-7 h-7 rounded-lg deck-subsurface hover:text-rose-400 transition flex items-center justify-center text-xs font-mono" title="關閉播放器 (Esc)">✕</button>
                     </div>
                 </div>
 
@@ -726,14 +795,14 @@
                         <button id="deck-release-completeness" type="button" onclick="retryIncompleteActiveReleaseTracks()" data-completeness-state="unanalyzed" data-retryable="false" disabled title="此發行無可試聽曲目" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-md deck-subsurface font-mono flex-shrink-0 cursor-default opacity-90"><span class="w-1.5 h-1.5 rounded-full bg-zinc-500/70 inline-block"></span></button>
                     </div>
                     <div class="flex items-center gap-1.5 flex-shrink-0">
-                        <button id="dock-btn-star" class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-lg font-bold transition" title="將整張發行加入清單" data-starred="false">+</button>
-                        <button id="dock-btn-listen" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽">
+                        <button type="button" id="dock-btn-star" aria-label="將整張發行加入清單" class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 hover:bg-white/10 font-mono text-lg font-bold transition" title="將整張發行加入清單" data-starred="false">+</button>
+                        <button type="button" id="dock-btn-listen" aria-label="標記已聽" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="標記已聽">
                             <span id="dock-listen-icon-wrap">
-                                <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>
+                                <svg class="w-5 h-5 fill-none stroke-current stroke-2" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>
                             </span>
                         </button>
-                        <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="開啟此發行 Bandcamp 頁面">
-                            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24"><path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/></svg>
+                        <a id="dock-cover-link" href="#" target="_blank" rel="noopener noreferrer" aria-label="開啟此發行 Bandcamp 頁面（新分頁）" class="p-1.5 text-zinc-400 hover:text-bc-400 transition" title="開啟此發行 Bandcamp 頁面">
+                            <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/></svg>
                         </a>
                     </div>
                 </div>
@@ -742,7 +811,7 @@
                 <div id="deck-settings-menu" class="hidden absolute right-4 top-12 w-60 deck-glass-card rounded-xl p-3 shadow-2xl space-y-2 z-50 text-xs font-mono">
                     <div class="flex items-center justify-between border-b deck-divider pb-1.5">
                         <span class="font-bold text-bc-400">Deck 設定</span>
-                        <button onclick="toggleDeckSettings()" class="deck-muted hover:text-bc-400">✕</button>
+                        <button type="button" onclick="toggleDeckSettings()" aria-label="關閉 Deck 設定" title="關閉 Deck 設定" class="deck-muted hover:text-bc-400">✕</button>
                     </div>
                     <button id="deck-btn-theme-toggle" onclick="toggleDeckTheme()" class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg deck-subsurface hover:border-bc-500/40 transition">
                         <span>玻璃主題</span>
@@ -786,8 +855,8 @@
                     <span id="progress-bar-thumb" class="absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 bg-white rounded-full opacity-0 group-hover/progress:opacity-100 transition-opacity shadow-studio-glow pointer-events-none z-20"></span>
 
                     <!-- 下載／分析階段覆層標籤 -->
-                    <div id="deck-analysis-stage" class="hidden absolute bottom-1.5 right-2 px-2 py-0.5 rounded-md bg-studio-950/85 border border-bc-500/40 text-[10px] font-mono text-bc-300 z-20 pointer-events-none">
-                        分析中...
+                    <div id="deck-analysis-stage" role="status" aria-live="polite" class="hidden absolute bottom-1.5 right-2 px-2 py-0.5 rounded-md bg-studio-950/85 border border-bc-500/40 text-[10px] font-mono text-bc-300 z-20 pointer-events-none">
+                        分析中…
                     </div>
                 </div>
             </div>
@@ -797,26 +866,26 @@
                 <div class="rounded-xl deck-subsurface px-2.5 py-1.5 flex items-center justify-between gap-1.5">
                     <!-- 靜音與音量 -->
                     <div class="flex items-center gap-1">
-                        <button id="btn-mute" onclick="toggleMute()" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 text-base transition" title="靜音 (M)">🔊</button>
-                        <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" class="w-12 h-1.5" oninput="changeVolume(this.value)">
+                        <button type="button" id="btn-mute" onclick="toggleMute()" aria-label="靜音切換" class="w-8 h-8 flex items-center justify-center flex-shrink-0 text-zinc-400 hover:text-bc-400 text-base transition" title="靜音 (M)"><span aria-hidden="true">🔊</span></button>
+                        <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="音量" class="w-12 h-1.5" oninput="changeVolume(this.value)">
                     </div>
 
                     <!-- 核心播放組 -->
                     <div class="flex items-center gap-0.5">
-                        <button onclick="seekRelative(-10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="倒帶 10 秒 (←)">
-                            <span class="text-xs">⏪</span><span>10</span>
+                        <button type="button" onclick="seekRelative(-10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="倒帶 10 秒 (←)">
+                            <span class="text-xs" aria-hidden="true">⏪</span><span>10</span>
                         </button>
-                        <button onclick="playPrevTrack()" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="上一首 ([)">
-                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                        <button type="button" onclick="playPrevTrack()" aria-label="上一首" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="上一首 ([)">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
                         </button>
-                        <button id="btn-main-play" onclick="togglePlayPause()" class="w-9 h-9 bg-gradient-to-tr from-bc-500 to-bc-300 hover:from-bc-400 hover:to-bc-200 text-studio-950 font-black rounded-full flex items-center justify-center shadow-studio-glow transition transform hover:scale-105 active:scale-95 flex-shrink-0" title="播放 / 暫停 (Space)">
-                            <span id="play-icon" class="text-sm ml-0.5">▶</span>
+                        <button type="button" id="btn-main-play" onclick="togglePlayPause()" aria-label="播放或暫停" class="w-9 h-9 bg-gradient-to-tr from-bc-500 to-bc-300 hover:from-bc-400 hover:to-bc-200 text-studio-950 font-black rounded-full flex items-center justify-center shadow-studio-glow transition transform hover:scale-105 active:scale-95 flex-shrink-0" title="播放 / 暫停 (Space)">
+                            <span id="play-icon" class="text-sm ml-0.5" aria-hidden="true">▶</span>
                         </button>
-                        <button onclick="playNextTrack()" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="下一首 (])">
-                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                        <button type="button" onclick="playNextTrack()" aria-label="下一首" class="p-1.5 text-zinc-400 hover:text-bc-400 rounded-full transition" title="下一首 (])">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
                         </button>
-                        <button onclick="seekRelative(10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="快轉 10 秒 (→)">
-                            <span>10</span><span class="text-xs">⏩</span>
+                        <button type="button" onclick="seekRelative(10)" class="text-zinc-400 hover:text-bc-400 rounded-full transition text-sm font-bold font-mono flex items-center justify-center gap-0.5 px-3 h-9 flex-shrink-0" title="快轉 10 秒 (→)">
+                            <span>10</span><span class="text-xs" aria-hidden="true">⏩</span>
                         </button>
                     </div>
                 </div>
@@ -824,21 +893,21 @@
                 <!-- Cue 跳轉、時間與隨機/循環 -->
                 <div class="flex items-center justify-between text-[11px] font-mono px-0.5">
                     <div class="flex items-center gap-1">
-                        <button onclick="jumpToFraction(1/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/3 (數字鍵 1)">1/3</button>
-                        <button onclick="jumpToFraction(0.5)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/2 (數字鍵 2)">1/2</button>
-                        <button onclick="jumpToFraction(2/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 2/3 (數字鍵 3)">2/3</button>
+                        <button type="button" onclick="jumpToFraction(1/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/3 (數字鍵 1)">1/3</button>
+                        <button type="button" onclick="jumpToFraction(0.5)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 1/2 (數字鍵 2)">1/2</button>
+                        <button type="button" onclick="jumpToFraction(2/3)" class="px-2 py-0.5 rounded deck-subsurface hover:text-bc-400 transition" title="跳至 2/3 (數字鍵 3)">2/3</button>
                     </div>
                     <div class="flex items-center gap-2">
-                        <span>
+                        <span class="tabular-nums">
                             <span id="time-current" class="deck-primary-text">0:00</span>
                             <span class="deck-muted">/</span>
                             <span id="time-duration" class="deck-muted">0:00</span>
                         </span>
-                        <button id="btn-shuffle" onclick="toggleShuffle()" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="隨機播放">
-                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                        <button type="button" id="btn-shuffle" onclick="toggleShuffle()" aria-label="隨機播放" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="隨機播放">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
                         </button>
-                        <button id="btn-loop" onclick="toggleLoop()" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="循環播放">
-                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+                        <button type="button" id="btn-loop" onclick="toggleLoop()" aria-label="循環播放" class="p-1 text-zinc-500 hover:text-bc-400 transition" title="循環播放">
+                            <svg class="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
                         </button>
                     </div>
                 </div>
@@ -875,7 +944,7 @@
                             <button id="btn-tab-tempo" type="button" role="tab" aria-selected="true" onclick="setTempoBpmTab('tempo')" class="flex-1 py-1 px-2 bg-bc-500 text-white font-bold transition">播放變速 (Tempo)</button>
                             <button id="btn-tab-calibrate" type="button" role="tab" aria-selected="false" onclick="setTempoBpmTab('calibrate')" class="flex-1 py-1 px-2 deck-muted hover:text-bc-400 transition">基準校正 (Base BPM)</button>
                         </div>
-                        <button type="button" onclick="closeBpmPanel()" class="deck-muted hover:text-bc-400 text-xs px-1" title="收合面板 (Esc)">✕</button>
+                        <button type="button" onclick="closeBpmPanel()" aria-label="收合面板" class="deck-muted hover:text-bc-400 text-xs px-1" title="收合面板 (Esc)">✕</button>
                     </div>
 
                     <!-- 頁籤一：播放變速 (Effective BPM / Pitch，不改動資料庫) -->
@@ -895,12 +964,12 @@
                         </div>
 
                         <div class="flex items-center justify-between text-[11px]">
-                            <span class="deck-muted">速度: <strong id="bpm-pitch-val" class="deck-primary-text font-bold">+0.0 BPM (1.00x)</strong></span>
-                            <span class="deck-muted">實時: <strong id="bpm-effective-val" class="text-bc-400 font-bold">-- BPM</strong></span>
+                            <span class="deck-muted">速度: <strong id="bpm-pitch-val" class="deck-primary-text font-bold tabular-nums">+0.0 BPM (1.00x)</strong></span>
+                            <span class="deck-muted">實時: <strong id="bpm-effective-val" class="text-bc-400 font-bold tabular-nums">-- BPM</strong></span>
                         </div>
 
                         <div>
-                            <input type="range" min="0.80" max="1.20" step="0.005" value="1.0" id="bpm-pitch-slider" class="w-full h-1.5" oninput="changePitch(this.value)">
+                            <input type="range" min="0.80" max="1.20" step="0.005" value="1.0" id="bpm-pitch-slider" aria-label="播放變速滑桿" class="w-full h-1.5" oninput="changePitch(this.value)">
                             <div class="flex justify-between text-[10px] deck-muted mt-0.5">
                                 <span id="slider-label-min">-24 BPM</span>
                                 <span>原速 (1.0x)</span>
@@ -934,7 +1003,7 @@
                             <div class="flex items-center justify-between gap-1">
                                 <button id="btn-bpm-half" type="button" onclick="scaleActiveTrackBpm(0.5)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="半速校正並鎖定 (÷2)">÷2</button>
                                 <button id="btn-bpm-minus1" type="button" onclick="nudgeActiveTrackBpm(-1)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="減少 1 BPM 並鎖定">-1</button>
-                                <div class="flex-1 text-center font-bold text-sm text-bc-400 tracking-wider">
+                                <div class="flex-1 text-center font-bold text-sm text-bc-400 tracking-wider tabular-nums">
                                     <span id="base-bpm-val">--</span> <span class="text-[10px] deck-muted font-normal">BPM</span>
                                 </div>
                                 <button id="btn-bpm-plus1" type="button" onclick="nudgeActiveTrackBpm(1)" class="px-2 py-1 rounded-lg deck-subsurface hover:text-bc-400 text-[11px] font-bold transition" title="增加 1 BPM 並鎖定">+1</button>
@@ -942,7 +1011,7 @@
                             </div>
 
                             <div class="flex items-center gap-1.5 pt-1 border-t deck-divider">
-                                <input id="custom-bpm-input" type="number" min="40" max="300" step="0.5" placeholder="40 ~ 300" class="w-20 bg-studio-950 border border-bc-500/50 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono focus:outline-none focus:border-bc-500">
+                                <input id="custom-bpm-input" type="number" min="40" max="300" step="0.5" autocomplete="off" aria-label="自訂基準 BPM" placeholder="40 ~ 300" class="w-20 bg-studio-950 border border-bc-500/50 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono focus:outline-none focus-visible:border-bc-500">
                                 <button id="btn-tap-tempo" type="button" onclick="handleTapTempo()" class="flex-1 py-1 px-2 rounded-lg deck-subsurface hover:text-bc-400 text-xs font-bold transition flex items-center justify-center gap-1" title="點擊打拍或按鍵盤 T 鍵測速">
                                     <span>🥁</span> <span id="tap-tempo-label">Tap (T)</span>
                                 </button>
@@ -957,8 +1026,8 @@
                     <div class="flex items-center justify-between">
                         <span class="text-[11px] font-bold text-bc-400">手動設定主調性 (KEY)</span>
                         <div class="flex items-center gap-1.5">
-                            <button id="btn-unlock-key" onclick="unlockActiveTrackKey()" class="hidden px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px]">🔓 解鎖</button>
-                            <button onclick="closeKeyEditor()" class="deck-muted hover:text-bc-400 text-xs">✕</button>
+                            <button type="button" id="btn-unlock-key" onclick="unlockActiveTrackKey()" class="hidden px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px]">🔓 解鎖</button>
+                            <button type="button" onclick="closeKeyEditor()" aria-label="關閉調性編輯面板" title="關閉調性編輯面板" class="deck-muted hover:text-bc-400 text-xs">✕</button>
                         </div>
                     </div>
                     <div id="deck-key-alt-suggestion" class="hidden flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-studio-950/70 border border-studio-border text-[11px]">
@@ -966,8 +1035,8 @@
                         <button id="btn-adopt-alt-key" type="button" onclick="promoteOrEditKey2()" class="px-2 py-0.5 rounded bg-bc-500/20 hover:bg-bc-500/30 text-bc-300 border border-bc-500/40 font-bold flex-shrink-0 transition">採用次選</button>
                     </div>
                     <div class="flex items-center gap-1.5">
-                        <select id="deck-key-select" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono"></select>
-                        <button id="btn-apply-manual-key" onclick="applyManualKeySelection()" class="px-2.5 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs">套用</button>
+                        <select id="deck-key-select" aria-label="選擇主調性" class="flex-1 bg-studio-950 border border-bc-500/40 rounded-lg px-2 py-1 text-xs text-zinc-100 font-mono"></select>
+                        <button type="button" id="btn-apply-manual-key" onclick="applyManualKeySelection()" class="px-2.5 py-1 rounded-lg bg-bc-500 hover:bg-bc-400 text-white font-bold text-xs">套用</button>
                     </div>
                     <div class="flex items-center justify-between gap-2 pt-1 border-t deck-divider">
                         <button id="btn-reanalyze-key" type="button" onclick="reanalyzeActiveTrackKey()" class="w-full py-1 px-2 rounded-lg deck-subsurface hover:border-bc-500/40 hover:text-bc-300 disabled:opacity-50 disabled:cursor-not-allowed transition text-[11px] font-semibold flex items-center justify-center gap-1">
@@ -997,20 +1066,20 @@
             </div>
 
             <!-- 8. 底部展開／收折曲目清單箭頭 -->
-            <button id="deck-btn-compact" onclick="toggleDeckCompactMode()" class="w-full py-1.5 border-t deck-divider hover:text-bc-400 deck-muted transition flex items-center justify-center text-xs font-mono" title="收折 / 展開曲目清單">
-                <span id="deck-compact-chevron">⌄</span>
+            <button type="button" id="deck-btn-compact" onclick="toggleDeckCompactMode()" aria-label="收折或展開曲目清單" class="w-full py-1.5 border-t deck-divider hover:text-bc-400 deck-muted transition flex items-center justify-center text-xs font-mono" title="收折 / 展開曲目清單">
+                <span id="deck-compact-chevron" aria-hidden="true">⌄</span>
             </button>
         </div>
     </footer>
 
     <!-- 設定 Modal -->
-    <div id="settings-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+    <div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
         <div class="glass-panel border border-studio-border rounded-2xl max-w-lg w-full p-6 space-y-6 shadow-2xl">
             <div class="flex justify-between items-center border-b border-studio-border pb-3">
-                <h3 class="font-bold text-base text-zinc-100 flex items-center gap-2">
-                    <span>⚙️</span> 系統設定與資料維護
+                <h3 id="settings-modal-title" class="font-bold text-base text-zinc-100 flex items-center gap-2">
+                    <span aria-hidden="true">⚙️</span> 系統設定與資料維護
                 </h3>
-                <button onclick="closeSettings()" class="text-zinc-500 hover:text-zinc-300">✕</button>
+                <button type="button" onclick="closeSettings()" aria-label="關閉設定" title="關閉設定" class="text-zinc-500 hover:text-zinc-300">✕</button>
             </div>
 
             <div class="space-y-2">
@@ -1040,8 +1109,8 @@
                     </ol>
                 </details>
                 <div id="bc-connect-form" class="flex gap-2">
-                    <input id="bc-cookie-input" type="password" autocomplete="off" placeholder="貼上 Copy as cURL、Cookie Header 或 identity 值..."
-                           class="flex-1 bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 font-mono focus:outline-none focus:border-bc-500">
+                    <input id="bc-cookie-input" type="password" autocomplete="off" spellcheck="false" aria-label="Bandcamp Session Cookie" placeholder="貼上 Copy as cURL、Cookie Header 或 identity 值…"
+                           class="flex-1 bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 font-mono focus:outline-none focus-visible:border-bc-500">
                     <button id="bc-connect-btn" type="button" onclick="connectBandcampCookie()" class="px-4 py-2 bg-bc-500 hover:bg-bc-600 font-semibold rounded-xl text-xs font-mono text-white whitespace-nowrap transition">
                         驗證並連結
                     </button>
@@ -1052,7 +1121,7 @@
                         中斷連結
                     </button>
                 </div>
-                <div id="bc-auth-feedback" class="hidden text-[11px] font-mono text-zinc-400"></div>
+                <div id="bc-auth-feedback" role="status" aria-live="polite" class="hidden text-[11px] font-mono text-zinc-400"></div>
             </div>
 
             <div class="space-y-2 border-t border-studio-border pt-4">
@@ -1076,17 +1145,17 @@
                     </button>
                 </div>
                 <div id="backfill-dates-progress-wrap" class="hidden w-full h-1.5 rounded-full bg-studio-950 border border-studio-border overflow-hidden">
-                    <div id="backfill-dates-progress-bar" class="h-full bg-bc-500 transition-all duration-200" style="width: 0%;"></div>
+                    <div id="backfill-dates-progress-bar" class="h-full bg-bc-500 transition-[width] duration-200" style="width: 0%;"></div>
                 </div>
-                <div id="backfill-dates-feedback" class="hidden text-[11px] font-mono text-zinc-400"></div>
+                <div id="backfill-dates-feedback" role="status" aria-live="polite" class="hidden text-[11px] font-mono text-zinc-400"></div>
             </div>
 
             <div class="space-y-2 border-t border-rose-950/60 pt-4">
-                <label class="text-xs font-mono font-semibold text-rose-400">危險區域 (DANGER ZONE)</label>
+                <label for="reset-confirm-input" class="text-xs font-mono font-semibold text-rose-400">危險區域 (DANGER ZONE)</label>
                 <p class="text-[11px] text-zinc-500">清空資料庫前系統將自動建立備份快照。請輸入 RESET 確認：</p>
                 <div class="flex gap-2">
-                    <input id="reset-confirm-input" type="text" placeholder="RESET" class="flex-1 bg-studio-950 border border-rose-900/60 rounded-xl px-3 py-1.5 text-xs text-rose-200 font-mono">
-                    <button onclick="submitReset()" class="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs font-mono">
+                    <input id="reset-confirm-input" type="text" autocomplete="off" spellcheck="false" placeholder="RESET" class="flex-1 bg-studio-950 border border-rose-900/60 rounded-xl px-3 py-1.5 text-xs text-rose-200 font-mono focus:outline-none focus-visible:border-rose-400">
+                    <button type="button" onclick="submitReset()" class="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded-xl text-xs font-mono">
                         清空重設
                     </button>
                 </div>
@@ -1095,13 +1164,13 @@
     </div>
 
     <!-- 快捷鍵指南 Modal -->
-    <div id="help-modal" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+    <div id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
         <div class="glass-panel border border-studio-border rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto custom-scrollbar p-6 space-y-4 shadow-2xl">
             <div class="flex justify-between items-center border-b border-studio-border pb-2.5">
-                <h3 class="font-bold text-base text-bc-400 flex items-center gap-2">
-                    <span>⚡</span> 淘歌極速鍵盤流指南
+                <h3 id="help-modal-title" class="font-bold text-base text-bc-400 flex items-center gap-2">
+                    <span aria-hidden="true">⚡</span> 淘歌極速鍵盤流指南
                 </h3>
-                <button onclick="closeHelp()" class="text-zinc-500 hover:text-zinc-300">✕</button>
+                <button type="button" onclick="closeHelp()" aria-label="關閉說明" title="關閉說明" class="text-zinc-500 hover:text-zinc-300">✕</button>
             </div>
             <div class="space-y-1.5 text-xs sm:text-sm text-zinc-300 font-mono">
                 <div class="flex justify-between gap-4 py-1.5 border-b border-studio-border/60"><span class="text-bc-400 font-bold flex-shrink-0">Space</span><span class="text-right">播放 / 暫停</span></div>
@@ -1148,25 +1217,25 @@
                 <h3 id="playlist-add-title" class="font-bold text-xs text-bc-300 truncate">新增至播放清單</h3>
                 <div id="playlist-add-track-label" class="text-[11px] font-mono deck-muted truncate mt-0.5"></div>
             </div>
-            <button id="playlist-add-close-btn" type="button" onclick="closeAddToPlaylistPopup()" class="p-1 rounded-lg deck-muted hover:text-white hover:bg-white/10 transition text-xs flex-shrink-0" title="關閉 (Esc)">✕</button>
+            <button id="playlist-add-close-btn" type="button" onclick="closeAddToPlaylistPopup()" aria-label="關閉播放清單視窗" class="p-1 rounded-lg deck-muted hover:text-white hover:bg-white/10 transition text-xs flex-shrink-0" title="關閉 (Esc)">✕</button>
         </div>
 
         <div class="px-3 pt-2.5 pb-1.5 space-y-2 border-b deck-divider">
             <div class="relative">
                 <span class="absolute left-2.5 top-1.5 text-zinc-500 text-xs pointer-events-none" aria-hidden="true">⌕</span>
-                <input id="playlist-add-search-input" type="text" placeholder="搜尋播放清單" oninput="onPlaylistPopoverSearchInput(this.value)"
-                       class="w-full bg-studio-950/90 border border-studio-border rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-bc-500 font-mono">
+                <input id="playlist-add-search-input" type="text" autocomplete="off" aria-label="搜尋播放清單" placeholder="搜尋播放清單…" oninput="onPlaylistPopoverSearchInput(this.value)"
+                       class="w-full bg-studio-950/90 border border-studio-border rounded-lg pl-7 pr-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus-visible:border-bc-500 font-mono">
             </div>
             <button id="playlist-add-search-create-btn" type="button" onclick="submitSearchQuickCreatePlaylist()"
                     class="hidden w-full text-left px-2.5 py-1.5 rounded-lg bg-bc-500/15 hover:bg-bc-500/25 border border-bc-500/40 text-xs font-mono font-semibold text-bc-300 transition truncate"></button>
             <div>
                 <button id="playlist-add-inline-create-toggle" type="button" onclick="togglePlaylistPopoverInlineCreate()"
                         class="w-full text-left px-2 py-1 rounded-lg text-xs font-mono text-amber-300 hover:text-amber-200 hover:bg-white/5 transition flex items-center gap-1.5">
-                    <span>＋</span><span>建立新清單</span>
+                    <span aria-hidden="true">＋</span><span>建立新清單</span>
                 </button>
                 <div id="playlist-add-inline-create-wrap" class="hidden flex items-center gap-1.5 mt-1.5">
-                    <input id="playlist-add-create-input" type="text" maxlength="60" placeholder="輸入新播放清單名稱..."
-                           class="flex-1 min-w-0 bg-studio-950/90 border border-studio-border rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono">
+                    <input id="playlist-add-create-input" type="text" maxlength="60" autocomplete="off" aria-label="新播放清單名稱" placeholder="輸入新播放清單名稱…"
+                           class="flex-1 min-w-0 bg-studio-950/90 border border-studio-border rounded-lg px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus-visible:border-amber-500 font-mono">
                     <button id="playlist-add-create-btn" type="button" onclick="submitCreateAndAddPlaylist()" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition whitespace-nowrap flex-shrink-0">
                         建立
                     </button>
@@ -1174,7 +1243,7 @@
             </div>
         </div>
 
-        <div id="playlist-add-feedback" class="hidden mx-3 mt-2 px-2.5 py-1.5 rounded-lg text-[11px] font-mono leading-snug"></div>
+        <div id="playlist-add-feedback" role="status" aria-live="polite" class="hidden mx-3 mt-2 px-2.5 py-1.5 rounded-lg text-[11px] font-mono leading-snug"></div>
 
         <div id="playlist-add-list" class="px-3 py-2 space-y-1 max-h-[280px] overflow-y-auto custom-scrollbar">
             <!-- 動態渲染未分類置頂與自訂播放清單列表 -->
@@ -1201,28 +1270,28 @@
     </div>
 
     <!-- 建立 / 重新命名播放清單 Modal -->
-    <div id="playlist-name-modal" onclick="if (event.target === this) closePlaylistNameModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+    <div id="playlist-name-modal" role="dialog" aria-modal="true" aria-labelledby="playlist-name-modal-title" onclick="if (event.target === this) closePlaylistNameModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl">
             <div class="flex items-center justify-between border-b border-studio-border pb-2.5">
                 <h3 id="playlist-name-modal-title" class="font-bold text-sm text-amber-300 flex items-center gap-1.5">📋 新增播放清單</h3>
-                <button id="playlist-name-cancel-btn" type="button" onclick="closePlaylistNameModal()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
+                <button id="playlist-name-cancel-btn" type="button" onclick="closePlaylistNameModal()" aria-label="關閉視窗" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
             </div>
-            <div id="playlist-name-feedback" class="hidden px-3 py-2 rounded-xl text-xs font-mono bg-rose-500/15 border border-rose-500/40 text-rose-300"></div>
-            <input id="playlist-name-input" type="text" maxlength="60" placeholder="請輸入播放清單名稱（最多 60 字）"
-                   class="w-full bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500 font-mono">
+            <div id="playlist-name-feedback" role="alert" class="hidden px-3 py-2 rounded-xl text-xs font-mono bg-rose-500/15 border border-rose-500/40 text-rose-300"></div>
+            <input id="playlist-name-input" type="text" maxlength="60" autocomplete="off" aria-label="播放清單名稱" placeholder="請輸入播放清單名稱（最多 60 字）…"
+                   class="w-full bg-studio-950 border border-studio-border rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus-visible:border-amber-500 font-mono">
             <div class="flex items-center justify-end gap-2 pt-1">
                 <button type="button" onclick="closePlaylistNameModal()" class="px-3 py-1.5 rounded-xl bg-studio-800 hover:bg-studio-750 border border-studio-border text-xs font-mono text-zinc-300 transition">取消</button>
-                <button id="playlist-name-submit-btn" type="button" onclick="submitPlaylistNameModal()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition">確認</button>
+                <button id="playlist-name-submit-btn" type="button" onclick="submitPlaylistNameModal()" class="px-4 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-studio-950 font-bold text-xs font-mono transition">儲存名稱</button>
             </div>
         </div>
     </div>
 
     <!-- 勾選播放清單匯出 CSV Modal -->
-    <div id="playlist-export-modal" onclick="if (event.target === this) closePlaylistExportModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
+    <div id="playlist-export-modal" role="dialog" aria-modal="true" aria-labelledby="playlist-export-modal-title" onclick="if (event.target === this) closePlaylistExportModal()" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] hidden flex items-center justify-center p-4">
         <div onclick="event.stopPropagation()" class="glass-panel bg-studio-900/95 border border-studio-border rounded-2xl max-w-md w-full p-5 space-y-3.5 shadow-2xl">
             <div class="flex items-center justify-between border-b border-studio-border pb-2.5">
                 <div class="space-y-0.5">
-                    <h3 class="font-bold text-sm text-amber-300 flex items-center gap-1.5">
+                    <h3 id="playlist-export-modal-title" class="font-bold text-sm text-amber-300 flex items-center gap-1.5">
                         <svg class="icon-export-svg w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                             <defs>
                                 <linearGradient id="export-grad-modal-title" x1="3" y1="21" x2="21" y2="3" gradientUnits="userSpaceOnUse">
@@ -1239,7 +1308,7 @@
                     </h3>
                     <div class="text-[11px] font-mono text-zinc-400">調性記譜：<strong id="playlist-export-notation" class="text-zinc-200">Camelot</strong> · 14 欄含清單名稱</div>
                 </div>
-                <button type="button" onclick="closePlaylistExportModal()" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
+                <button type="button" onclick="closePlaylistExportModal()" aria-label="關閉匯出視窗" class="p-1 rounded-lg text-zinc-400 hover:text-white hover:bg-studio-800 transition text-xs" title="關閉 (Esc)">✕</button>
             </div>
             <div class="flex items-center justify-between gap-2 text-[11px] font-mono">
                 <span class="text-zinc-400">請勾選要匯出的播放清單（跨清單單曲將分別展開）：</span>
@@ -2569,7 +2638,7 @@
             setKeyReanalyzeFeedback('');
             if (btn) {
                 btn.disabled = true;
-                btn.innerText = '⏳ 重新判斷中...';
+                btn.innerText = '⏳ 重新判斷中…';
             }
 
             try {
@@ -3604,10 +3673,10 @@
             if (!tr || !tr.stream_url) return { ok: false, error: 'no_stream' };
 
             const trackKey = `${rel.id}_${trackIdx}`;
-            setTrackAnalysisStage(rel.id, trackIdx, '下載音訊中...');
+            setTrackAnalysisStage(rel.id, trackIdx, '下載音訊中…');
             let slowTimer = setTimeout(() => {
-                if (activeAnalysisStages.get(trackKey) === '下載音訊中...') {
-                    setTrackAnalysisStage(rel.id, trackIdx, 'Bandcamp 回應較慢...');
+                if (activeAnalysisStages.get(trackKey) === '下載音訊中…') {
+                    setTrackAnalysisStage(rel.id, trackIdx, 'Bandcamp 回應較慢…');
                 }
             }, 4000);
 
@@ -3648,7 +3717,7 @@
                 return { ok: false, aborted: true };
             }
 
-            setTrackAnalysisStage(rel.id, trackIdx, '分析 BPM / Key / 波形...');
+            setTrackAnalysisStage(rel.id, trackIdx, '分析 BPM / Key / 波形…');
             try {
                 const AudioCtxClass = window.AudioContext || window.webkitAudioContext;
                 const audioCtx = new AudioCtxClass();
@@ -4330,7 +4399,7 @@
                 btn.classList.add('animate-pulse');
             }
             if (icon) icon.innerText = '⚡';
-            if (text) text.innerText = '分析中...';
+            if (text) text.innerText = '分析中…';
 
             try {
                 const targetRel = activeRelease;
@@ -4503,7 +4572,7 @@
         async function handleAudioError() {
             if (!activeRelease || isRefreshingStream) return;
             isRefreshingStream = true;
-            triggerHUD('🔄', '串流過期，正在更新...');
+            triggerHUD('🔄', '串流過期，正在更新…');
             try {
                 const res = await fetch(`/api/releases/${activeRelease.id}/refresh-stream`, { method: 'POST' });
                 if (res.ok) {
@@ -5541,7 +5610,7 @@
             const canExpand = hasExpandableTracks(rel);
             const isExpanded = canExpand && expandedReleaseIds.has(rel.id);
 
-            row.className = `release-card release-list-row bg-studio-900/80 border rounded-2xl transition-all duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
+            row.className = `release-card release-list-row bg-studio-900/80 border rounded-2xl transition-[opacity,border-color,box-shadow] duration-200 glass-panel shadow-lg overflow-hidden ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/50'}`;
 
             let expandedTracksHtml = '';
             if (isExpanded && effectiveTracks.length > 0) {
@@ -5579,7 +5648,7 @@
                                          class="list-track-row grid ${LIST_TRACK_GRID_CLS} gap-3 items-center px-2 py-1.5 rounded-xl text-xs cursor-not-allowed text-zinc-600 select-none">
                                         <div class="flex items-center gap-2 min-w-0">
                                             <span class="w-4 text-right font-mono text-[11px] text-zinc-600 flex-shrink-0">${trackNum}.</span>
-                                            <span class="truncate" title="${t.title}">${t.title}</span>
+                                            <span class="truncate" title="${escapeHtml(t.title || '')}">${escapeHtml(t.title || '')}</span>
                                         </div>
                                         <span class="list-track-bpm text-right font-mono text-base whitespace-nowrap">—</span>
                                         <div class="list-track-waveform-cell">${buildListTrackWaveformHtml(rel.id, origIdx, t)}</div>
@@ -5603,14 +5672,14 @@
                                     <div class="flex items-center gap-2 min-w-0">
                                         <span class="track-play-icon w-3 text-center text-[10px] flex-shrink-0 ${isCur ? 'text-bc-400' : 'text-zinc-500'}">${isCur && !audio.paused ? '⏸' : '▶'}</span>
                                         <span class="w-5 text-right font-mono text-[11px] text-zinc-500 flex-shrink-0">${trackNum}.</span>
-                                        <span class="truncate" title="${t.title}">${t.title}</span>
+                                        <span class="truncate" title="${escapeHtml(t.title || '')}">${escapeHtml(t.title || '')}</span>
                                     </div>
-                                    <span class="list-track-bpm text-right font-mono text-base font-bold leading-none whitespace-nowrap">${bpmText}</span>
+                                    <span class="list-track-bpm text-right font-mono tabular-nums text-base font-bold leading-none whitespace-nowrap">${bpmText}</span>
                                     <div class="list-track-waveform-cell min-w-0">${buildListTrackWaveformHtml(rel.id, origIdx, t)}</div>
                                     <div class="list-track-key flex items-center justify-center font-mono">
-                                        <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-base font-bold leading-none whitespace-nowrap" title="${k1Tooltip}">${k1Text}</span>
+                                        <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-base font-bold leading-none whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${k1Text}</span>
                                     </div>
-                                    <span class="text-right font-mono text-xs text-zinc-400">${formatTime(t.duration)}</span>
+                                    <span class="text-right font-mono tabular-nums text-xs text-zinc-400">${formatTime(t.duration)}</span>
                                     <div class="flex items-center justify-center">${starBtnHtml}</div>
                                 </div>
                             `;
@@ -5623,22 +5692,22 @@
                 <div class="release-list-header release-list-header-grid px-4 py-2.5 ${canExpand ? 'cursor-pointer hover:bg-studio-850/70' : 'cursor-default'} transition select-none"
                      data-release-header="${rel.id}" data-expandable="${canExpand ? 'true' : 'false'}" data-expanded="${isExpanded ? 'true' : 'false'}">
                     ${canExpand
-                        ? `<button type="button" class="list-expand-btn w-8 h-8 min-w-[32px] min-h-[32px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition flex-shrink-0" data-expand-toggle="${rel.id}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目' : '展開曲目'}"><svg class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform ${isExpanded ? 'rotate-90 text-bc-400' : ''}" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></button>`
+                        ? `<button type="button" class="list-expand-btn w-8 h-8 min-w-[32px] min-h-[32px] rounded-xl flex items-center justify-center text-zinc-400 hover:text-bc-400 hover:bg-studio-800 transition flex-shrink-0" data-expand-toggle="${rel.id}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-label="${isExpanded ? '收合曲目' : '展開曲目'}" onclick="event.stopPropagation(); selectedReleaseId = ${rel.id}; toggleReleaseExpanded(${rel.id})" title="${isExpanded ? '收合曲目' : '展開曲目'}"><svg class="w-4 h-4 fill-none stroke-current stroke-2 transition-transform ${isExpanded ? 'rotate-90 text-bc-400' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg></button>`
                         : `<span class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center text-zinc-700 font-mono text-sm flex-shrink-0" aria-hidden="true">·</span>`
                     }
                     ${playable
-                        ? `<button type="button" class="list-cover-play relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
-                               <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
-                               <span class="list-cover-play-icon absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition">${isActive && !audio.paused ? '⏸' : '▶'}</span>
+                        ? `<button type="button" class="list-cover-play relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 group/coverplay bg-studio-950" aria-label="播放或暫停此發行" onclick="event.stopPropagation(); onListCoverPlayClick(${rel.id})" title="播放 / 暫停此發行">
+                               <img src="${rel.cover_image_url || SVG_FALLBACK}" width="40" height="40" alt="" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                               <span class="list-cover-play-icon absolute inset-0 bg-black/50 opacity-0 group-hover/coverplay:opacity-100 flex items-center justify-center text-xs text-white transition" aria-hidden="true">${isActive && !audio.paused ? '⏸' : '▶'}</span>
                            </button>`
-                        : `<a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
-                               <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                        : `<a href="${escapeHtml(rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="前往 Bandcamp 開啟發行（新分頁）" class="relative w-10 h-10 aspect-square rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-75 bg-studio-950" title="無試聽軌，前往 Bandcamp">
+                               <img src="${rel.cover_image_url || SVG_FALLBACK}" width="40" height="40" alt="" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                            </a>`
                     }
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 min-w-0">
                             <span class="text-sm font-bold text-zinc-100 truncate" title="${escapeHtml(rel.title)}">${escapeHtml(rel.title)}</span>
-                            <span class="card-star-badge ${starredCount > 0 ? '' : 'hidden'} text-[10px] bg-amber-500/90 text-studio-950 px-1.5 py-0.2 rounded-full font-black flex-shrink-0" title="此發行已收藏單曲數">${starBadgeText}</span>
+                            <span class="card-star-badge ${starredCount > 0 ? '' : 'hidden'} text-[10px] bg-amber-500/90 text-studio-950 px-1.5 py-0.5 rounded-full font-black flex-shrink-0" title="此發行已收藏單曲數">${starBadgeText}</span>
                         </div>
                         <div class="flex items-center gap-1.5 text-xs text-zinc-400 min-w-0">
                             <span class="truncate" title="藝人: ${escapeHtml(rel.artist)}">${escapeHtml(rel.artist)}</span>
@@ -5665,12 +5734,12 @@
                     <div class="release-list-col-progress flex items-center justify-start min-w-0">${progressCellHtml}</div>
                     <span class="release-list-divider" aria-hidden="true"></span>
                     <div class="flex items-center justify-center">
-                        <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
+                        <button type="button" onclick="event.stopPropagation(); toggleListen(${rel.id})" aria-pressed="${isListenedOrPending ? 'true' : 'false'}" aria-label="${isListenedOrPending ? '已聽，點擊標記未聽' : '標記已聽'}" class="w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
                             ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
                         </button>
                     </div>
                     <div class="flex items-center justify-center">
-                        <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="release-list-bc-link w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-zinc-500 hover:text-bc-400 hover:bg-studio-800/60 transition" title="在 Bandcamp 開啟">
+                        <a href="${escapeHtml(rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="在 Bandcamp 開啟（新分頁）" class="release-list-bc-link w-8 h-8 min-w-[32px] min-h-[32px] flex items-center justify-center rounded-lg text-zinc-500 hover:text-bc-400 hover:bg-studio-800/60 transition" title="在 Bandcamp 開啟">
                             ${BC_LOGO_SVG}
                         </a>
                     </div>
@@ -5706,7 +5775,7 @@
                     <div class="text-center py-28 space-y-3 glass-panel rounded-3xl border border-studio-border">
                         <span class="text-3xl">⚡</span>
                         <div class="text-sm font-mono text-zinc-300">尚無符合的發行資料</div>
-                        <div class="text-xs text-zinc-500">點擊右上角「立即同步」檢索最新發行通知信件。</div>
+                        <div class="text-xs text-zinc-500">點擊右上角「同步」檢索最新發行通知信件。</div>
                     </div>
                 `;
                 flatCards = [];
@@ -5789,7 +5858,7 @@
                     card.dataset.id = rel.id;
                     const isActive = Boolean(activeRelease && activeRelease.id === rel.id);
                     const isListenedOrPending = Boolean(rel.is_listened || (pendingListenedReleaseId === rel.id));
-                    card.className = `release-card group relative bg-studio-900/80 border rounded-2xl p-4 transition-all duration-300 cursor-pointer flex flex-col glass-panel shadow-xl ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/60 hover:shadow-studio-glow'}`;
+                    card.className = `release-card group relative bg-studio-900/80 border rounded-2xl p-4 transition-[opacity,border-color,box-shadow] duration-300 cursor-pointer flex flex-col glass-panel shadow-xl ${(isListenedOrPending && !isActive) ? 'opacity-55 border-studio-border' : 'border-studio-border hover:border-bc-500/60 hover:shadow-studio-glow'}`;
                     
                     const tracks = rel.tracks || [];
                     const trackCount = tracks.length || 1;
@@ -5822,7 +5891,7 @@
                                                  class="track-item flex items-center justify-between py-1 px-2 rounded-lg text-xs transition cursor-not-allowed text-zinc-600 select-none">
                                                 <div class="flex items-center space-x-1.5 min-w-0 truncate">
                                                     <span class="text-[11px] text-zinc-600 font-mono w-4">${t.track_num || tIdx + 1}.</span>
-                                                    <span class="truncate" title="${t.title}">${t.title}</span>
+                                                    <span class="truncate" title="${escapeHtml(t.title || '')}">${escapeHtml(t.title || '')}</span>
                                                 </div>
                                                 <div class="flex items-center space-x-1.5 text-[11px] text-zinc-600 font-mono flex-shrink-0 ml-1">
                                                     <span>無試聽 🔒</span>
@@ -5844,7 +5913,7 @@
                                              class="track-item flex items-center justify-between py-1 px-2 rounded-lg text-xs transition cursor-pointer ${trackClass}">
                                             <div class="flex items-center space-x-1.5 min-w-0 truncate">
                                                 <span class="text-[11px] text-zinc-500 font-mono w-4">${t.track_num || tIdx + 1}.</span>
-                                                <span class="truncate" title="${t.title}">${t.title}</span>
+                                                <span class="truncate" title="${escapeHtml(t.title || '')}">${escapeHtml(t.title || '')}</span>
                                             </div>
                                             <div class="flex items-center space-x-1.5 text-[11px] text-zinc-500 font-mono flex-shrink-0 ml-1">
                                                 <span class="track-inline-meta inline-flex items-center gap-1 flex-shrink-0" data-track-idx="${tIdx}">${buildCardTrackMetaHtml(rel, t)}</span>
@@ -5865,15 +5934,15 @@
                         <div class="relative aspect-square w-full mb-3 group/jacket select-none">
                             
                             <!-- 底層抽出黑膠唱片 (Hover 時滑出 25% 並旋轉) -->
-                            <div class="absolute inset-0 rounded-full vinyl-grooves border border-zinc-800 shadow-2xl transform translate-x-2 group-hover/jacket:translate-x-10 group-hover/jacket:rotate-90 transition-all duration-500 flex items-center justify-center pointer-events-none z-0">
+                            <div class="absolute inset-0 rounded-full vinyl-grooves border border-zinc-800 shadow-2xl transform translate-x-2 group-hover/jacket:translate-x-10 group-hover/jacket:rotate-90 transition-transform duration-500 flex items-center justify-center pointer-events-none z-0">
                                 <div class="w-12 h-12 rounded-full border border-zinc-900 bg-studio-950 overflow-hidden flex items-center justify-center">
-                                    <img src="${rel.cover_image_url || SVG_FALLBACK}" class="w-6 h-6 rounded-full object-cover" onerror="handleImgError(this)">
+                                    <img src="${rel.cover_image_url || SVG_FALLBACK}" width="24" height="24" alt="" loading="lazy" class="w-6 h-6 rounded-full object-cover" onerror="handleImgError(this)">
                                 </div>
                             </div>
 
                             <!-- 上層黑膠封面外套 (點擊在新分頁開啟 Bandcamp) -->
-                            <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative z-10 w-full h-full block rounded-xl overflow-hidden bg-studio-950 border border-studio-border shadow-lg group/cover" title="在 Bandcamp 開啟">
-                                <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover group-hover/cover:scale-105 transition duration-500" onerror="handleImgError(this)">
+                            <a href="${escapeHtml(rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="在 Bandcamp 開啟發行（新分頁）" class="relative z-10 w-full h-full block rounded-xl overflow-hidden bg-studio-950 border border-studio-border shadow-lg group/cover" title="在 Bandcamp 開啟">
+                                <img src="${rel.cover_image_url || SVG_FALLBACK}" width="320" height="320" alt="" loading="lazy" class="w-full h-full object-cover group-hover/cover:scale-105 transition duration-500" onerror="handleImgError(this)">
                                 
                                 <!-- 唯讀單曲收藏數標章 -->
                                 <span class="card-star-badge ${starredCount > 0 ? '' : 'hidden'} absolute top-2 right-2 text-xs bg-amber-500/95 text-studio-950 px-2 py-0.5 rounded-full font-black shadow-amber-glow z-20" title="此發行已收藏單曲數">${starBadgeText}</span>
@@ -5889,15 +5958,15 @@
                         </div>
                         
                         <!-- 標題與藝人 (點擊觸發播放) -->
-                        <div class="flex items-center justify-between gap-1.5 mb-1">
-                            <span class="text-sm font-bold text-zinc-100 hover:text-bc-400 truncate block transition flex-1 cursor-pointer" title="${rel.title}">
-                                ${rel.title}
+                        <div class="flex items-center justify-between gap-1.5 mb-1 min-w-0">
+                            <span class="text-sm font-bold text-zinc-100 hover:text-bc-400 truncate block transition flex-1 min-w-0 cursor-pointer" title="${escapeHtml(rel.title || '')}">
+                                ${escapeHtml(rel.title || '')}
                             </span>
                             ${renderReleaseCompletenessBadgeHtml(rel)}
-                            <span class="text-[11px] px-1.5 py-0.2 rounded-md bg-studio-800 text-bc-400 border border-studio-border flex-shrink-0 font-mono">${trackCount} 首</span>
+                            <span class="text-[11px] px-1.5 py-0.5 rounded-md bg-studio-800 text-bc-400 border border-studio-border flex-shrink-0 font-mono">${trackCount} 首</span>
                         </div>
-                        <span class="text-xs text-zinc-400 hover:text-zinc-200 truncate mb-0.5 block transition font-sans cursor-pointer" title="藝人: ${rel.artist}">
-                            ${rel.artist}
+                        <span class="text-xs text-zinc-400 hover:text-zinc-200 truncate mb-0.5 block transition font-sans cursor-pointer" title="藝人: ${escapeHtml(rel.artist || '')}">
+                            ${escapeHtml(rel.artist || '')}
                         </span>
                         <div class="flex items-center gap-1.5 text-[11px] font-mono text-zinc-500 mb-1">
                             <span aria-hidden="true">📅</span>
@@ -5910,13 +5979,13 @@
                         <!-- 底部功能列 -->
                         <div class="mt-auto flex justify-between items-center pt-3 border-t border-studio-border/80 text-xs font-mono">
                             <div class="flex items-center gap-2">
-                                <button onclick="event.stopPropagation(); toggleListen(${rel.id})" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
+                                <button type="button" onclick="event.stopPropagation(); toggleListen(${rel.id})" aria-pressed="${isListenedOrPending ? 'true' : 'false'}" aria-label="${isListenedOrPending ? '已聽，點擊標記未聽' : '標記已聽'}" class="p-1.5 rounded-lg border transition ${isListenedOrPending ? 'bg-studio-800/80 text-bc-400 border-bc-500/30' : 'bg-studio-900 text-zinc-500 hover:text-zinc-300 border-studio-border hover:border-zinc-600'}" title="${isListenedOrPending ? '已聽 (點擊標記未聽)' : '標記已聽'}">
                                     ${isListenedOrPending ? ICON_CHECKED : ICON_UNCHECKED}
                                 </button>
                                 ${renderReleaseSourceBadgeHtml(rel)}
                             </div>
                             <div class="flex items-center gap-2">
-                                <a href="${rel.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
+                                <a href="${escapeHtml(rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="在 Bandcamp 開啟（新分頁）" class="p-1.5 text-zinc-500 hover:text-bc-400 transition" title="在 Bandcamp 開啟">
                                     ${BC_LOGO_SVG}
                                 </a>
                             </div>
@@ -6937,7 +7006,7 @@
             if (!main) return;
             syncStarredPlaylistNavigationUI();
             if (!activePlaylistDetail || !activePlaylistDetail.playlist) {
-                main.innerHTML = `<div class="text-center py-24 text-zinc-500 font-mono text-xs">正在載入收藏清單...</div>`;
+                main.innerHTML = `<div class="text-center py-24 text-zinc-500 font-mono text-xs">正在載入收藏清單…</div>`;
                 return;
             }
 
@@ -7062,12 +7131,12 @@
                         </div>
                         <div class="flex items-center gap-2.5 min-w-0">
                             ${isPlayable
-                                ? `<button type="button" onclick="event.stopPropagation(); playSpecificPlaylist(${headerPlayArg}, ${item.item_id})" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
-                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
-                                       <span class="playlist-row-play-icon absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition">${isCur && !audio.paused ? '⏸' : '▶'}</span>
+                                ? `<button type="button" onclick="event.stopPropagation(); playSpecificPlaylist(${headerPlayArg}, ${item.item_id})" aria-label="播放此單曲" class="playlist-row-play-btn relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 bg-studio-950 group/plplay" title="播放此單曲">
+                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" width="40" height="40" alt="" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                                       <span class="playlist-row-play-icon absolute inset-0 bg-black/45 flex items-center justify-center text-xs text-white ${isCur ? 'opacity-100' : 'opacity-0 group-hover/plplay:opacity-100'} transition" aria-hidden="true">${isCur && !audio.paused ? '⏸' : '▶'}</span>
                                    </button>`
-                                : `<a href="${tr.track_url || rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
-                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
+                                : `<a href="${escapeHtml(tr.track_url || rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="前往 Bandcamp 開啟單曲（新分頁）" class="relative w-10 h-10 rounded-lg overflow-hidden border border-studio-border flex-shrink-0 opacity-70 bg-studio-950" title="此曲目未開放試聽，前往 Bandcamp">
+                                       <img src="${rel.cover_image_url || SVG_FALLBACK}" width="40" height="40" alt="" loading="lazy" class="w-full h-full object-cover" onerror="handleImgError(this)">
                                    </a>`
                             }
                             <div class="min-w-0 flex-1">
@@ -7078,17 +7147,17 @@
                                 </div>
                                 <div class="flex items-center gap-1.5 text-[11px] text-zinc-400 truncate mt-0.5">
                                     <span class="truncate">${escapeHtml(rel.artist || '')} · ${escapeHtml(rel.title || '')}</span>
-                                    <a href="${tr.track_url || rel.url || '#'}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-zinc-500 hover:text-bc-400 flex-shrink-0" title="在 Bandcamp 開啟">↗</a>
+                                    <a href="${escapeHtml(tr.track_url || rel.url || '#')}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" aria-label="在 Bandcamp 開啟（新分頁）" class="text-zinc-500 hover:text-bc-400 flex-shrink-0" title="在 Bandcamp 開啟">↗</a>
                                 </div>
                             </div>
                         </div>
-                        <span class="list-track-bpm text-right font-mono text-sm font-bold whitespace-nowrap">${isPlayable ? bpmText : '—'}</span>
+                        <span class="list-track-bpm text-right font-mono tabular-nums text-sm font-bold whitespace-nowrap">${isPlayable ? bpmText : '—'}</span>
                         <div class="list-track-waveform-cell min-w-0">${isPlayable ? buildListTrackWaveformHtml(rel.id, tidx, tr) : `<span class="text-[11px] font-mono text-zinc-600">無試聽軌</span>`}</div>
                         <div class="flex items-center justify-center font-mono">
                             <span class="list-track-k1 px-2 py-0.5 rounded bg-studio-800/80 text-bc-300 text-sm font-bold whitespace-nowrap" title="${escapeHtml(k1Tooltip)}">${isPlayable ? k1Text : '—'}</span>
                         </div>
-                        <span class="playlist-added-date text-center font-mono text-[11px] text-zinc-400 whitespace-nowrap" title="加入此清單日期">${addedDateText}</span>
-                        <span class="text-right font-mono text-xs text-zinc-400">${formatTime(tr.duration)}</span>
+                        <span class="playlist-added-date text-center font-mono tabular-nums text-[11px] text-zinc-400 whitespace-nowrap" title="加入此清單日期">${addedDateText}</span>
+                        <span class="text-right font-mono tabular-nums text-xs text-zinc-400">${formatTime(tr.duration)}</span>
                         <div class="flex items-center justify-end gap-1" onclick="event.stopPropagation()">
                             ${rowActionsHtml}
                         </div>
@@ -8922,7 +8991,7 @@
             const applySourceAuthRow = (statusEl, chkEl, ready, connectedCls) => {
                 if (statusEl) {
                     if (!syncAuthState.loaded) {
-                        statusEl.innerText = '檢查中...';
+                        statusEl.innerText = '檢查中…';
                         statusEl.className = 'text-[10px] font-mono text-zinc-500';
                     } else if (ready) {
                         statusEl.innerText = '已連結';
@@ -9074,7 +9143,7 @@
             closeSyncPopover();
             if (btn) btn.disabled = true;
             if (icon) icon.classList.add('animate-spin');
-            if (text) text.innerText = "同步中...";
+            if (text) text.innerText = "同步中…";
 
             const restoreControls = () => {
                 isSyncing = false;
@@ -9275,7 +9344,7 @@
                 return;
             }
             if (btn) btn.disabled = true;
-            setBandcampAuthFeedback('正在向 Bandcamp 驗證身分...', false);
+            setBandcampAuthFeedback('正在向 Bandcamp 驗證身分…', false);
             try {
                 const res = await fetch('/api/auth/bandcamp/connect', {
                     method: 'POST',
@@ -9374,7 +9443,7 @@
             if (btn) btn.disabled = true;
             setProgress(0, true);
             if (fb) {
-                fb.innerText = '正在掃描缺少發行日期的歷史發行...';
+                fb.innerText = '正在掃描缺少發行日期的歷史發行…';
                 fb.className = 'text-[11px] font-mono text-bc-400';
                 fb.classList.remove('hidden');
             }
@@ -9397,7 +9466,7 @@
                     const pct = total > 0 ? (current / total) * 100 : (data.status === 'complete' ? 100 : 0);
                     if (data.status === 'start' || data.status === 'progress') {
                         setProgress(pct, true);
-                        if (fb) fb.innerText = data.message || `正在補齊 (${current}/${total})...`;
+                        if (fb) fb.innerText = data.message || `正在補齊 (${current}/${total})…`;
                     } else if (data.status === 'complete') {
                         evtSource.close();
                         finish(data.message || '歷史發行日期補齊完成！', false, 100);

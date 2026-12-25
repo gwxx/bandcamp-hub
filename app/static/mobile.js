@@ -56,6 +56,15 @@
     isLoading: false,
     lastRefreshVisibleTs: 0,
     toastTimer: null,
+    // Waveform render cache (avoid rebuilding 48 nodes per tick/drag)
+    wfKey: null,
+    wfBars: null,
+    wfPlayIdx: -1,
+    wfPlayheadEl: null,
+    wfBarTopEls: [],
+    wfBarBotEls: [],
+    // Focus return targets for overlays
+    lastFocusByOverlay: {},
   };
 
   const DESKTOP_SWITCH_LINK_HTML = '<div style="text-align:center;padding:18px 0 6px;"><a href="/?desktop=1" style="font-size:11.5px;color:var(--muted);text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.2);padding-bottom:2px;">切換至桌面版 (Desktop Studio)</a></div>';
@@ -88,7 +97,31 @@
   }
 
   function showRefreshError() {
-    showToast('更新失敗，請稍後再試', { isError: true });
+    showToast('更新失敗，請確認網路或主機連線後再試', { isError: true });
+  }
+
+  function rememberFocus(overlayId) {
+    const active = document.activeElement;
+    state.lastFocusByOverlay[overlayId] = (active && typeof active.focus === 'function')
+      ? active
+      : null;
+  }
+
+  function restoreFocus(overlayId) {
+    const prev = state.lastFocusByOverlay[overlayId];
+    delete state.lastFocusByOverlay[overlayId];
+    const inDoc = typeof document.contains === 'function' ? document.contains(prev) : true;
+    if (prev && typeof prev.focus === 'function' && inDoc) {
+      prev.focus();
+    }
+  }
+
+  function setWeekTriggerExpanded(expanded) {
+    if (typeof document.querySelector !== 'function') return;
+    const trigger = document.querySelector('[data-action="open-week-sheet"]');
+    if (trigger && typeof trigger.setAttribute === 'function') {
+      trigger.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
   }
 
   function esc(str) {
@@ -292,7 +325,7 @@
       const sourceCls = rel.source === 'Bandcamp Feed' ? 'm-badge-feed' : 'm-badge-mail';
       const sourceLabel = rel.source === 'Bandcamp Feed' ? 'Feed' : 'Mail';
       const cover = rel.cover_image_url
-        ? `<img class="m-cover" src="${esc(rel.cover_image_url)}" alt="" loading="lazy">`
+        ? `<img class="m-cover" src="${esc(rel.cover_image_url)}" width="48" height="48" alt="" loading="lazy">`
         : `<div class="m-cover">${degraded ? 'N/A' : 'LP'}</div>`;
 
       let tracksHtml = '';
@@ -305,27 +338,32 @@
             ? `<span class="m-badge m-badge-info">${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}</span>`
             : `<span class="m-badge m-badge-pending">未分析</span>`;
           const starred = Boolean(tr && tr.is_starred);
+          const trackName = tr.title || `Track ${idx + 1}`;
+          const starLabel = starred ? `管理「${trackName}」播放清單` : `收藏「${trackName}」或加入播放清單`;
           return `<div class="m-track-row ${isCurTrack ? 'is-active' : ''} ${isPlayable ? '' : 'is-unplayable'}"
-                       data-action="play-track" data-release-id="${rid}" data-track-index="${idx}" data-week="${esc(currentWeek.week)}">
-            <span class="m-track-num">${isCurTrack ? '▸' : (tr.track_num || idx + 1)}</span>
+                       data-action="play-track" data-release-id="${rid}" data-track-index="${idx}" data-week="${esc(currentWeek.week)}"${isCurTrack ? ' aria-current="true"' : ''}>
+            <span class="m-track-num"${isCurTrack ? ' aria-hidden="true"' : ''}>${isCurTrack ? '▸' : (tr.track_num || idx + 1)}</span>
             <div class="m-track-main">
-              <div class="m-track-title">${esc(tr.title || `Track ${idx + 1}`)}</div>
+              <div class="m-track-title">${esc(trackName)}</div>
             </div>
             ${metaBadge}
             <span class="m-track-dur">${tr.duration ? fmtTime(tr.duration) : ''}</span>
             <button class="m-star-btn ${starred ? 'is-starred' : ''}" type="button"
                     data-action="open-sheet" data-release-id="${rid}" data-track-index="${idx}"
-                    aria-label="收藏或加入播放清單">${starred ? '✓' : '＋'}</button>
+                    aria-label="${esc(starLabel)}"><span aria-hidden="true">${starred ? '✓' : '＋'}</span></button>
           </div>`;
         }).join('');
         tracksHtml = `<div class="m-tracks">${rows}</div>`;
       }
 
       const rightCtrl = degraded
-        ? `<a class="m-link-pill" href="${esc(rel.url || '#')}" target="_blank" rel="noopener" data-stop="1">BC ↗</a>`
+        ? (rel.url
+          ? `<a class="m-link-pill" href="${esc(rel.url)}" target="_blank" rel="noopener noreferrer" data-stop="1" aria-label="${esc(`在 Bandcamp 開啟 ${rel.title || '此發行'}（新分頁）`)}">BC ↗</a>`
+          : `<span class="m-link-pill" aria-disabled="true" style="opacity:0.45;">無連結</span>`)
         : `<button class="m-listened-btn ${rel.is_listened ? 'checked' : ''}" type="button"
                    data-action="toggle-listened" data-release-id="${rid}"
-                   aria-label="${rel.is_listened ? '標記為未聽' : '標記為已聽'}">${rel.is_listened ? '✓' : '○'}</button>`;
+                   aria-pressed="${rel.is_listened ? 'true' : 'false'}"
+                   aria-label="${rel.is_listened ? '標記為未聽' : '標記為已聽'}"><span aria-hidden="true">${rel.is_listened ? '✓' : '○'}</span></button>`;
 
       return `<article class="m-card ${isActive ? 'is-active' : ''} ${rel.is_listened ? 'is-listened' : ''} ${degraded ? 'is-degraded' : ''}">
         <div class="m-card-row" data-action="toggle-expand" data-release-id="${rid}">
@@ -335,7 +373,7 @@
             <div class="m-card-sub">${esc(rel.artist || 'Unknown')}${rel.release_date ? ` · ${esc(rel.release_date)}` : ''}</div>
             <div class="m-badges">
               <span class="m-badge ${sourceCls}">${sourceLabel}</span>
-              ${degraded ? '<span class="m-badge m-badge-muted">無串流音訊</span>' : `<span class="m-badge m-badge-muted">${playableCount} 首可播</span>`}
+              ${degraded ? '<span class="m-badge m-badge-muted">無串流音訊</span>' : `<span class="m-badge m-badge-muted">${playableCount}\u00a0首可播</span>`}
             </div>
           </div>
           ${rightCtrl}
@@ -346,16 +384,17 @@
 
     const pickerModel = getWeekPickerModel(currentWeek.week);
     const countLabel = pickerModel.rows[weekIdx].countLabel;
+    const weekSheetOpen = !el('m-week-sheet-scrim').classList.contains('hidden');
 
     host.innerHTML = `
       <div class="m-week-bar">
-        <button class="m-icon-btn" type="button" data-action="prev-week" ${weekIdx >= state.weeks.length - 1 ? 'disabled' : ''} aria-label="上一週">‹</button>
-        <button class="m-week-trigger" type="button" data-action="open-week-sheet" ${pickerModel.canOpen ? '' : 'disabled'} aria-haspopup="dialog" aria-label="選擇 ISO Week">
+        <button class="m-icon-btn" type="button" data-action="prev-week" ${weekIdx >= state.weeks.length - 1 ? 'disabled' : ''} aria-label="上一週"><span aria-hidden="true">‹</span></button>
+        <button class="m-week-trigger" type="button" data-action="open-week-sheet" ${pickerModel.canOpen ? '' : 'disabled'} aria-haspopup="dialog" aria-expanded="${weekSheetOpen ? 'true' : 'false'}" aria-label="選擇 ISO Week">
           <span>${esc(currentWeek.week)}</span>
           <span class="m-count-chip">${esc(countLabel)}</span>
           ${pickerModel.canOpen ? '<span class="m-week-chevron" aria-hidden="true">▾</span>' : ''}
         </button>
-        <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週">›</button>
+        <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週"><span aria-hidden="true">›</span></button>
       </div>
       <div class="m-list">${cardsHtml || '<div class="m-empty">本週沒有符合條件的發行</div>'}</div>
       ${DESKTOP_SWITCH_LINK_HTML}
@@ -393,14 +432,13 @@
   function renderWeekSheet() {
     const listEl = el('m-week-sheet-list');
     if (!listEl) return;
-    const prevScrollTop = listEl.scrollTop;
     const model = getWeekPickerModel();
-    listEl.innerHTML = model.rows.map((row) => `
+    const html = model.rows.map((row) => `
       <button class="m-week-row ${row.isSelected ? 'is-selected' : ''}" type="button" data-action="select-week" data-week="${esc(row.week)}">
         <div class="m-week-row-main">
           <span class="m-week-row-code">
             <span>${esc(row.week)}</span>
-            ${row.isPlayingWeek ? '<span class="m-week-playing-indicator" title="播放中" aria-label="播放中">▸</span>' : ''}
+            ${row.isPlayingWeek ? '<span class="m-week-playing-indicator" role="img" title="播放中" aria-label="播放中">▸</span>' : ''}
           </span>
           <span class="m-week-row-range">${esc(row.dateRange)}</span>
         </div>
@@ -410,6 +448,8 @@
         </div>
       </button>
     `).join('');
+    const prevScrollTop = listEl.scrollTop;
+    listEl.innerHTML = html;
     listEl.scrollTop = prevScrollTop;
     updateWeekSheetFooter(model);
   }
@@ -442,28 +482,34 @@
   function openWeekSheet() {
     if (!el('m-now-playing').classList.contains('hidden')) return;
     if (!el('m-sheet-scrim').classList.contains('hidden')) return;
+    rememberFocus('m-week-sheet-scrim');
     renderWeekSheet();
     el('m-week-sheet-scrim').classList.remove('hidden');
+    setWeekTriggerExpanded(true);
     const selectedEl = el('m-week-sheet-list').querySelector('.m-week-row.is-selected');
     if (selectedEl && typeof selectedEl.scrollIntoView === 'function') {
       selectedEl.scrollIntoView({ block: 'center' });
     }
+    const closeBtn = el('m-week-sheet-close');
+    if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
   }
 
   function closeWeekSheet() {
     el('m-week-sheet-scrim').classList.add('hidden');
+    setWeekTriggerExpanded(false);
+    restoreFocus('m-week-sheet-scrim');
   }
 
   function renderPlaylists() {
     const host = el('m-playlists-view');
     const allCard = `<div class="m-card ${state.activePlaylistId === 'all-starred' ? 'is-active' : ''}">
       <div class="m-card-row" data-action="select-playlist" data-playlist-id="all-starred">
-        <div class="m-playlist-icon all">★</div>
+        <div class="m-playlist-icon all" aria-hidden="true">★</div>
         <div class="m-meta">
           <div class="m-card-title">全部收藏</div>
-          <div class="m-card-sub">${state.totalStarred} 首收藏</div>
+          <div class="m-card-sub">${state.totalStarred}\u00a0首收藏</div>
         </div>
-        <span style="color:var(--muted);">›</span>
+        <span aria-hidden="true" style="color:var(--muted);">›</span>
       </div>
       ${state.activePlaylistId === 'all-starred' ? renderPlaylistQueueHtml() : ''}
     </div>`;
@@ -475,18 +521,22 @@
       const iconChar = isSystem ? '📥' : '♪';
       return `<div class="m-card ${isOpen ? 'is-active' : ''}">
         <div class="m-card-row" data-action="select-playlist" data-playlist-id="${esc(pl.id)}">
-          <div class="m-playlist-icon ${iconCls}">${iconChar}</div>
+          <div class="m-playlist-icon ${iconCls}" aria-hidden="true">${iconChar}</div>
           <div class="m-meta">
             <div class="m-card-title">${esc(pl.name)}</div>
-            <div class="m-card-sub">${Number(pl.playable_track_count || 0)} 首可播</div>
+            <div class="m-card-sub">${Number(pl.playable_track_count || 0)}\u00a0首可播</div>
           </div>
-          <span style="color:var(--muted);">${isOpen ? '⌄' : '›'}</span>
+          <span aria-hidden="true" style="color:var(--muted);">${isOpen ? '⌄' : '›'}</span>
         </div>
         ${isOpen ? renderPlaylistQueueHtml() : ''}
       </div>`;
     }).join('');
 
-    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>${DESKTOP_SWITCH_LINK_HTML}`;
+    const emptyNotice = state.playlists.length === 0
+      ? '<div class="m-empty" style="padding:20px 12px;">目前尚無播放清單，或載入失敗；可點擊右上角「↻」重試</div>'
+      : '';
+
+    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}${emptyNotice}</div>${DESKTOP_SWITCH_LINK_HTML}`;
   }
 
   function renderPlaylistQueueHtml() {
@@ -507,20 +557,21 @@
       const metaBadge = tk.analyzed
         ? `<span class="m-badge m-badge-info">${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}</span>`
         : `<span class="m-badge m-badge-pending">未分析</span>`;
+      const trackTitle = tr.title || 'Untitled';
       return `<div class="m-track-row ${isCur ? 'is-active' : ''} ${isPlayable ? '' : 'is-unplayable'}"
-                   data-action="play-playlist-item" data-item-index="${qIdx}">
+                   data-action="play-playlist-item" data-item-index="${qIdx}"${isCur ? ' aria-current="true"' : ''}>
         ${rel.cover_image_url
-          ? `<img class="m-cover m-cover-sm" src="${esc(rel.cover_image_url)}" alt="" loading="lazy">`
-          : '<div class="m-cover m-cover-sm">♪</div>'}
+          ? `<img class="m-cover m-cover-sm" src="${esc(rel.cover_image_url)}" width="34" height="34" alt="" loading="lazy">`
+          : '<div class="m-cover m-cover-sm" aria-hidden="true">♪</div>'}
         <div class="m-track-main">
-          <div class="m-track-title">${esc(tr.title || 'Untitled')}</div>
+          <div class="m-track-title">${esc(trackTitle)}</div>
           <div class="m-track-sub">${esc(rel.artist || '')}</div>
         </div>
         ${metaBadge}
         <span class="m-track-dur">${tr.duration ? fmtTime(tr.duration) : ''}</span>
         <button class="m-star-btn is-starred" type="button"
                 data-action="open-sheet" data-release-id="${Number(item.release_id)}" data-track-index="${Number(item.track_index)}"
-                aria-label="管理播放清單">✓</button>
+                aria-label="${esc(`管理「${trackTitle}」播放清單`)}"><span aria-hidden="true">✓</span></button>
       </div>`;
     }).join('');
     return `<div class="m-tracks">${rows}</div>`;
@@ -591,11 +642,35 @@
       art.removeAttribute('src');
       art.style.visibility = 'hidden';
     }
-    el('m-mini-toggle').textContent = state.isPlaying ? '❚❚' : '▶';
+    const miniToggle = el('m-mini-toggle');
+    miniToggle.textContent = state.isPlaying ? '❚❚' : '▶';
+    miniToggle.setAttribute('aria-label', state.isPlaying ? '暫停' : '播放');
     const ratio = (Number.isFinite(audio.duration) && audio.duration > 0)
-      ? Math.min(100, (audio.currentTime / audio.duration) * 100)
+      ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
       : 0;
-    el('m-mini-progress-fill').style.width = `${ratio}%`;
+    el('m-mini-progress-fill').style.transform = `scaleX(${ratio})`;
+  }
+
+  function applyWaveformPlayedState(playIdx) {
+    if (!state.wfBars || !state.wfBarTopEls.length) return;
+    const prevIdx = state.wfPlayIdx;
+    if (prevIdx === playIdx) return;
+    const start = prevIdx < 0 ? 0 : Math.min(prevIdx, playIdx);
+    const end = prevIdx < 0 ? state.wfBars.length : Math.max(prevIdx, playIdx);
+    for (let i = start; i < end; i++) {
+      const b = state.wfBars[i];
+      const topEl = state.wfBarTopEls[i];
+      const botEl = state.wfBarBotEls[i];
+      if (!b || !topEl || !botEl) continue;
+      const played = i < playIdx;
+      topEl.style.background = played
+        ? `linear-gradient(to top, #f43f5e 0%, #f43f5e ${b.pLow}%, #10b981 ${b.pLow}%, #10b981 ${b.pMid}%, #22d3ee ${b.pMid}%, #22d3ee 100%)`
+        : `linear-gradient(to top, rgba(244,63,94,0.34) 0%, rgba(244,63,94,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pMid}%, rgba(34,211,238,0.34) ${b.pMid}%, rgba(34,211,238,0.34) 100%)`;
+      botEl.style.background = played
+        ? 'linear-gradient(to bottom, rgba(244,63,94,0.45), rgba(34,211,238,0.18))'
+        : 'rgba(255,255,255,0.1)';
+    }
+    state.wfPlayIdx = playIdx;
   }
 
   function renderWaveformScrubber() {
@@ -611,7 +686,13 @@
       wfHost.classList.add('hidden');
       legend.classList.add('hidden');
       flatHost.classList.remove('hidden');
-      el('m-np-flat-fill').style.width = `${ratio * 100}%`;
+      el('m-np-flat-fill').style.transform = `scaleX(${ratio})`;
+      state.wfKey = null;
+      state.wfBars = null;
+      state.wfPlayIdx = -1;
+      state.wfPlayheadEl = null;
+      state.wfBarTopEls = [];
+      state.wfBarBotEls = [];
       return;
     }
 
@@ -619,21 +700,25 @@
     wfHost.classList.remove('hidden');
     legend.classList.remove('hidden');
 
+    const wfKey = `${state.activeReleaseId}:${state.activeTrackIndex}:${bars.length}:${bars[0].topPct}:${bars[bars.length - 1].topPct}`;
     const playIdx = Math.floor(bars.length * ratio);
-    const cols = bars.map((b, i) => {
-      const played = i < playIdx;
-      const topBg = played
-        ? `linear-gradient(to top, #f43f5e 0%, #f43f5e ${b.pLow}%, #10b981 ${b.pLow}%, #10b981 ${b.pMid}%, #22d3ee ${b.pMid}%, #22d3ee 100%)`
-        : `linear-gradient(to top, rgba(244,63,94,0.34) 0%, rgba(244,63,94,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pMid}%, rgba(34,211,238,0.34) ${b.pMid}%, rgba(34,211,238,0.34) 100%)`;
-      const botBg = played
-        ? 'linear-gradient(to bottom, rgba(244,63,94,0.45), rgba(34,211,238,0.18))'
-        : 'rgba(255,255,255,0.1)';
-      return `<div class="m-sc-bar-col">
-        <div class="m-sc-bar-top" style="height:${b.topPct}%;background:${topBg};"></div>
-        <div class="m-sc-bar-bot" style="height:${b.botPct}%;background:${botBg};"></div>
-      </div>`;
-    }).join('');
-    wfHost.innerHTML = `${cols}<div class="m-sc-playhead" style="left:${ratio * 100}%;"></div>`;
+    if (state.wfKey !== wfKey || !state.wfPlayheadEl || state.wfBarTopEls.length !== bars.length) {
+      const cols = bars.map((b) => `<div class="m-sc-bar-col">
+        <div class="m-sc-bar-top" style="height:${b.topPct}%;"></div>
+        <div class="m-sc-bar-bot" style="height:${b.botPct}%;"></div>
+      </div>`).join('');
+      wfHost.innerHTML = `${cols}<div class="m-sc-playhead" style="left:${ratio * 100}%;"></div>`;
+      state.wfKey = wfKey;
+      state.wfBars = bars;
+      state.wfPlayIdx = -1;
+      state.wfPlayheadEl = wfHost.querySelector('.m-sc-playhead');
+      state.wfBarTopEls = Array.from(wfHost.querySelectorAll('.m-sc-bar-top'));
+      state.wfBarBotEls = Array.from(wfHost.querySelectorAll('.m-sc-bar-bot'));
+    }
+    applyWaveformPlayedState(playIdx);
+    if (state.wfPlayheadEl) {
+      state.wfPlayheadEl.style.left = `${ratio * 100}%`;
+    }
   }
 
   function updateWaveformProgressOnly() {
@@ -641,16 +726,21 @@
     const ratio = (Number.isFinite(audio.duration) && audio.duration > 0)
       ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
       : 0;
-    el('m-mini-progress-fill').style.width = `${ratio * 100}%`;
+    el('m-mini-progress-fill').style.transform = `scaleX(${ratio})`;
     if (el('m-now-playing').classList.contains('hidden')) return;
     el('m-np-elapsed').textContent = fmtTime(audio.currentTime);
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       el('m-np-duration').textContent = fmtTime(audio.duration);
     }
     if (!wfHost.classList.contains('hidden')) {
-      renderWaveformScrubber();
+      if (state.wfBars && state.wfPlayheadEl && state.wfBarTopEls.length === state.wfBars.length) {
+        applyWaveformPlayedState(Math.floor(state.wfBars.length * ratio));
+        state.wfPlayheadEl.style.left = `${ratio * 100}%`;
+      } else {
+        renderWaveformScrubber();
+      }
     } else {
-      el('m-np-flat-fill').style.width = `${ratio * 100}%`;
+      el('m-np-flat-fill').style.transform = `scaleX(${ratio})`;
     }
   }
 
@@ -667,11 +757,13 @@
     if (rel.cover_image_url) art.src = rel.cover_image_url;
     else art.removeAttribute('src');
     el('m-vinyl-disc').classList.toggle('spinning', state.isPlaying);
-    el('m-np-play').textContent = state.isPlaying ? '❚❚' : '▶';
+    const npPlayBtn = el('m-np-play');
+    npPlayBtn.textContent = state.isPlaying ? '❚❚' : '▶';
+    npPlayBtn.setAttribute('aria-label', state.isPlaying ? '暫停' : '播放');
 
     const tk = core.formatTrackTempoKey(tr);
     const pills = [];
-    if (tk.bpmLabel) pills.push(`<span class="m-np-pill">${esc(tk.bpmLabel)} BPM</span>`);
+    if (tk.bpmLabel) pills.push(`<span class="m-np-pill">${esc(tk.bpmLabel)}\u00a0BPM</span>`);
     if (tk.keyLabel) {
       const kTxt = tk.keyMusical ? `${tk.keyLabel} · ${tk.keyMusical}` : tk.keyLabel;
       pills.push(`<span class="m-np-pill key">${esc(kTxt)}</span>`);
@@ -683,13 +775,29 @@
 
     const starBtn = el('m-np-star');
     starBtn.classList.toggle('starred', Boolean(tr.is_starred));
+    starBtn.setAttribute('aria-pressed', tr.is_starred ? 'true' : 'false');
     starBtn.textContent = tr.is_starred ? '✓ 已收藏' : '＋ 收藏';
 
     const listBtn = el('m-np-listened');
     listBtn.classList.toggle('listened', Boolean(rel.is_listened));
+    listBtn.setAttribute('aria-pressed', rel.is_listened ? 'true' : 'false');
     listBtn.textContent = rel.is_listened ? '✓ 已聽' : '○ 標記已聽';
 
-    el('m-np-bc-link').href = tr.track_url || rel.url || '#';
+    const bcLink = el('m-np-bc-link');
+    const bcUrl = tr.track_url || rel.url || '';
+    if (bcUrl) {
+      bcLink.href = bcUrl;
+      bcLink.removeAttribute('aria-disabled');
+      bcLink.style.opacity = '';
+      bcLink.style.pointerEvents = '';
+      bcLink.setAttribute('aria-label', `在 Bandcamp 開啟 ${tr.title || rel.title || '此曲'}（新分頁）`);
+    } else {
+      bcLink.removeAttribute('href');
+      bcLink.setAttribute('aria-disabled', 'true');
+      bcLink.style.opacity = '0.45';
+      bcLink.style.pointerEvents = 'none';
+      bcLink.setAttribute('aria-label', '無 Bandcamp 連結');
+    }
     el('m-np-elapsed').textContent = fmtTime(audio.currentTime);
     el('m-np-duration').textContent = fmtTime(Number.isFinite(audio.duration) ? audio.duration : (tr.duration || 0));
 
@@ -704,8 +812,8 @@
       btn.disabled = state.analysisInFlight.has(aKey);
       btn.textContent = state.analysisInFlight.has(aKey) ? '分析中…' : (aStatus === 'error' ? '重試分析' : '分析此曲');
       el('m-np-analysis-status').textContent =
-        aStatus === 'running' ? '正在背景分析 BPM / Key / 波形'
-        : aStatus === 'error' ? '分析失敗，不影響播放'
+        aStatus === 'running' ? '正在背景分析 BPM / Key / 波形…'
+        : aStatus === 'error' ? '分析失敗，不影響播放；可點擊「重試分析」再試'
         : aStatus === 'skipped_long' ? '長曲已略過自動分析'
         : '';
     } else {
@@ -850,7 +958,7 @@
       syncWeekSheetIfOpen();
       if (!silent) showToast(nextVal ? '已標記已聽' : '已標記未聽');
     } catch (_e) {
-      if (!silent) showToast('更新已聽狀態失敗', { isError: true });
+      if (!silent) showToast('更新已聽狀態失敗，請確認連線後再試', { isError: true });
     } finally {
       state.listenedInFlight.delete(rid);
     }
@@ -872,6 +980,7 @@
     if (!found) return;
     const tr = (found.release.tracks || [])[trackIndex];
     if (!tr) return;
+    rememberFocus('m-sheet-scrim');
     state.sheetTarget = { releaseId: Number(releaseId), trackIndex: Number(trackIndex), track: tr, release: found.release };
     state.sheetDraft = core.openCurationDraft(tr, state.uncategorizedId);
     el('m-sheet-title').textContent = tr.title || `Track ${trackIndex + 1}`;
@@ -884,31 +993,62 @@
       art.removeAttribute('src');
       art.style.visibility = 'hidden';
     }
-    el('m-sheet-unstar').classList.toggle('hidden', !tr.is_starred);
+    const unstarBtn = el('m-sheet-unstar');
+    unstarBtn.classList.toggle('hidden', !tr.is_starred);
+    unstarBtn.dataset.armed = 'false';
+    unstarBtn.textContent = '取消收藏';
     renderSheetList();
     el('m-sheet-scrim').classList.remove('hidden');
+    const doneBtn = el('m-sheet-done');
+    if (doneBtn && typeof doneBtn.focus === 'function') doneBtn.focus();
+  }
+
+  function closeCurationSheet() {
+    const unstarBtn = el('m-sheet-unstar');
+    if (unstarBtn) {
+      unstarBtn.dataset.armed = 'false';
+      unstarBtn.textContent = '取消收藏';
+    }
+    el('m-sheet-scrim').classList.add('hidden');
+    state.sheetTarget = null;
+    restoreFocus('m-sheet-scrim');
   }
 
   function renderSheetList() {
     const listEl = el('m-sheet-list');
+    if (!state.playlists.length) {
+      listEl.innerHTML = '<div class="m-empty" style="padding:18px 8px;">尚無可用的播放清單，請先關閉後重試整理</div>';
+      return;
+    }
     listEl.innerHTML = state.playlists.map((pl) => {
       const pid = Number(pl.id);
       const checked = state.sheetDraft.includes(pid);
-      const label = pl.is_system ? `📥 ${pl.name}` : pl.name;
       return `<div class="m-check-row ${checked ? 'checked' : ''}" data-action="toggle-sheet-pl" data-playlist-id="${pid}">
         <span style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <span class="m-check-box">${checked ? '✓' : ''}</span>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(label)}</span>
+          <span class="m-check-box" aria-hidden="true">${checked ? '✓' : ''}</span>
+          ${pl.is_system ? '<span aria-hidden="true">📥</span>' : ''}
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(pl.name)}</span>
         </span>
-        <span style="font-size:11px;font-family:monospace;color:var(--muted);">${Number(pl.track_count || 0)}</span>
+        <span style="font-size:11px;font-variant-numeric:tabular-nums;color:var(--muted);">${Number(pl.track_count || 0)}</span>
       </div>`;
     }).join('');
   }
 
   async function commitSheet(unstar) {
     if (!state.sheetTarget) return;
+    if (state.curationInFlight > 0) return;
     const { releaseId, trackIndex } = state.sheetTarget;
     const req = core.buildCurationCommit(releaseId, trackIndex, state.sheetDraft, state.uncategorizedId, unstar);
+    const doneBtn = el('m-sheet-done');
+    const unstarBtn = el('m-sheet-unstar');
+    const cancelBtn = el('m-sheet-cancel');
+    const prevDoneText = doneBtn.textContent;
+    const prevUnstarText = unstarBtn.textContent;
+    doneBtn.disabled = true;
+    unstarBtn.disabled = true;
+    cancelBtn.disabled = true;
+    if (unstar) unstarBtn.textContent = '取消收藏中…';
+    else doneBtn.textContent = '儲存中…';
     state.curationInFlight += 1;
     try {
       const data = await apiFetch(req.url, {
@@ -922,16 +1062,20 @@
           starred_track_count: data.starred_track_count,
         }));
       }
-      el('m-sheet-scrim').classList.add('hidden');
-      state.sheetTarget = null;
+      closeCurationSheet();
       await loadPlaylists({ refreshActiveDetail: state.tab === 'playlists' });
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
       syncWeekSheetIfOpen();
       showToast(unstar ? '已取消收藏' : '已更新播放清單');
     } catch (_e) {
-      showToast('更新播放清單失敗', { isError: true });
+      showToast('更新播放清單失敗，請確認連線後再試', { isError: true });
     } finally {
+      doneBtn.disabled = false;
+      unstarBtn.disabled = false;
+      cancelBtn.disabled = false;
+      doneBtn.textContent = prevDoneText;
+      unstarBtn.textContent = prevUnstarText;
       state.curationInFlight = Math.max(0, state.curationInFlight - 1);
     }
   }
@@ -1039,9 +1183,9 @@
     }
   }
 
-  function scrubFromClientX(targetEl, clientX) {
+  function scrubFromClientX(targetEl, clientX, cachedRect) {
     if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-    const rect = targetEl.getBoundingClientRect();
+    const rect = cachedRect || targetEl.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     audio.currentTime = ratio * audio.duration;
     updateWaveformProgressOnly();
@@ -1050,16 +1194,21 @@
 
   function bindScrub(targetEl) {
     let dragging = false;
+    let activeRect = null;
     targetEl.addEventListener('pointerdown', (e) => {
       dragging = true;
+      activeRect = targetEl.getBoundingClientRect();
       targetEl.setPointerCapture && targetEl.setPointerCapture(e.pointerId);
-      scrubFromClientX(targetEl, e.clientX);
+      scrubFromClientX(targetEl, e.clientX, activeRect);
     });
     targetEl.addEventListener('pointermove', (e) => {
       if (!dragging) return;
-      scrubFromClientX(targetEl, e.clientX);
+      scrubFromClientX(targetEl, e.clientX, activeRect);
     });
-    const end = () => { dragging = false; };
+    const end = () => {
+      dragging = false;
+      activeRect = null;
+    };
     targetEl.addEventListener('pointerup', end);
     targetEl.addEventListener('pointercancel', end);
   }
@@ -1154,7 +1303,9 @@
         state.playlistDetail = null;
         renderPlaylists();
       } else {
-        openPlaylist(nextId).catch(() => {});
+        openPlaylist(nextId).catch(() => {
+          showToast('載入播放清單失敗，請確認連線後再試', { isError: true });
+        });
       }
     } else if (action === 'play-playlist-item') {
       const qIdx = Number(btn.dataset.itemIndex);
@@ -1190,14 +1341,25 @@
 
   function switchTab(tab) {
     state.tab = tab;
-    el('m-tab-weekly').classList.toggle('active', tab === 'weekly');
-    el('m-tab-playlists').classList.toggle('active', tab === 'playlists');
+    const weeklyTab = el('m-tab-weekly');
+    const playlistsTab = el('m-tab-playlists');
+    weeklyTab.classList.toggle('active', tab === 'weekly');
+    playlistsTab.classList.toggle('active', tab === 'playlists');
+    if (tab === 'weekly') {
+      weeklyTab.setAttribute('aria-current', 'page');
+      playlistsTab.removeAttribute('aria-current');
+    } else {
+      playlistsTab.setAttribute('aria-current', 'page');
+      weeklyTab.removeAttribute('aria-current');
+    }
     el('m-weekly-view').classList.toggle('hidden', tab !== 'weekly');
     el('m-playlists-view').classList.toggle('hidden', tab !== 'playlists');
     el('m-toggle-listened').classList.toggle('hidden', tab !== 'weekly');
     el('m-header-title').textContent = tab === 'weekly' ? 'Weekly Digest' : 'Playlists';
     if (tab === 'playlists' && state.playlists.length === 0 && core.canRefreshMobileState(getRefreshGuardFlags())) {
-      loadPlaylists({ refreshActiveDetail: false }).catch(() => {});
+      loadPlaylists({ refreshActiveDetail: false }).catch(() => {
+        showToast('載入播放清單失敗，請確認連線後再試', { isError: true });
+      });
     }
   }
   el('m-tab-weekly').addEventListener('click', () => switchTab('weekly'));
@@ -1222,15 +1384,21 @@
   el('m-mini-open').addEventListener('click', (e) => {
     if (e.target.closest('#m-mini-toggle')) return;
     if (!el('m-week-sheet-scrim').classList.contains('hidden')) return;
+    rememberFocus('m-now-playing');
     el('m-now-playing').classList.remove('hidden');
     renderNowPlaying();
+    const closeBtn = el('m-np-close');
+    if (closeBtn && typeof closeBtn.focus === 'function') closeBtn.focus();
   });
   el('m-mini-toggle').addEventListener('click', (e) => {
     e.stopPropagation();
     if (audio.paused) audio.play().catch(() => {});
     else audio.pause();
   });
-  el('m-np-close').addEventListener('click', () => el('m-now-playing').classList.add('hidden'));
+  el('m-np-close').addEventListener('click', () => {
+    el('m-now-playing').classList.add('hidden');
+    restoreFocus('m-now-playing');
+  });
   el('m-np-play').addEventListener('click', () => {
     if (audio.paused) audio.play().catch(() => {});
     else audio.pause();
@@ -1277,18 +1445,35 @@
     state.sheetDraft = core.toggleCurationPlaylist(state.sheetDraft, pid, state.uncategorizedId);
     renderSheetList();
   });
-  el('m-sheet-cancel').addEventListener('click', () => {
-    el('m-sheet-scrim').classList.add('hidden');
-    state.sheetTarget = null;
-  });
+  el('m-sheet-cancel').addEventListener('click', () => closeCurationSheet());
   el('m-sheet-scrim').addEventListener('click', (e) => {
-    if (e.target === el('m-sheet-scrim')) {
-      el('m-sheet-scrim').classList.add('hidden');
-      state.sheetTarget = null;
-    }
+    if (e.target === el('m-sheet-scrim')) closeCurationSheet();
   });
   el('m-sheet-done').addEventListener('click', () => commitSheet(false));
-  el('m-sheet-unstar').addEventListener('click', () => commitSheet(true));
+  el('m-sheet-unstar').addEventListener('click', () => {
+    const btn = el('m-sheet-unstar');
+    if (btn.dataset.armed !== 'true') {
+      btn.dataset.armed = 'true';
+      btn.textContent = '再點一次取消收藏';
+      showToast('再點一次「取消收藏」將從所有自訂清單移除此曲');
+      return;
+    }
+    btn.dataset.armed = 'false';
+    commitSheet(true);
+  });
+
+  // Escape closes top-most open overlay / sheet
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!el('m-sheet-scrim').classList.contains('hidden')) {
+      if (state.curationInFlight === 0) closeCurationSheet();
+    } else if (!el('m-week-sheet-scrim').classList.contains('hidden')) {
+      closeWeekSheet();
+    } else if (!el('m-now-playing').classList.contains('hidden')) {
+      el('m-now-playing').classList.add('hidden');
+      restoreFocus('m-now-playing');
+    }
+  });
 
   // Foreground refresh without interrupting playback
   document.addEventListener('visibilitychange', () => {

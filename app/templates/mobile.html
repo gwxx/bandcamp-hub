@@ -14,18 +14,19 @@
   <link rel="stylesheet" href="/static/mobile.css?v={{ app_version }}">
 </head>
 <body>
+  <a href="#m-content" class="m-skip-link">跳至主內容</a>
   <audio id="m-audio" preload="metadata"></audio>
 
   <div class="mobile-app" id="m-app" data-app-version="{{ app_version }}">
     <header class="m-header">
       <div class="m-brand">
-        <span class="m-dot"></span>
-        <span class="m-title" id="m-header-title">Weekly Digest</span>
+        <span class="m-dot" aria-hidden="true"></span>
+        <h1 class="m-title" id="m-header-title">Weekly Digest</h1>
         <span class="m-version" id="m-version-badge">v{{ app_version }}</span>
       </div>
       <div class="m-header-actions">
         <button id="m-toggle-listened" class="m-pill-btn" type="button" aria-pressed="false">顯示已聽</button>
-        <button id="m-refresh-btn" class="m-icon-btn" type="button" title="重新整理" aria-label="重新整理">↻</button>
+        <button id="m-refresh-btn" class="m-icon-btn" type="button" title="重新整理" aria-label="重新整理"><span aria-hidden="true">↻</span></button>
       </div>
     </header>
 
@@ -49,22 +50,22 @@
         <div id="m-mini-progress-fill" class="m-mini-progress-fill"></div>
       </div>
       <div class="m-mini-body" id="m-mini-open">
-        <img id="m-mini-art" class="m-cover m-cover-sm" alt="">
+        <img id="m-mini-art" class="m-cover m-cover-sm" width="34" height="34" alt="">
         <div class="m-meta">
           <div id="m-mini-title" class="m-card-title" style="font-size:12.5px;"></div>
           <div id="m-mini-sub" class="m-card-sub" style="font-size:11px;margin-top:1px;"></div>
         </div>
-        <button id="m-mini-toggle" class="m-play-circle" type="button" aria-label="播放或暫停">▶</button>
+        <button id="m-mini-toggle" class="m-play-circle" type="button" aria-label="播放">▶</button>
       </div>
     </div>
 
     <nav class="m-tabs" aria-label="主導覽">
-      <button id="m-tab-weekly" class="m-tab active" type="button" data-tab="weekly">
-        <span class="m-tab-icon">◫</span>
+      <button id="m-tab-weekly" class="m-tab active" type="button" data-tab="weekly" aria-current="page">
+        <span class="m-tab-icon" aria-hidden="true">◫</span>
         <span>Weekly</span>
       </button>
       <button id="m-tab-playlists" class="m-tab" type="button" data-tab="playlists">
-        <span class="m-tab-icon">♪</span>
+        <span class="m-tab-icon" aria-hidden="true">♪</span>
         <span>Playlists</span>
       </button>
     </nav>
@@ -73,7 +74,7 @@
   <!-- Now Playing Full-Screen Sheet -->
   <div id="m-now-playing" class="m-overlay m-now-playing hidden" role="dialog" aria-modal="true" aria-label="正在播放">
     <div class="m-np-header">
-      <button id="m-np-close" class="m-icon-btn" type="button" aria-label="收合">⌄</button>
+      <button id="m-np-close" class="m-icon-btn" type="button" aria-label="收合"><span aria-hidden="true">⌄</span></button>
       <div class="m-np-eyebrow">
         <small>NOW PLAYING</small>
         <span id="m-np-context">—</span>
@@ -86,7 +87,7 @@
         <div id="m-vinyl-disc" class="m-vinyl-disc">
           <div class="m-vinyl-label"><div class="m-vinyl-hole"></div></div>
         </div>
-        <img id="m-np-art" class="m-np-art" alt="">
+        <img id="m-np-art" class="m-np-art" width="220" height="220" alt="">
       </div>
     </div>
 
@@ -104,28 +105,28 @@
       <div class="m-np-times">
         <span id="m-np-elapsed">0:00</span>
         <span id="m-wf-legend" class="m-wf-legend hidden">
-          <span><i style="background:#f43f5e"></i>Low</span>
-          <span><i style="background:#10b981"></i>Mid</span>
-          <span><i style="background:#22d3ee"></i>High</span>
+          <span><i aria-hidden="true" style="background:#f43f5e"></i>Low</span>
+          <span><i aria-hidden="true" style="background:#10b981"></i>Mid</span>
+          <span><i aria-hidden="true" style="background:#22d3ee"></i>High</span>
         </span>
         <span id="m-np-duration">0:00</span>
       </div>
     </div>
 
     <div class="m-np-transport">
-      <button id="m-np-prev" class="m-transport-sub" type="button" aria-label="上一首">⏮</button>
-      <button id="m-np-play" class="m-transport-main" type="button" aria-label="播放或暫停">▶</button>
-      <button id="m-np-next" class="m-transport-sub" type="button" aria-label="下一首">⏭</button>
+      <button id="m-np-prev" class="m-transport-sub" type="button" aria-label="上一首"><span aria-hidden="true">⏮</span></button>
+      <button id="m-np-play" class="m-transport-main" type="button" aria-label="播放">▶</button>
+      <button id="m-np-next" class="m-transport-sub" type="button" aria-label="下一首"><span aria-hidden="true">⏭</span></button>
     </div>
 
     <div class="m-np-actions">
-      <button id="m-np-star" class="m-action-btn" type="button">＋ 收藏</button>
-      <button id="m-np-listened" class="m-action-btn" type="button">○ 標記已聽</button>
-      <a id="m-np-bc-link" class="m-action-btn compact" href="#" target="_blank" rel="noopener">BC ↗</a>
+      <button id="m-np-star" class="m-action-btn" type="button" aria-pressed="false">＋ 收藏</button>
+      <button id="m-np-listened" class="m-action-btn" type="button" aria-pressed="false">○ 標記已聽</button>
+      <a id="m-np-bc-link" class="m-action-btn compact" href="#" target="_blank" rel="noopener noreferrer" aria-label="在 Bandcamp 開啟（新分頁）">BC ↗</a>
     </div>
     <div id="m-np-analysis-row" class="hidden" style="margin-top:10px;text-align:center;">
       <button id="m-np-analyze-btn" class="m-pill-btn" type="button">分析此曲</button>
-      <span id="m-np-analysis-status" style="font-size:11px;color:var(--muted);margin-left:8px;"></span>
+      <span id="m-np-analysis-status" role="status" aria-live="polite" style="font-size:11px;color:var(--muted);margin-left:8px;"></span>
     </div>
   </div>
 
@@ -138,7 +139,7 @@
           <div class="m-card-title">選擇 ISO Week</div>
           <div class="m-card-sub" id="m-week-sheet-sub">切換瀏覽週次，不中斷目前播放</div>
         </div>
-        <button id="m-week-sheet-close" class="m-icon-btn" type="button" aria-label="關閉">✕</button>
+        <button id="m-week-sheet-close" class="m-icon-btn" type="button" aria-label="關閉"><span aria-hidden="true">✕</span></button>
       </div>
       <div id="m-week-sheet-list" class="m-sheet-list"></div>
       <div id="m-week-sheet-footer" class="m-sheet-footer hidden">
@@ -152,7 +153,7 @@
     <div class="m-sheet">
       <div class="m-handle"></div>
       <div class="m-sheet-head">
-        <img id="m-sheet-art" class="m-cover m-cover-sm" alt="">
+        <img id="m-sheet-art" class="m-cover m-cover-sm" width="34" height="34" alt="">
         <div class="m-meta">
           <div id="m-sheet-title" class="m-card-title"></div>
           <div id="m-sheet-sub" class="m-card-sub"></div>

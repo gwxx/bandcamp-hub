@@ -29,6 +29,10 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  color-scheme: dark;
+}
+
 html, body {
   margin: 0;
   padding: 0;
@@ -37,6 +41,37 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
   height: 100%;
   overflow: hidden;
+}
+
+button, a, [role="button"] {
+  touch-action: manipulation;
+}
+
+button:focus-visible,
+a:focus-visible,
+[data-action]:focus-visible {
+  outline: 2px solid var(--cyan-400);
+  outline-offset: 2px;
+}
+
+.m-skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: var(--cyan-400);
+  color: #09090b;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 0.15s ease;
+}
+
+.m-skip-link:focus-visible {
+  transform: translateY(0);
 }
 
 .mobile-app {
@@ -81,6 +116,7 @@ html, body {
 }
 
 .m-title {
+  margin: 0;
   font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.01em;
@@ -195,6 +231,7 @@ html, body {
   align-items: center;
   gap: 8px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 13px;
   font-weight: 700;
 }
@@ -202,6 +239,7 @@ html, body {
 .m-count-chip {
   font-size: 11px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   padding: 2px 8px;
   border-radius: 999px;
   background: rgba(6, 182, 212, 0.15);
@@ -431,6 +469,7 @@ html, body {
 
 .m-track-dur {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   color: var(--muted);
   flex-shrink: 0;
@@ -539,9 +578,11 @@ html, body {
 
 .m-mini-progress-fill {
   height: 100%;
-  width: 0%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
   background: var(--cyan-400);
-  transition: width 0.15s linear;
+  transition: transform 0.15s linear;
 }
 
 .m-mini-body {
@@ -623,9 +664,10 @@ html, body {
 }
 
 .m-now-playing {
-  background: radial-gradient(ellipse at top, rgba(6, 182, 212, 0.22), var(--bg) 62%);
+  background: radial-gradient(ellipse at top, rgba(6, 182, 212, 0.22), transparent 62%), var(--bg);
   padding: calc(10px + var(--safe-top)) 20px calc(22px + var(--safe-bottom));
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .m-np-header {
@@ -841,7 +883,9 @@ html, body {
 
 .m-flat-fill {
   height: 100%;
-  width: 0%;
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
   background: var(--cyan-400);
 }
 
@@ -851,6 +895,7 @@ html, body {
   align-items: center;
   justify-content: space-between;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--muted);
 }
@@ -998,6 +1043,7 @@ html, body {
 
 .m-sheet-list {
   overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1137,6 +1183,7 @@ html, body {
 
 .m-week-row-range {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--muted);
 }
@@ -1163,4 +1210,55 @@ html, body {
 
 .hidden {
   display: none !important;
+}
+
+@media (hover: hover) {
+  .m-pill-btn:hover,
+  .m-icon-btn:not(:disabled):hover,
+  .m-listened-btn:hover,
+  .m-star-btn:hover,
+  .m-link-pill:hover,
+  .m-transport-sub:hover,
+  .m-action-btn:hover,
+  .m-btn:hover,
+  .m-week-trigger:not(:disabled):hover {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: var(--surface-750);
+  }
+  .m-track-row:not(.is-unplayable):hover,
+  .m-check-row:hover,
+  .m-week-row:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+  .m-tab:hover {
+    color: var(--text);
+  }
+  .m-play-circle:hover,
+  .m-transport-main:hover,
+  .m-btn.primary:hover {
+    filter: brightness(1.08);
+  }
+}
+
+.m-pill-btn:active,
+.m-icon-btn:not(:disabled):active,
+.m-play-circle:active,
+.m-transport-sub:active,
+.m-transport-main:active,
+.m-action-btn:active,
+.m-btn:active {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-vinyl-disc.spinning,
+  .m-icon-btn.is-spinning,
+  .m-icon-btn.is-spinning:disabled {
+    animation: none;
+  }
+  .m-card,
+  .m-mini-progress-fill,
+  .m-skip-link {
+    transition: none;
+  }
 }
