@@ -11,7 +11,7 @@
   <link rel="manifest" href="/m/manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="/static/mobile-icon.svg">
   <link rel="apple-touch-icon" href="/static/mobile-icon.svg">
-  <link rel="stylesheet" href="/static/mobile.css">
+  <link rel="stylesheet" href="/static/mobile.css?v={{ app_version }}">
 </head>
 <body>
   <audio id="m-audio" preload="metadata"></audio>
@@ -150,7 +150,7 @@
     </div>
   </div>
 
-  <script src="/static/mobile_core.js"></script>
-  <script src="/static/mobile.js"></script>
+  <script src="/static/mobile_core.js?v={{ app_version }}"></script>
+  <script src="/static/mobile.js?v={{ app_version }}"></script>
 </body>
 </html>

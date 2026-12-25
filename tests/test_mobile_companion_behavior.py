@@ -7,8 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORE_JS = ROOT / "app" / "static" / "mobile_core.js"
 MOBILE_JS = ROOT / "app" / "static" / "mobile.js"
-MOBILE_HTML = ROOT / "app" / "templates" / "mobile.html"
-MOBILE_CSS = ROOT / "app" / "static" / "mobile.css"
 
 
 def run_node(script: str) -> dict:
@@ -248,6 +246,20 @@ console.log(JSON.stringify({ okAuto, skipHidden, skipLong, skipDup, skipDone, al
         self.assertFalse(out["skipDup"])
         self.assertFalse(out["skipDone"])
         self.assertTrue(out["allowManualLong"])
+
+    def test_mobile_js_wiring_contracts_for_locks_refresh_and_badges(self):
+        src = MOBILE_JS.read_text(encoding="utf-8")
+        # Mobile auto-analysis must set is_auto: true to preserve desktop manual locks
+        self.assertIn("is_auto: true", src)
+        # Refresh must not race in-flight mutations
+        self.assertIn("state.listenedInFlight.size > 0 || state.curationInFlight > 0", src)
+        # Long-track deferral waits for loadedmetadata when duration is initially unknown
+        self.assertIn("loadedmetadata", src)
+        self.assertIn("pendingAutoAnalyzeKey", src)
+        # Proxy 429 status probe surfaces rate-limit message
+        self.assertIn("Range: 'bytes=0-0'", src)
+        # Playlists queue displays 未分析 badge consistently with Weekly
+        self.assertGreaterEqual(src.count("未分析"), 2)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 
 
@@ -48,7 +48,7 @@ class TestMobilePwaAndRangeProxy(unittest.TestCase):
         except Exception:
             pass
 
-    def _mock_httpx_stream(self, payload: bytes, status_code: int = 200, headers: dict | None = None):
+    def _mock_httpx_stream(self, payload: bytes, status_code: int = 200, headers: dict | None = None, resolver=None):
         class FakeStreamResp:
             def __init__(self, code, data, hdrs):
                 self.status_code = code
@@ -76,6 +76,9 @@ class TestMobilePwaAndRangeProxy(unittest.TestCase):
                 return False
 
             def stream(self, method, url):
+                if resolver:
+                    code, data, hdrs = resolver(url)
+                    return FakeStreamResp(code, data, hdrs)
                 return FakeStreamResp(status_code, payload, headers)
 
         return FakeAsyncClient
@@ -124,43 +127,17 @@ class TestMobilePwaAndRangeProxy(unittest.TestCase):
         audio = b"0123456789ABCDEF"
         calls = []
 
-        class FakeStreamResp:
-            def __init__(self, code, data):
-                self.status_code = code
-                self._data = data
-                self.headers = {}
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            async def aiter_bytes(self, chunk_size=65536):
-                if self._data:
-                    yield self._data
-
-        class FakeAsyncClient:
-            def __init__(self, *args, **kwargs):
-                pass
-
-            async def __aenter__(self):
-                return self
-
-            async def __aexit__(self, *args):
-                return False
-
-            def stream(self, method, url):
-                calls.append(url)
-                if "fresh" in url:
-                    return FakeStreamResp(200, audio)
-                return FakeStreamResp(403, b"")
+        def resolver(url):
+            calls.append(url)
+            if "fresh" in url:
+                return 200, audio, {}
+            return 403, b"", {}
 
         refreshed = {
             "stream_url": "https://stream.mock/fresh-t1.mp3",
             "tracks": [{"track_num": 1, "title": "Submersion", "stream_url": "https://stream.mock/fresh-t1.mp3"}],
         }
-        with patch("app.routers.api.httpx.AsyncClient", FakeAsyncClient), patch(
+        with patch("app.routers.api.httpx.AsyncClient", self._mock_httpx_stream(b"", resolver=resolver)), patch(
             "app.routers.api._refresh_release_stream_preserving_cache",
             new=AsyncMock(return_value=refreshed),
         ):

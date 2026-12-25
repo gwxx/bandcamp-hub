@@ -38,6 +38,8 @@
     isPlaying: false,
     trackerByRelease: new Map(),
     listenedInFlight: new Set(),
+    curationInFlight: 0,
+    pendingAutoAnalyzeKey: null,
     // Curation sheet
     sheetTarget: null, // { releaseId, trackIndex, track, release }
     sheetDraft: [],
@@ -87,58 +89,51 @@
     return null;
   }
 
-  function updateTrackInState(releaseId, trackIndex, updatedTrack, releasePatch) {
+  function forEachMatchingRelease(releaseId, onRelease, onPlaylistItem) {
     const rid = Number(releaseId);
-    const tidx = Number(trackIndex);
     for (const w of state.weeks) {
       for (const r of (w.releases || [])) {
-        if (Number(r.id) === rid) {
-          if (Array.isArray(r.tracks) && r.tracks[tidx]) {
-            r.tracks[tidx] = { ...r.tracks[tidx], ...updatedTrack };
-          }
-          if (releasePatch) Object.assign(r, releasePatch);
-        }
+        if (Number(r.id) === rid) onRelease(r);
       }
     }
     if (state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
       for (const item of state.playlistDetail.items) {
         if (Number(item.release_id) !== rid) continue;
-        if (item.release && releasePatch) Object.assign(item.release, releasePatch);
-        if (item.release && Array.isArray(item.release.tracks) && item.release.tracks[tidx]) {
-          item.release.tracks[tidx] = { ...item.release.tracks[tidx], ...updatedTrack };
+        if (item.release) onRelease(item.release);
+        if (onPlaylistItem) onPlaylistItem(item);
+      }
+    }
+    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
+      onRelease(state.activeRelease);
+    }
+  }
+
+  function updateTrackInState(releaseId, trackIndex, updatedTrack, releasePatch) {
+    const tidx = Number(trackIndex);
+    forEachMatchingRelease(
+      releaseId,
+      (r) => {
+        if (releasePatch) Object.assign(r, releasePatch);
+        if (Array.isArray(r.tracks) && r.tracks[tidx]) {
+          r.tracks[tidx] = { ...r.tracks[tidx], ...updatedTrack };
         }
+      },
+      (item) => {
         if (Number(item.track_index) === tidx && item.track) {
           item.track = { ...item.track, ...updatedTrack };
         }
       }
-    }
-    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
-      if (releasePatch) Object.assign(state.activeRelease, releasePatch);
-      if (Array.isArray(state.activeRelease.tracks) && state.activeRelease.tracks[tidx]) {
-        state.activeRelease.tracks[tidx] = { ...state.activeRelease.tracks[tidx], ...updatedTrack };
-      }
-      if (state.activeTrackIndex === tidx) {
-        state.activeTrack = { ...(state.activeTrack || {}), ...updatedTrack };
-      }
+    );
+    if (state.activeRelease && Number(state.activeRelease.id) === Number(releaseId) && state.activeTrackIndex === tidx) {
+      state.activeTrack = { ...(state.activeTrack || {}), ...updatedTrack };
     }
   }
 
   function updateReleaseListenedInState(releaseId, isListened) {
-    const rid = Number(releaseId);
     const val = isListened ? 1 : 0;
-    for (const w of state.weeks) {
-      for (const r of (w.releases || [])) {
-        if (Number(r.id) === rid) r.is_listened = val;
-      }
-    }
-    if (state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
-      for (const item of state.playlistDetail.items) {
-        if (Number(item.release_id) === rid && item.release) item.release.is_listened = val;
-      }
-    }
-    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
-      state.activeRelease.is_listened = val;
-    }
+    forEachMatchingRelease(releaseId, (r) => {
+      r.is_listened = val;
+    });
   }
 
   async function apiFetch(url, options) {
@@ -193,7 +188,7 @@
   }
 
   async function refreshActiveTab() {
-    if (state.isLoading) return;
+    if (state.isLoading || state.listenedInFlight.size > 0 || state.curationInFlight > 0) return;
     state.isLoading = true;
     const btn = el('m-refresh-btn');
     if (btn) btn.style.opacity = '0.5';
@@ -364,9 +359,9 @@
         && state.activeReleaseId === Number(item.release_id)
         && state.activeTrackIndex === Number(item.track_index);
       const tk = core.formatTrackTempoKey(tr);
-      const metaText = tk.analyzed
-        ? `${esc(rel.artist || '')} · ${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}`
-        : `${esc(rel.artist || '')}`;
+      const metaBadge = tk.analyzed
+        ? `<span class="m-badge m-badge-info">${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}</span>`
+        : `<span class="m-badge m-badge-pending">未分析</span>`;
       return `<div class="m-track-row ${isCur ? 'is-active' : ''} ${isPlayable ? '' : 'is-unplayable'}"
                    data-action="play-playlist-item" data-item-index="${qIdx}">
         ${rel.cover_image_url
@@ -374,8 +369,9 @@
           : '<div class="m-cover m-cover-sm">♪</div>'}
         <div class="m-track-main">
           <div class="m-track-title">${esc(tr.title || 'Untitled')}</div>
-          <div class="m-track-sub">${metaText}</div>
+          <div class="m-track-sub">${esc(rel.artist || '')}</div>
         </div>
+        ${metaBadge}
         <span class="m-track-dur">${tr.duration ? fmtTime(tr.duration) : ''}</span>
         <button class="m-star-btn is-starred" type="button"
                 data-action="open-sheet" data-release-id="${Number(item.release_id)}" data-track-index="${Number(item.track_index)}"
@@ -610,7 +606,13 @@
     } catch (_err) {
       // Autoplay/network failure handled via error listener or fallback
     }
-    maybeAutoAnalyze(release, trackIndex, false);
+    const knownDur = Number(track.duration) || (Number.isFinite(audio.duration) ? audio.duration : 0);
+    if (knownDur > 0) {
+      state.pendingAutoAnalyzeKey = null;
+      maybeAutoAnalyze(release, trackIndex, false);
+    } else {
+      state.pendingAutoAnalyzeKey = `${release.id}:${trackIndex}`;
+    }
   }
 
   async function handlePlaybackFailure(errorStatus = null) {
@@ -630,6 +632,14 @@
       } catch (err) {
         errorStatus = err.status || errorStatus;
       }
+    } else if (state.attempt.stage === 'proxy' && errorStatus == null) {
+      // <audio> error events hide HTTP status; probe 1 byte to surface 429 cleanly.
+      try {
+        const probe = await fetch(`/api/releases/${rid}/stream-proxy?track_index=${tidx}`, {
+          headers: { Range: 'bytes=0-0' },
+        });
+        if (!probe.ok) errorStatus = probe.status;
+      } catch (_probeErr) {}
     }
 
     const next = core.advancePlaybackAttempt(state.attempt, {
@@ -749,6 +759,7 @@
     if (!state.sheetTarget) return;
     const { releaseId, trackIndex } = state.sheetTarget;
     const req = core.buildCurationCommit(releaseId, trackIndex, state.sheetDraft, state.uncategorizedId, unstar);
+    state.curationInFlight += 1;
     try {
       const data = await apiFetch(req.url, {
         method: req.method,
@@ -766,7 +777,10 @@
       await loadPlaylists({ refreshActiveDetail: state.tab === 'playlists' });
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
-    } catch (_e) {}
+    } catch (_e) {
+    } finally {
+      state.curationInFlight = Math.max(0, state.curationInFlight - 1);
+    }
   }
 
   // Shared Web Audio Analyzer Worker (Ticket 05)
@@ -819,12 +833,6 @@
     const key = `${rid}:${tidx}`;
     const dur = Number(tr && tr.duration) || (Number.isFinite(audio.duration) ? audio.duration : 0);
 
-    if (!manual && dur > 600 && !core.isTrackAnalysisComplete(tr)) {
-      state.analysisStatusByKey.set(key, 'skipped_long');
-      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
-      return;
-    }
-
     const ok = core.shouldAutoAnalyzeTrack(tr, {
       isVisible: document.visibilityState === 'visible',
       durationSec: dur,
@@ -832,7 +840,13 @@
       trackKey: key,
       manual,
     });
-    if (!ok) return;
+    if (!ok) {
+      if (!manual && dur > 600 && !core.isTrackAnalysisComplete(tr)) {
+        state.analysisStatusByKey.set(key, 'skipped_long');
+        if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      }
+      return;
+    }
 
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -850,9 +864,10 @@
       const decoded = await ctx.decodeAudioData(buf);
       const pcm = decoded.getChannelData(0);
       const result = await analyzePcmInWorker(pcm, decoded.sampleRate || 44100);
+      // Always mark is_auto=true so server preserves desktop bpm_locked/key_locked overrides.
       const saved = await apiFetch(`/api/releases/${rid}/tracks/${tidx}/analysis`, {
         method: 'PATCH',
-        body: JSON.stringify(result),
+        body: JSON.stringify({ ...result, is_auto: true }),
       });
       if (saved && saved.track) {
         updateTrackInState(rid, tidx, saved.track);
@@ -913,6 +928,15 @@
     processAudioCompletionEvent('pause');
     renderMiniPlayer();
     if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+  });
+  audio.addEventListener('loadedmetadata', () => {
+    if (!state.activeRelease) return;
+    const key = `${state.activeRelease.id}:${state.activeTrackIndex}`;
+    if (state.pendingAutoAnalyzeKey === key) {
+      state.pendingAutoAnalyzeKey = null;
+      maybeAutoAnalyze(state.activeRelease, state.activeTrackIndex, false);
+    }
+    updateMediaPosition();
   });
   audio.addEventListener('seeking', () => processAudioCompletionEvent('seeking'));
   audio.addEventListener('seeked', () => processAudioCompletionEvent('seeked'));

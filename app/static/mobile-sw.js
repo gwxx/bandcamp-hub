@@ -1,5 +1,5 @@
-const SHELL_CACHE = "bandcamp-hub-mobile-shell-v2";
-const SHELL_ASSETS = [
+const SHELL_CACHE = "bandcamp-hub-mobile-shell-v3";
+const SHELL_PATHS = [
   "/m",
   "/m/manifest.webmanifest",
   "/static/mobile.css",
@@ -10,7 +10,7 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(SHELL_PATHS)).then(() => self.skipWaiting())
   );
 });
 
@@ -32,8 +32,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for /m HTML navigation so restarts immediately deliver updates.
-  if (req.mode === "navigate" || url.pathname === "/m") {
+  // Network-first for /m navigation and app-shell assets so server restarts deliver updates immediately.
+  if (req.mode === "navigate" || SHELL_PATHS.includes(url.pathname)) {
     event.respondWith(
       fetch(req)
         .then((res) => {
@@ -43,24 +43,7 @@ self.addEventListener("fetch", (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
-    );
-    return;
-  }
-
-  // Cache-first only for static app-shell assets.
-  if (SHELL_ASSETS.includes(url.pathname)) {
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req).then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        });
-      })
+        .catch(() => caches.match(req, { ignoreSearch: true }))
     );
   }
 });
