@@ -1,7 +1,7 @@
 """Export code-review diffs outside `.scratch/` for parallel Standards & Spec review.
 
 Writes `review.diff` (full diff with leading `--stat`) and `review_prod.diff`
-(production + docs diff with leading `--stat`) into a temp/output directory so
+(production + tests + docs diff with leading `--stat`) into a temp/output directory so
 parallel read-only reviewers can inspect hunks cleanly without touching `.scratch/`.
 
 Usage:
@@ -18,7 +18,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRATCH_ROOT = (REPO_ROOT / ".scratch").resolve()
-PROD_DIFF_PATHS = ("app/", "CONTEXT.md", "docs/", "README.md", "CHANGELOG.md")
+PROD_DIFF_PATHS = ("app/", "tests/", "CONTEXT.md", "docs/", "README.md", "CHANGELOG.md")
 
 
 def _run_git(args: list[str], cwd: Path = REPO_ROOT) -> str:

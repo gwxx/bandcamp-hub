@@ -440,76 +440,17 @@ console.log(JSON.stringify({
 
     def test_mobile_js_week_picker_orchestration_behavior(self):
         script = r"""
-const fs = require('fs');
-const vm = require('vm');
-const core = require('./app/static/mobile_core.js');
-const src = fs.readFileSync('./app/static/mobile.js', 'utf8');
+const { createMobileSession } = require('./tests/js_mobile_harness.js');
 
-function makeClassList(initial = []) {
-  const set = new Set(initial);
-  return {
-    add: (...cs) => cs.forEach((c) => set.add(c)),
-    remove: (...cs) => cs.forEach((c) => set.delete(c)),
-    toggle: (c, force) => {
-      const next = force !== undefined ? Boolean(force) : !set.has(c);
-      if (next) set.add(c); else set.delete(c);
-      return next;
-    },
-    contains: (c) => set.has(c),
-  };
-}
-
-function makeEl(id, hidden = false) {
-  const listeners = {};
-  return {
-    id,
-    innerHTML: '',
-    textContent: '',
-    disabled: false,
-    scrollTop: 0,
-    style: {},
-    classList: makeClassList(hidden ? ['hidden'] : []),
-    attributes: {},
-    setAttribute(k, v) { this.attributes[k] = String(v); },
-    addEventListener(evt, fn) { (listeners[evt] ||= []).push(fn); },
-    dispatch(evt, eventObj) { (listeners[evt] || []).forEach((fn) => fn(eventObj || {})); },
-    querySelector(sel) {
-      if (sel === '.m-week-row.is-selected') return { scrollIntoView(opts) { this._scrolled = opts; } };
-      return null;
-    },
-    closest() { return null; },
-    removeAttribute() {},
-    paused: false,
-    play() { this.paused = false; return Promise.resolve(); },
-    pause() { this.paused = true; this._pauseCalls = (this._pauseCalls || 0) + 1; },
-  };
-}
-
-const hiddenIds = new Set(['m-now-playing', 'm-sheet-scrim', 'm-week-sheet-scrim', 'm-week-sheet-footer', 'm-toast', 'm-error-bar', 'm-mini-player', 'm-playlists-view']);
-const els = new Map();
-const getEl = (id) => {
-  if (!els.has(id)) els.set(id, makeEl(id, hiddenIds.has(id)));
-  return els.get(id);
-};
-
-const fetchCalls = [];
 let nextFail = false;
-let mockTotalWeeks = 24;
+const mockTotalWeeks = 24;
 const weeksData = [
   { week: '2026-W52', releases: [{ id: 1, title: 'R1', is_listened: 0, tracks: [{ title: 'T1', stream_url: 'https://a' }] }] },
   { week: '2026-W51', releases: [{ id: 2, title: 'R2', is_listened: 0, tracks: [{ title: 'T2', stream_url: 'https://b' }] }] },
 ];
 
-const sandbox = {
-  window: { MobileCore: core, addEventListener() {} },
-  navigator: {},
-  document: {
-    visibilityState: 'visible',
-    getElementById: getEl,
-    addEventListener() {},
-  },
-  fetch: async (url) => {
-    fetchCalls.push(url);
+const { getEl, fetchCalls, flush } = createMobileSession({
+  fetchImpl: async (url) => {
     if (nextFail) throw new Error('network down');
     if (url.startsWith('/api/playlists')) {
       return { ok: true, json: async () => ({ playlists: [], uncategorized_playlist_id: 1, total_starred_tracks: 0 }) };
@@ -530,15 +471,10 @@ const sandbox = {
       }),
     };
   },
-  setTimeout,
-  clearTimeout,
-  console,
-};
-
-vm.runInNewContext(src, sandbox);
+});
 
 (async () => {
-  await new Promise((r) => setTimeout(r, 20));
+  await flush();
   const initialUrl = fetchCalls.find((u) => u.startsWith('/api/releases'));
 
   // 1. Mutual exclusion: opening week sheet blocked when Now Playing is open
@@ -583,7 +519,7 @@ vm.runInNewContext(src, sandbox);
 
   // 6. Toggling 顯示已聽 preserves selectedWeek (2026-W51)
   getEl('m-toggle-listened').dispatch('click');
-  await new Promise((r) => setTimeout(r, 20));
+  await flush();
   const preservedAfterToggle = getEl('m-weekly-view').innerHTML.includes('2026-W51');
 
   // 7. loadMoreWeeks failure shows error toast and rolls back limit_weeks to 16
@@ -593,7 +529,7 @@ vm.runInNewContext(src, sandbox);
   getEl('m-week-sheet-list').scrollTop = 180;
   nextFail = true;
   getEl('m-week-sheet-load-more').dispatch('click');
-  await new Promise((r) => setTimeout(r, 20));
+  await flush();
   const failedState = {
     toastError: getEl('m-toast').classList.contains('is-error'),
     scrollTop: getEl('m-week-sheet-list').scrollTop,
@@ -603,7 +539,7 @@ vm.runInNewContext(src, sandbox);
   // 8. Retry loadMoreWeeks succeeds with rolled-back 16 -> 24 (clamped to total_weeks)
   nextFail = false;
   getEl('m-week-sheet-load-more').dispatch('click');
-  await new Promise((r) => setTimeout(r, 20));
+  await flush();
   const releaseUrls = fetchCalls.filter((u) => u.startsWith('/api/releases'));
   const lastUrl = releaseUrls[releaseUrls.length - 1];
   const footerHiddenWhenDone = getEl('m-week-sheet-footer').classList.contains('hidden');

@@ -121,6 +121,7 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
             self.assertTrue(prod_path.is_file())
             self.assertGreater(info["full_lines"], 0)
             self.assertIn("diff --git", full_path.read_text(encoding="utf-8"))
+            self.assertIn("tests/", export_review_diff.PROD_DIFF_PATHS)
 
     def test_cleanup_404_shells_dry_run_and_execute_skips_fk_referenced_rows(self):
         with tempfile.TemporaryDirectory() as td:
