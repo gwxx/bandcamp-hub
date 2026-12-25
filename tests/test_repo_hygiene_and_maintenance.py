@@ -9,6 +9,14 @@ from scripts import check_repo_hygiene, cleanup_404_shells, export_review_diff
 
 
 class TestRepoHygieneAndMaintenance(unittest.TestCase):
+    def test_worker_js_semantics_catches_dead_function(self):
+        self.assertEqual(check_repo_hygiene.check_worker_js_semantics(), [])
+        errs = check_repo_hygiene.check_worker_js_semantics(
+            "function liveHelper() { return 1; }\nfunction deadWorkerFn() { return 2; }\nmodule.exports = { liveHelper };\n"
+        )
+        self.assertEqual(len(errs), 1)
+        self.assertIn("deadWorkerFn", errs[0])
+
     def test_inline_script_semantics_catches_undeclared_assign_dead_vars_and_eager_iife(self):
         # Live index.html must pass with zero semantic hygiene errors
         self.assertEqual(check_repo_hygiene.check_inline_script_semantics(), [])

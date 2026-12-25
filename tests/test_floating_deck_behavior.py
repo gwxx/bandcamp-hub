@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch, MagicMock
 from fastapi.testclient import TestClient
 
+from tests.waveform_fixtures import make_sample_waveform
+
 
 _SHARED_HARNESS_PROC = None
 _HARNESS_CMD_SEQ = itertools.count(1)
@@ -463,7 +465,7 @@ class TestFloatingDeckShellBehavior(unittest.TestCase):
                     "key1_confidence": "high",
                     "key2": "10B",
                     "key2_confidence": "medium",
-                    "waveform": {"v": 3, "low": [120, 200], "mid": [90, 140], "high": [40, 80]},
+                    "waveform": make_sample_waveform([120, 200], [90, 140], [40, 80]),
                     "analysis_status": "complete",
                     "analysis_error": None,
                 },

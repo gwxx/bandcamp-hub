@@ -143,17 +143,19 @@ class TrackAnalysisUpdateRequest(BaseModel):
         if self.waveform is not None:
             if not isinstance(self.waveform, dict):
                 raise HTTPException(status_code=400, detail="波形格式不正確")
-            if "v" in self.waveform and self.waveform["v"] is not None:
-                v_val = self.waveform["v"]
-                if isinstance(v_val, bool) or not isinstance(v_val, int) or v_val < 1:
+            wf_version = self.waveform.get("v")
+            if wf_version is not None:
+                if isinstance(wf_version, bool) or not isinstance(wf_version, int) or wf_version < 1:
                     raise HTTPException(status_code=400, detail="波形版本號必須為正整數")
+            require_ints = isinstance(wf_version, int) and wf_version >= 3
             for band in ("low", "mid", "high"):
                 arr = self.waveform.get(band)
                 if not isinstance(arr, list) or len(arr) > MAX_WAVEFORM_BUCKETS:
                     raise HTTPException(status_code=400, detail=f"波形頻段 {band} 長度超過上限 ({MAX_WAVEFORM_BUCKETS})")
                 for v in arr:
-                    if not isinstance(v, (int, float)) or v < 0 or v > 255:
-                        raise HTTPException(status_code=400, detail="波形數值必須介於 0 ~ 255")
+                    if isinstance(v, bool) or not isinstance(v, int if require_ints else (int, float)) or v < 0 or v > 255:
+                        msg = "v3 波形數值必須為 0 ~ 255 整數" if require_ints else "波形數值必須介於 0 ~ 255"
+                        raise HTTPException(status_code=400, detail=msg)
 
 
 def compute_track_completeness(track: dict) -> str:

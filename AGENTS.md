@@ -4,7 +4,7 @@ This file defines the project instructions and agent skill configuration for Ban
 
 ## Verification & Standards
 
-- **Tests**: `.\.venv\Scripts\python.exe -m unittest discover -s tests` (runs Python API + Node.js player harness tests; during TDD loops run targeted test files + `scripts\check_repo_hygiene.py`, letting `.git/hooks/pre-commit` run the full suite once on commit; for multi-ticket features, commit per 1–2 vertical slices to keep review diffs tight)
+- **Tests**: `.\.venv\Scripts\python.exe -m unittest discover -s tests` (runs Python API + Node.js player harness tests; during TDD loops and before `git commit`, run only targeted test files + `scripts\check_repo_hygiene.py`, letting `.git/hooks/pre-commit` run the full suite once instead of duplicating it; for multi-ticket features, commit per 1–2 vertical slices to keep review diffs tight)
 - **Repo hygiene**: `.\.venv\Scripts\python.exe scripts\check_repo_hygiene.py` (enforced by `.git/hooks/pre-commit` and `.github/workflows/ci.yml`)
 - **Review standards**: `CODING_STANDARDS.md` (read during code review)
 - **Codebase navigation maps**: `app/templates/index.html` top `HTML Markup Map` & `Section Map` (`// === [SECTION N]`), `app/routers/api.py` top `API Response Shapes`, and `tests/js_player_harness.js` header (`Supported actions`, `State keys`, and `Browser-stub contracts`; `DeckHarnessSession` supports `with`).

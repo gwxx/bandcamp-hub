@@ -658,19 +658,64 @@ def check_inline_script_semantics(html_text: str | None = None, harness_text: st
 
 
 BANNED_GLOSSARY_TERMS = ("歌曲", "作品")
+BANNED_DOC_GLOSSARY_TERMS = ("專輯頁面",)
+WORKER_JS_PATH = REPO_ROOT / "app" / "static" / "audio_analyzer_worker.js"
+ACTIVE_DOC_GLOSSARY_PATHS = (
+    REPO_ROOT / "CHANGELOG.md",
+    REPO_ROOT / "README.md",
+    REPO_ROOT / "docs" / "UPGRADE.md",
+)
+
+
+def check_worker_js_semantics(worker_text: str | None = None) -> list[str]:
+    """Catch dead declared functions inside app/static/audio_analyzer_worker.js."""
+    if worker_text is None:
+        if not WORKER_JS_PATH.exists():
+            return []
+        worker_text = WORKER_JS_PATH.read_text(encoding="utf-8", errors="replace")
+    errors: list[str] = []
+    lines = worker_text.splitlines()
+    for idx, line in enumerate(lines, start=1):
+        m = re.match(r"^\s*(?:async\s+)?function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+        if not m or "@compat-alias" in line:
+            continue
+        fn_name = m.group(1)
+        occurrences = len(re.findall(rf"\b{re.escape(fn_name)}\b", worker_text))
+        if occurrences <= 1:
+            errors.append(
+                f"app/static/audio_analyzer_worker.js:{idx}: unused function '{fn_name}' "
+                "(remove dead code or mark intentional alias with '// @compat-alias')"
+            )
+    return errors
 
 
 def check_domain_glossary_copy(target_sources: list[tuple[str, str]] | None = None) -> list[str]:
-    """Ensure UI/API copy in index.html and api.py uses canonical '發行'/'單曲' instead of '歌曲'/'作品'."""
+    """Ensure UI/API copy and active docs use canonical '發行'/'單曲' instead of banned synonyms."""
+    errors: list[str] = []
     if target_sources is None:
         sources: list[tuple[str, str]] = []
         for path in (INDEX_HTML_PATH, REPO_ROOT / "app" / "routers" / "api.py"):
             if path.exists():
                 sources.append((str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8", errors="replace")))
+        doc_sources: list[tuple[str, str]] = []
+        for path in ACTIVE_DOC_GLOSSARY_PATHS:
+            if path.exists():
+                doc_sources.append((str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8", errors="replace")))
     else:
         sources = target_sources
+        doc_sources = []
 
-    errors: list[str] = []
+    for label, text in doc_sources:
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("<!--") or "noqa-glossary" in line:
+                continue
+            for term in BANNED_DOC_GLOSSARY_TERMS:
+                if term in line:
+                    errors.append(
+                        f"{label}:{lineno}: non-canonical domain term '{term}' in active doc "
+                        "(use canonical '發行頁面' per CONTEXT.md)"
+                    )
     for label, text in sources:
         for lineno, line in enumerate(text.splitlines(), start=1):
             stripped = line.strip()
@@ -793,6 +838,9 @@ def main() -> int:
         errors.extend(check_index_section_anchors())
         errors.extend(check_inline_script_syntax())
         errors.extend(check_inline_script_semantics())
+    should_check_worker_js = (not staged_only) or any(p.resolve() in {WORKER_JS_PATH.resolve(), Path(__file__).resolve()} for p in files)
+    if should_check_worker_js:
+        errors.extend(check_worker_js_semantics())
     errors.extend(check_domain_glossary_copy())
     errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())

@@ -156,6 +156,12 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
         )
         self.assertEqual(bad_resp.status_code, 400)
 
+        float_v3_resp = self.client.patch(
+            f"/api/releases/{rel_id}/tracks/0/analysis",
+            json={"waveform": {"v": 3, "low": [0.4], "mid": [0.3], "high": [0.2]}},
+        )
+        self.assertEqual(float_v3_resp.status_code, 400)
+
     def _make_fake_stream_proxy_client(self):
         class _Resp:
             status_code = 200

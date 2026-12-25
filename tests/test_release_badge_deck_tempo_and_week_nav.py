@@ -6,9 +6,10 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_httpx_client_factory
+from tests.waveform_fixtures import make_sample_waveform
 
 
-WF_SAMPLE = {"v": 3, "low": [120, 180, 200, 140], "mid": [90, 130, 150, 110], "high": [50, 80, 90, 60]}
+WF_SAMPLE = make_sample_waveform([120, 180, 200, 140], [90, 130, 150, 110], [50, 80, 90, 60])
 
 
 class TestReleaseBadgeDeckTempoAndWeekNav(unittest.TestCase):

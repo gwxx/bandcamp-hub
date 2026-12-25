@@ -11,13 +11,11 @@ import app.config as config
 import app.database as database
 import app.main as main_module
 from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_httpx_client_factory
+from tests.waveform_fixtures import make_sample_waveform
 
 WF_V3 = {
-    "v": 3,
+    **make_sample_waveform([90, 120, 100, 130] * 4, [50, 70, 60, 65] * 4, [30, 40, 35, 45] * 4),
     "bins": 16,
-    "low": [90, 120, 100, 130] * 4,
-    "mid": [50, 70, 60, 65] * 4,
-    "high": [30, 40, 35, 45] * 4,
 }
 
 
