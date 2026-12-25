@@ -8,12 +8,12 @@ from app.config import APP_VERSION, STATIC_DIR, TEMPLATES_DIR
 from app.database import init_db
 from app.routers.api import router as api_router
 
-_PHONE_UA_RE = re.compile(r"(iPhone|iPod|Android.*Mobile|Windows Phone|Mobile)", re.IGNORECASE)
+_PHONE_UA_RE = re.compile(r"(iPhone|iPod|Windows Phone|Mobile)", re.IGNORECASE)
 
 
 def _is_phone_user_agent(user_agent: str) -> bool:
     ua = user_agent or ""
-    if "iPad" in ua:
+    if "ipad" in ua.lower():
         return False
     return bool(_PHONE_UA_RE.search(ua))
 
@@ -36,8 +36,10 @@ app.include_router(api_router)
 @app.get("/")
 def index(request: Request, desktop: str = ""):
     if desktop != "1" and _is_phone_user_agent(request.headers.get("user-agent", "")):
-        return RedirectResponse(url="/m", status_code=302)
-    return templates.TemplateResponse(request, "index.html", {"app_version": APP_VERSION})
+        return RedirectResponse(url="/m", status_code=302, headers={"Vary": "User-Agent"})
+    resp = templates.TemplateResponse(request, "index.html", {"app_version": APP_VERSION})
+    resp.headers["Vary"] = "User-Agent"
+    return resp
 
 
 @app.get("/m")

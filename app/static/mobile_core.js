@@ -357,6 +357,28 @@
     return true;
   }
 
+  function canRefreshMobileState(flags) {
+    const f = flags || {};
+    if (f.isLoading) return false;
+    if (Number(f.listenedInFlightCount) > 0) return false;
+    if (Number(f.curationInFlightCount) > 0) return false;
+    return true;
+  }
+
+  function resolveToastSpec(message, options) {
+    const opts = options || {};
+    const isError = Boolean(opts.isError);
+    const persist = Boolean(opts.persist);
+    const durationMs = persist ? 0 : (Number(opts.durationMs) > 0 ? Number(opts.durationMs) : 1800);
+    return {
+      text: String(message || ''),
+      isError,
+      persist,
+      durationMs,
+      visible: Boolean(message),
+    };
+  }
+
   const api = {
     CAMELOT_TO_MUSICAL,
     getPlayableTrackIndices,
@@ -379,6 +401,8 @@
     downsampleWaveformBars,
     isTrackAnalysisComplete,
     shouldAutoAnalyzeTrack,
+    canRefreshMobileState,
+    resolveToastSpec,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

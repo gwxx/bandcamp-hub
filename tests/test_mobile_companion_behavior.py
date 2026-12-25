@@ -249,10 +249,9 @@ console.log(JSON.stringify({ okAuto, skipHidden, skipLong, skipDup, skipDone, al
 
     def test_mobile_js_wiring_contracts_for_locks_refresh_and_badges(self):
         src = MOBILE_JS.read_text(encoding="utf-8")
+        css = (ROOT / "app" / "static" / "mobile.css").read_text(encoding="utf-8")
         # Mobile auto-analysis must set is_auto: true to preserve desktop manual locks
         self.assertIn("is_auto: true", src)
-        # Refresh must not race in-flight mutations
-        self.assertIn("state.listenedInFlight.size > 0 || state.curationInFlight > 0", src)
         # Long-track deferral waits for loadedmetadata when duration is initially unknown
         self.assertIn("loadedmetadata", src)
         self.assertIn("pendingAutoAnalyzeKey", src)
@@ -260,10 +259,35 @@ console.log(JSON.stringify({ okAuto, skipHidden, skipLong, skipDup, skipDone, al
         self.assertIn("Range: 'bytes=0-0'", src)
         # Playlists queue displays 未分析 badge consistently with Weekly
         self.assertGreaterEqual(src.count("未分析"), 2)
-        # Refresh and mutations show lightweight toast & spinning feedback
-        self.assertIn("is-spinning", src)
-        self.assertIn("showToast('更新中…'", src)
-        self.assertIn("showToast('已更新')", src)
+        # Desktop escape hatch appears on Weekly and Playlists
+        self.assertIn("DESKTOP_SWITCH_LINK_HTML", src)
+        # Auto-Listened promotion stays silent (no unexpected toast while locked)
+        self.assertIn("toggleReleaseListened(state.activeRelease.id, true, { silent: true })", src)
+        # Spinner stays fully opaque when disabled & toast truncates cleanly
+        self.assertIn(".m-icon-btn.is-spinning:disabled", css)
+        self.assertIn("text-overflow: ellipsis;", css)
+
+    def test_refresh_guards_and_toast_resolution_behavior(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+console.log(JSON.stringify({
+  okIdle: core.canRefreshMobileState({ isLoading: false, listenedInFlightCount: 0, curationInFlightCount: 0 }),
+  blockLoading: core.canRefreshMobileState({ isLoading: true, listenedInFlightCount: 0, curationInFlightCount: 0 }),
+  blockListened: core.canRefreshMobileState({ isLoading: false, listenedInFlightCount: 1, curationInFlightCount: 0 }),
+  blockCuration: core.canRefreshMobileState({ isLoading: false, listenedInFlightCount: 0, curationInFlightCount: 1 }),
+  toastDefault: core.resolveToastSpec('已更新'),
+  toastPersist: core.resolveToastSpec('更新中…', { persist: true }),
+  toastError: core.resolveToastSpec('更新失敗，請稍後再試', { isError: true }),
+}));
+"""
+        out = run_node(script)
+        self.assertTrue(out["okIdle"])
+        self.assertFalse(out["blockLoading"])
+        self.assertFalse(out["blockListened"])
+        self.assertFalse(out["blockCuration"])
+        self.assertEqual(out["toastDefault"], {"text": "已更新", "isError": False, "persist": False, "durationMs": 1800, "visible": True})
+        self.assertEqual(out["toastPersist"], {"text": "更新中…", "isError": False, "persist": True, "durationMs": 0, "visible": True})
+        self.assertEqual(out["toastError"], {"text": "更新失敗，請稍後再試", "isError": True, "persist": False, "durationMs": 1800, "visible": True})
 
 
 if __name__ == "__main__":

@@ -203,17 +203,21 @@ class TestMobilePwaAndRangeProxy(unittest.TestCase):
             r = self.client.get("/", headers={"User-Agent": ua}, follow_redirects=False)
             self.assertEqual(r.status_code, 302, f"Expected 302 for UA: {ua}")
             self.assertEqual(r.headers.get("location"), "/m")
+            self.assertEqual(r.headers.get("vary"), "User-Agent")
 
             r_escape = self.client.get("/?desktop=1", headers={"User-Agent": ua}, follow_redirects=False)
             self.assertEqual(r_escape.status_code, 200, f"Expected 200 for ?desktop=1 UA: {ua}")
+            self.assertEqual(r_escape.headers.get("vary"), "User-Agent")
 
         desktop_uas = [
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
             "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Safari/604.1",
+            "mozilla/5.0 (ipad; cpu os 17_0 like mac os x) mobile/15e148 safari/604.1",
         ]
         for ua in desktop_uas:
             r = self.client.get("/", headers={"User-Agent": ua}, follow_redirects=False)
             self.assertEqual(r.status_code, 200, f"Expected 200 for non-phone UA: {ua}")
+            self.assertEqual(r.headers.get("vary"), "User-Agent")
 
 
 if __name__ == "__main__":

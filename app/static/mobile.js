@@ -55,22 +55,37 @@
     toastTimer: null,
   };
 
-  function showToast(message, { isError = false, durationMs = 1800, persist = false } = {}) {
+  const DESKTOP_SWITCH_LINK_HTML = '<div style="text-align:center;padding:18px 0 6px;"><a href="/?desktop=1" style="font-size:11.5px;color:var(--muted);text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.2);padding-bottom:2px;">切換至桌面版 (Desktop Studio)</a></div>';
+
+  function getRefreshGuardFlags() {
+    return {
+      isLoading: state.isLoading,
+      listenedInFlightCount: state.listenedInFlight.size,
+      curationInFlightCount: state.curationInFlight,
+    };
+  }
+
+  function showToast(message, options) {
     const toast = el('m-toast');
     if (!toast) return;
+    const spec = core.resolveToastSpec(message, options);
     if (state.toastTimer) {
       clearTimeout(state.toastTimer);
       state.toastTimer = null;
     }
-    toast.textContent = message;
-    toast.classList.toggle('is-error', Boolean(isError));
+    toast.textContent = spec.text;
+    toast.classList.toggle('is-error', spec.isError);
     toast.classList.remove('hidden');
-    if (!persist && durationMs > 0) {
+    if (!spec.persist && spec.durationMs > 0) {
       state.toastTimer = setTimeout(() => {
         toast.classList.add('hidden');
         state.toastTimer = null;
-      }, durationMs);
+      }, spec.durationMs);
     }
+  }
+
+  function showRefreshError() {
+    showToast('更新失敗，請稍後再試', { isError: true });
   }
 
   function esc(str) {
@@ -207,7 +222,7 @@
   }
 
   async function refreshActiveTab({ userInitiated = false } = {}) {
-    if (state.isLoading || state.listenedInFlight.size > 0 || state.curationInFlight > 0) {
+    if (!core.canRefreshMobileState(getRefreshGuardFlags())) {
       if (userInitiated) showToast('操作處理中，請稍候…');
       return;
     }
@@ -226,10 +241,10 @@
       }
       renderMiniPlayer();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
-      showToast('已更新');
+      if (userInitiated) showToast('已更新');
     } catch (_err) {
       // Keep existing UI state on transient offline/network errors.
-      showToast('更新失敗，請稍後再試', { isError: true, durationMs: 2400 });
+      if (userInitiated) showRefreshError();
     } finally {
       state.isLoading = false;
       if (btn) {
@@ -249,13 +264,10 @@
       host.innerHTML = `<div class="m-empty">
         <div>${state.showListened ? '目前還沒有任何發行資料' : '這一批都聽完啦 🎉'}</div>
         ${state.showListened ? '' : '<div style="margin-top:10px;"><button class="m-btn primary" type="button" id="m-empty-show-all">查看已聽發行</button></div>'}
-      </div>`;
+      </div>${DESKTOP_SWITCH_LINK_HTML}`;
       const emptyBtn = el('m-empty-show-all');
       if (emptyBtn) {
-        emptyBtn.addEventListener('click', () => {
-          state.showListened = true;
-          loadWeekly({ preserveWeek: false }).catch(() => {});
-        });
+        emptyBtn.addEventListener('click', () => applyShowListenedToggle(true));
       }
       return;
     }
@@ -337,6 +349,7 @@
         <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週">›</button>
       </div>
       <div class="m-list">${cardsHtml || '<div class="m-empty">本週沒有符合條件的發行</div>'}</div>
+      ${DESKTOP_SWITCH_LINK_HTML}
     `;
   }
 
@@ -372,10 +385,7 @@
       </div>`;
     }).join('');
 
-    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>
-      <div style="text-align:center;padding:18px 0 6px;">
-        <a href="/?desktop=1" style="font-size:11.5px;color:var(--muted);text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.2);padding-bottom:2px;">切換至桌面版 (Desktop Studio)</a>
-      </div>`;
+    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>${DESKTOP_SWITCH_LINK_HTML}`;
   }
 
   function renderPlaylistQueueHtml() {
@@ -720,7 +730,7 @@
     }
   }
 
-  async function toggleReleaseListened(releaseId, explicitVal = null) {
+  async function toggleReleaseListened(releaseId, explicitVal = null, { silent = false } = {}) {
     const found = findRelease(releaseId);
     if (!found) return;
     const rid = Number(releaseId);
@@ -735,9 +745,9 @@
       updateReleaseListenedInState(rid, nextVal);
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
-      showToast(nextVal ? '已標記已聽' : '已標記未聽');
+      if (!silent) showToast(nextVal ? '已標記已聽' : '已標記未聽');
     } catch (_e) {
-      showToast('更新已聽狀態失敗', { isError: true });
+      if (!silent) showToast('更新已聽狀態失敗', { isError: true });
     } finally {
       state.listenedInFlight.delete(rid);
     }
@@ -748,7 +758,7 @@
     const tracker = getOrCreateTracker(state.activeRelease);
     const res = core.recordPlaybackEvent(tracker, eventName, audio.currentTime, audio.duration, Date.now());
     if (res.allComplete && !state.activeRelease.is_listened) {
-      toggleReleaseListened(state.activeRelease.id, true);
+      toggleReleaseListened(state.activeRelease.id, true, { silent: true });
     }
   }
 
@@ -1049,14 +1059,24 @@
     }
   });
 
-  // Top Header & Tabs
-  el('m-toggle-listened').addEventListener('click', () => {
-    state.showListened = !state.showListened;
+  function applyShowListenedToggle(nextVal) {
+    if (!core.canRefreshMobileState(getRefreshGuardFlags())) {
+      showToast('操作處理中，請稍候…');
+      return;
+    }
+    state.showListened = Boolean(nextVal);
+    state.isLoading = true;
     showToast('切換中…', { persist: true });
-    loadWeekly({ preserveWeek: true })
+    loadWeekly({ preserveWeek: nextVal ? false : true })
       .then(() => showToast(state.showListened ? '已顯示已聽發行' : '僅顯示未聽發行'))
-      .catch(() => showToast('更新失敗，請稍後再試', { isError: true }));
-  });
+      .catch(() => showRefreshError())
+      .finally(() => {
+        state.isLoading = false;
+      });
+  }
+
+  // Top Header & Tabs
+  el('m-toggle-listened').addEventListener('click', () => applyShowListenedToggle(!state.showListened));
   el('m-refresh-btn').addEventListener('click', () => refreshActiveTab({ userInitiated: true }));
 
   function switchTab(tab) {
@@ -1067,8 +1087,8 @@
     el('m-playlists-view').classList.toggle('hidden', tab !== 'playlists');
     el('m-toggle-listened').classList.toggle('hidden', tab !== 'weekly');
     el('m-header-title').textContent = tab === 'weekly' ? 'Weekly Digest' : 'Playlists';
-    if (tab === 'playlists') {
-      loadPlaylists({ refreshActiveDetail: true }).catch(() => {});
+    if (tab === 'playlists' && state.playlists.length === 0 && core.canRefreshMobileState(getRefreshGuardFlags())) {
+      loadPlaylists({ refreshActiveDetail: false }).catch(() => {});
     }
   }
   el('m-tab-weekly').addEventListener('click', () => switchTab('weekly'));
