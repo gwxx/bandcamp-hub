@@ -421,6 +421,7 @@ console.log(JSON.stringify({
         self.assertIn("載入更早週次", src)
         self.assertIn("載入中…", src)
         self.assertIn("prevLimit", src)
+        self.assertIn("syncWeekSheetIfOpen", src)
 
 
 if __name__ == "__main__":

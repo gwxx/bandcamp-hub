@@ -246,6 +246,7 @@
       }
       renderMiniPlayer();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      syncWeekSheetIfOpen();
       if (userInitiated) showToast('已更新');
     } catch (_err) {
       // Keep existing UI state on transient offline/network errors.
@@ -281,7 +282,6 @@
     const currentWeek = state.weeks[weekIdx] || state.weeks[0];
     state.selectedWeek = currentWeek.week;
     const releases = Array.isArray(currentWeek.releases) ? currentWeek.releases : [];
-    const unlistenedCount = releases.filter((r) => !r.is_listened).length;
 
     const cardsHtml = releases.map((rel) => {
       const rid = Number(rel.id);
@@ -344,15 +344,9 @@
       </article>`;
     }).join('');
 
-    const pickerModel = core.buildWeekPickerModel(state.weeks, {
-      selectedWeek: currentWeek.week,
-      activeWeek: state.activeWeek,
-      isPlaying: state.isPlaying,
-      showListened: state.showListened,
-      totalWeeks: state.totalWeeks,
-      displayedWeeks: state.displayedWeeks,
-    });
-    const countLabel = state.showListened ? `${releases.length} 張` : `${unlistenedCount} 未聽`;
+    const pickerModel = getWeekPickerModel(currentWeek.week);
+    const activeRow = pickerModel.rows[weekIdx];
+    const countLabel = activeRow ? activeRow.countLabel : (state.showListened ? `${releases.length} 張` : '0 未聽');
 
     host.innerHTML = `
       <div class="m-week-bar">
@@ -369,17 +363,25 @@
     `;
   }
 
-  function renderWeekSheet() {
-    const listEl = el('m-week-sheet-list');
-    if (!listEl) return;
-    const model = core.buildWeekPickerModel(state.weeks, {
-      selectedWeek: state.selectedWeek,
+  function getWeekPickerModel(selectedWeek = state.selectedWeek) {
+    return core.buildWeekPickerModel(state.weeks, {
+      selectedWeek,
       activeWeek: state.activeWeek,
       isPlaying: state.isPlaying,
       showListened: state.showListened,
       totalWeeks: state.totalWeeks,
       displayedWeeks: state.displayedWeeks,
     });
+  }
+
+  function syncWeekSheetIfOpen() {
+    if (!el('m-week-sheet-scrim').classList.contains('hidden')) renderWeekSheet();
+  }
+
+  function renderWeekSheet() {
+    const listEl = el('m-week-sheet-list');
+    if (!listEl) return;
+    const model = getWeekPickerModel();
     listEl.innerHTML = model.rows.map((row) => `
       <button class="m-week-row ${row.isSelected ? 'is-selected' : ''}" type="button" data-action="select-week" data-week="${esc(row.week)}">
         <div class="m-week-row-main">
@@ -409,17 +411,16 @@
   }
 
   async function loadMoreWeeks() {
-    if (!core.canRefreshMobileState(getRefreshGuardFlags())) return;
+    if (!core.canRefreshMobileState(getRefreshGuardFlags())) {
+      if (!state.isLoading) showToast('操作處理中，請稍候…');
+      return;
+    }
     const prevLimit = state.limitWeeks;
     const nextLimit = core.computeNextWeekLimit(prevLimit, state.totalWeeks);
     if (nextLimit === prevLimit) return;
     state.limitWeeks = nextLimit;
     state.isLoading = true;
-    const loadMoreBtn = el('m-week-sheet-load-more');
-    if (loadMoreBtn) {
-      loadMoreBtn.disabled = true;
-      loadMoreBtn.textContent = '載入中…';
-    }
+    renderWeekSheet();
     try {
       await loadWeekly({ preserveWeek: true });
     } catch (_err) {
@@ -729,6 +730,7 @@
     updateMediaSession();
     renderMiniPlayer();
     if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    syncWeekSheetIfOpen();
     if (state.tab === 'weekly') renderWeekly();
     else renderPlaylists();
 
@@ -838,6 +840,7 @@
       updateReleaseListenedInState(rid, nextVal);
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      syncWeekSheetIfOpen();
       if (!silent) showToast(nextVal ? '已標記已聽' : '已標記未聽');
     } catch (_e) {
       if (!silent) showToast('更新已聽狀態失敗', { isError: true });
@@ -857,6 +860,7 @@
 
   // Bottom Sheet Curation
   function openCurationSheet(releaseId, trackIndex) {
+    if (!el('m-week-sheet-scrim').classList.contains('hidden')) return;
     const found = findRelease(releaseId);
     if (!found) return;
     const tr = (found.release.tracks || [])[trackIndex];
@@ -916,6 +920,7 @@
       await loadPlaylists({ refreshActiveDetail: state.tab === 'playlists' });
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      syncWeekSheetIfOpen();
       showToast(unstar ? '已取消收藏' : '已更新播放清單');
     } catch (_e) {
       showToast('更新播放清單失敗', { isError: true });
@@ -1058,6 +1063,7 @@
     processAudioCompletionEvent('play');
     renderMiniPlayer();
     if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    syncWeekSheetIfOpen();
   });
   audio.addEventListener('playing', () => {
     state.isPlaying = true;
@@ -1069,6 +1075,7 @@
     processAudioCompletionEvent('pause');
     renderMiniPlayer();
     if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    syncWeekSheetIfOpen();
   });
   audio.addEventListener('loadedmetadata', () => {
     if (!state.activeRelease) return;
@@ -1207,6 +1214,7 @@
   // Mini player & Now Playing
   el('m-mini-open').addEventListener('click', (e) => {
     if (e.target.closest('#m-mini-toggle')) return;
+    if (!el('m-week-sheet-scrim').classList.contains('hidden')) return;
     el('m-now-playing').classList.remove('hidden');
     renderNowPlaying();
   });
