@@ -660,11 +660,40 @@ def check_inline_script_semantics(html_text: str | None = None, harness_text: st
 BANNED_GLOSSARY_TERMS = ("歌曲", "作品")
 BANNED_DOC_GLOSSARY_TERMS = ("專輯頁面",)
 WORKER_JS_PATH = REPO_ROOT / "app" / "static" / "audio_analyzer_worker.js"
+MOBILE_HTML_PATH = REPO_ROOT / "app" / "templates" / "mobile.html"
+MOBILE_JS_PATHS = (
+    REPO_ROOT / "app" / "static" / "mobile_core.js",
+    REPO_ROOT / "app" / "static" / "mobile.js",
+    REPO_ROOT / "app" / "static" / "mobile-sw.js",
+)
 ACTIVE_DOC_GLOSSARY_PATHS = (
     REPO_ROOT / "CHANGELOG.md",
     REPO_ROOT / "README.md",
     REPO_ROOT / "docs" / "UPGRADE.md",
 )
+
+
+def check_mobile_js_hygiene() -> list[str]:
+    """Run `node --check` on Mobile Companion JS files and verify auto-analysis preserves desktop locks."""
+    errors: list[str] = []
+    node_bin = shutil.which("node")
+    for path in MOBILE_JS_PATHS:
+        if not path.exists():
+            continue
+        rel = path.relative_to(REPO_ROOT)
+        if node_bin:
+            res = subprocess.run([node_bin, "--check", str(path)], capture_output=True, text=True)
+            if res.returncode != 0:
+                detail = (res.stderr or res.stdout or "syntax error").strip().splitlines()[:4]
+                errors.append(f"{rel}: failed `node --check`: " + " | ".join(detail))
+        if path.name == "mobile.js":
+            src = path.read_text(encoding="utf-8", errors="replace")
+            if "/analysis" in src and "is_auto: true" not in src:
+                errors.append(
+                    f"{rel}: calls track analysis endpoint without 'is_auto: true' "
+                    "(must preserve desktop bpm_locked/key_locked overrides)"
+                )
+    return errors
 
 
 def check_worker_js_semantics(worker_text: str | None = None) -> list[str]:
@@ -694,7 +723,7 @@ def check_domain_glossary_copy(target_sources: list[tuple[str, str]] | None = No
     errors: list[str] = []
     if target_sources is None:
         sources: list[tuple[str, str]] = []
-        for path in (INDEX_HTML_PATH, REPO_ROOT / "app" / "routers" / "api.py"):
+        for path in (INDEX_HTML_PATH, MOBILE_HTML_PATH, REPO_ROOT / "app" / "static" / "mobile.js", REPO_ROOT / "app" / "routers" / "api.py"):
             if path.exists():
                 sources.append((str(path.relative_to(REPO_ROOT)), path.read_text(encoding="utf-8", errors="replace")))
         doc_sources: list[tuple[str, str]] = []
@@ -731,14 +760,18 @@ def check_domain_glossary_copy(target_sources: list[tuple[str, str]] | None = No
 
 
 def check_unused_app_imports(target_files: list[Path] | None = None) -> list[str]:
-    """Flag unused top-level imports in app/**/*.py (skipping __init__.py and explicit '# noqa' re-exports)."""
+    """Flag unused top-level imports in app/**/*.py (and staged tests/test_*.py), skipping __init__.py and '# noqa'."""
     app_dir = REPO_ROOT / "app"
+    tests_dir = REPO_ROOT / "tests"
     if not app_dir.exists():
         return []
     if target_files is not None:
         py_files = [
             p for p in target_files
-            if p.suffix == ".py" and app_dir in p.resolve().parents and p.name != "__init__.py"
+            if p.suffix == ".py" and (
+                (app_dir in p.resolve().parents and p.name != "__init__.py")
+                or (p.resolve().parent == tests_dir.resolve() and p.name.startswith("test_"))
+            )
         ]
     else:
         py_files = [p for p in app_dir.rglob("*.py") if p.is_file() and p.name != "__init__.py"]
@@ -841,6 +874,12 @@ def main() -> int:
     should_check_worker_js = (not staged_only) or any(p.resolve() in {WORKER_JS_PATH.resolve(), Path(__file__).resolve()} for p in files)
     if should_check_worker_js:
         errors.extend(check_worker_js_semantics())
+    should_check_mobile_js = (not staged_only) or any(
+        p.resolve() in {mp.resolve() for mp in MOBILE_JS_PATHS} | {Path(__file__).resolve()}
+        for p in files
+    )
+    if should_check_mobile_js:
+        errors.extend(check_mobile_js_hygiene())
     errors.extend(check_domain_glossary_copy())
     errors.extend(check_unused_app_imports(files if staged_only else None))
     errors.extend(check_adr_references())
