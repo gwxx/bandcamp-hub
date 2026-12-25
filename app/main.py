@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from app.config import APP_VERSION, STATIC_DIR, TEMPLATES_DIR
@@ -25,3 +26,28 @@ app.include_router(api_router)
 @app.get("/")
 def index(request: Request):
     return templates.TemplateResponse(request, "index.html", {"app_version": APP_VERSION})
+
+
+@app.get("/m")
+def mobile_companion(request: Request):
+    return templates.TemplateResponse(request, "mobile.html", {"app_version": APP_VERSION})
+
+
+@app.get("/m/manifest.webmanifest")
+def mobile_manifest():
+    return FileResponse(
+        STATIC_DIR / "mobile-manifest.webmanifest",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/m/sw.js")
+def mobile_service_worker():
+    return FileResponse(
+        STATIC_DIR / "mobile-sw.js",
+        media_type="application/javascript",
+        headers={
+            "Service-Worker-Allowed": "/m",
+            "Cache-Control": "no-cache",
+        },
+    )

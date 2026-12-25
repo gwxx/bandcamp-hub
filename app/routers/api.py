@@ -18,7 +18,7 @@ import sqlite3
 from urllib.parse import quote
 import httpx
 from datetime import datetime, timezone
-from fastapi import APIRouter, UploadFile, File, HTTPException, Query
+from fastapi import APIRouter, UploadFile, File, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse, Response
 from pydantic import BaseModel
 from app.config import CREDENTIALS_PATH, TOKEN_PATH, DB_PATH  # noqa: F401 (patched by test fixtures)
@@ -2054,8 +2054,34 @@ def _resolve_track_stream_url(stream_url: str | None, tracks: list[dict], track_
     return stream_url
 
 
+def _parse_byte_range(range_header: str, total_size: int) -> tuple[int, int] | None:
+    if total_size <= 0:
+        return None
+    raw = (range_header or "").strip()
+    m = re.match(r"^bytes=(\d*)-(\d*)$", raw)
+    if not m:
+        return None
+    start_str, end_str = m.group(1), m.group(2)
+    if not start_str and not end_str:
+        return None
+    if not start_str:
+        suffix_len = int(end_str)
+        if suffix_len <= 0:
+            return None
+        return max(0, total_size - suffix_len), total_size - 1
+    start = int(start_str)
+    if start >= total_size:
+        return None
+    if not end_str:
+        return start, total_size - 1
+    end = min(int(end_str), total_size - 1)
+    if end < start:
+        return None
+    return start, end
+
+
 @router.get("/releases/{release_id}/stream-proxy")
-async def stream_proxy(release_id: int, track_index: int = 0):
+async def stream_proxy(release_id: int, request: Request, track_index: int = 0):
     with get_db_connection() as conn:
         cur = conn.cursor()
         cur.execute("SELECT id, stream_url, tracks_json FROM releases WHERE id = ?;", (release_id,))
@@ -2112,13 +2138,43 @@ async def stream_proxy(release_id: int, track_index: int = 0):
     if status_code >= 400:
         raise HTTPException(status_code=status_code, detail="Upstream stream fetch failed")
 
+    total_len = len(audio_bytes)
+    base_headers = {
+        "Accept-Ranges": "bytes",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "public, max-age=3600",
+    }
+    range_header = request.headers.get("range")
+    if range_header:
+        parsed = _parse_byte_range(range_header, total_len)
+        if parsed is None:
+            return Response(
+                content=b"",
+                status_code=416,
+                headers={
+                    **base_headers,
+                    "Content-Range": f"bytes */{total_len}",
+                },
+            )
+        start, end = parsed
+        chunk = audio_bytes[start : end + 1]
+        return Response(
+            content=chunk,
+            status_code=206,
+            media_type="audio/mpeg",
+            headers={
+                **base_headers,
+                "Content-Range": f"bytes {start}-{end}/{total_len}",
+                "Content-Length": str(len(chunk)),
+            },
+        )
+
     return Response(
         content=audio_bytes,
         media_type="audio/mpeg",
         headers={
-            "Accept-Ranges": "bytes",
-            "Access-Control-Allow-Origin": "*",
-            "Cache-Control": "public, max-age=3600"
-        }
+            **base_headers,
+            "Content-Length": str(total_len),
+        },
     )
 
