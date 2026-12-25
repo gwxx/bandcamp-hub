@@ -32,6 +32,16 @@ def _is_missing_schema_error(exc: sqlite3.OperationalError) -> bool:
         or "has no column named" in msg
     )
 
+
+def _retry_on_missing_watermark_schema(conn, op):
+    try:
+        return op()
+    except sqlite3.OperationalError as op_err:
+        if not _is_missing_schema_error(op_err):
+            raise
+        ensure_sync_watermark_schema(conn)
+        return op()
+
 def fetch_messages_paginated(service, query: str, max_cap: int = 200) -> list[dict]:
     all_messages = []
     page_token = None
@@ -112,13 +122,10 @@ async def run_sync_pipeline(
                 watermark_read_sql = "SELECT last_successful_sync FROM sync_watermark WHERE id = 1;"
                 try:
                     with get_db_connection() as conn:
-                        try:
-                            row = conn.execute(watermark_read_sql).fetchone()
-                        except sqlite3.OperationalError as op_err:
-                            if not _is_missing_schema_error(op_err):
-                                raise
-                            ensure_sync_watermark_schema(conn)
-                            row = conn.execute(watermark_read_sql).fetchone()
+                        row = _retry_on_missing_watermark_schema(
+                            conn,
+                            lambda: conn.execute(watermark_read_sql).fetchone(),
+                        )
                         watermark = normalize_sync_watermark(row[0]) if row else None
                 except sqlite3.Error as db_err:
                     logger.error(f"Sync Watermark 讀取異常，退回 30 天查詢視窗: {db_err}")
@@ -211,15 +218,10 @@ async def run_sync_pipeline(
                 """
                 try:
                     with get_db_connection() as conn:
-                        try:
+                        def _write_watermark():
                             conn.execute(watermark_sql, (new_watermark, now_iso))
                             conn.commit()
-                        except sqlite3.OperationalError as op_err:
-                            if not _is_missing_schema_error(op_err):
-                                raise
-                            ensure_sync_watermark_schema(conn)
-                            conn.execute(watermark_sql, (new_watermark, now_iso))
-                            conn.commit()
+                        _retry_on_missing_watermark_schema(conn, _write_watermark)
                 except sqlite3.Error as db_err:
                     logger.error(f"Sync Watermark 寫入異常: {db_err}")
                     warning_codes.append("sync_watermark_error")

@@ -613,7 +613,7 @@ class TestSyncPipeline(unittest.TestCase):
                 pass
 
     def test_watermark_read_failure_falls_back_to_30d_and_does_not_abort_or_revoke_auth(self):
-        """Non-schema SQLite error on watermark read logs dedicated error, emits sync_watermark_error, falls back to newer_than:30d, and skips schema migration retry."""
+        """Non-schema SQLite error on watermark read logs dedicated error, emits sync_watermark_error, falls back to newer_than:30d, continues Bandcamp Feed scan, and skips schema migration retry."""
         import asyncio
         import json
         import sqlite3
@@ -623,11 +623,18 @@ class TestSyncPipeline(unittest.TestCase):
         mock_conn = MagicMock()
         mock_conn.execute.side_effect = sqlite3.OperationalError("database is locked (401)")
         captured_queries: list[str] = []
+        feed_called = False
+
+        async def _fake_feed_stream(**_kwargs):
+            nonlocal feed_called
+            feed_called = True
+            yield {"type": "done", "added": 1, "updated": 0, "scanned": 2, "filtered_out": 1}
 
         async def _run():
             evts = []
             with patch("app.services.sync_pipeline.build_gmail_service", return_value=MagicMock()), \
-                 patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                 patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value="fake-session"), \
+                 patch("app.services.bandcamp_feed_service.scan_bandcamp_feed_stream", side_effect=_fake_feed_stream), \
                  patch("app.services.sync_pipeline.disconnect_account") as mock_disconnect, \
                  patch("app.services.sync_pipeline.ensure_sync_watermark_schema") as mock_migrate, \
                  patch("app.services.sync_pipeline.logger") as mock_logger, \
@@ -643,6 +650,7 @@ class TestSyncPipeline(unittest.TestCase):
 
         mock_disconnect.assert_not_called()
         mock_migrate.assert_not_called()
+        self.assertTrue(feed_called, "Bandcamp Feed scan must continue after watermark read error")
         self.assertEqual(len(captured_queries), 1)
         self.assertIn("newer_than:30d", captured_queries[0])
         self.assertNotIn("after:", captured_queries[0])
@@ -652,7 +660,30 @@ class TestSyncPipeline(unittest.TestCase):
         self.assertFalse(any("Gmail API 查詢異常" in msg for msg in logged_errors))
 
         complete_evt = next(e for e in events if e.get("status") == "complete")
+        self.assertEqual(complete_evt["added"], 1)
         self.assertIn("sync_watermark_error", complete_evt["warning_codes"])
+
+    def test_normalize_sync_watermark_rejects_unicode_digits_and_non_finite_floats(self):
+        import sqlite3
+        from app.database import ensure_sync_watermark_schema, normalize_sync_watermark
+
+        for bad in ("²", "١٢٣", float("nan"), float("inf"), float("-inf"), True, False, 0, -5, ""):
+            self.assertIsNone(normalize_sync_watermark(bad), f"Expected None for {bad!r}")
+        self.assertEqual(normalize_sync_watermark("1732579200"), "1732579200")
+        self.assertEqual(normalize_sync_watermark(1732579200.9), "1732579200")
+
+        # Raw sqlite3.Connection without row_factory=sqlite3.Row must also work safely
+        raw_conn = sqlite3.connect(":memory:")
+        try:
+            raw_conn.execute("CREATE TABLE sync_watermark (id INTEGER PRIMARY KEY, last_successful_sync TEXT);")
+            raw_conn.execute("INSERT INTO sync_watermark (id, last_successful_sync) VALUES (1, '2026-12-20T08:30:00Z');")
+            raw_conn.commit()
+            ensure_sync_watermark_schema(raw_conn)
+            row = raw_conn.execute("SELECT last_successful_sync, updated_at FROM sync_watermark WHERE id = 1;").fetchone()
+            self.assertTrue(str(row[0]).isdigit())
+            self.assertTrue(bool(str(row[1]).strip()))
+        finally:
+            raw_conn.close()
 
     from contextlib import contextmanager
     @contextmanager

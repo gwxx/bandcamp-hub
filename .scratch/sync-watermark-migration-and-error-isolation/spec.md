@@ -1,6 +1,6 @@
 # Spec: Sync Watermark 舊版資料庫自動遷移與同步錯誤邊界隔離
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

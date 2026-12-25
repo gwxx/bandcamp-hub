@@ -1,4 +1,5 @@
 import json
+import math
 import sqlite3
 from datetime import datetime, timezone
 from app.config import DB_PATH, DATA_DIR, logger
@@ -31,6 +32,8 @@ def normalize_sync_watermark(raw_val) -> str | None:
     if raw_val is None or isinstance(raw_val, bool):
         return None
     if isinstance(raw_val, (int, float)):
+        if isinstance(raw_val, float) and not math.isfinite(raw_val):
+            return None
         ts = int(raw_val)
         return str(ts) if ts > 0 else None
     if not isinstance(raw_val, str):
@@ -38,7 +41,7 @@ def normalize_sync_watermark(raw_val) -> str | None:
     text = raw_val.strip()
     if not text:
         return None
-    if text.isdigit():
+    if text.isascii() and text.isdigit():
         ts = int(text)
         return str(ts) if ts > 0 else None
     try:
@@ -83,15 +86,15 @@ def ensure_sync_watermark_schema(conn) -> None:
     rows = conn.execute("SELECT id, last_successful_sync, updated_at FROM sync_watermark;").fetchall()
     now_iso = datetime.now(timezone.utc).isoformat()
     for row in rows:
-        raw_sync = row["last_successful_sync"]
+        row_id, raw_sync, raw_updated_val = row[0], row[1], row[2]
         norm_sync = normalize_sync_watermark(raw_sync)
         target_sync = norm_sync if norm_sync is not None else ""
-        raw_updated = str(row["updated_at"] or "").strip()
+        raw_updated = str(raw_updated_val or "").strip()
         target_updated = raw_updated or (now_iso if target_sync else "")
         if str(raw_sync if raw_sync is not None else "") != target_sync or raw_updated != target_updated:
             conn.execute(
                 "UPDATE sync_watermark SET last_successful_sync = ?, updated_at = ? WHERE id = ?;",
-                (target_sync, target_updated, row["id"]),
+                (target_sync, target_updated, row_id),
             )
     conn.commit()
 
