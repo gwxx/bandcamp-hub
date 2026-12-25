@@ -1,7 +1,1095 @@
 (() => {
-  if ("serviceWorker" in navigator) {
-    window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/m/sw.js", { scope: "/m" }).catch(() => {});
+  'use strict';
+
+  const core = window.MobileCore;
+  if (!core) return;
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/m/sw.js', { scope: '/m' }).catch(() => {});
     });
   }
+
+  const el = (id) => document.getElementById(id);
+  const audio = el('m-audio');
+
+  const state = {
+    tab: 'weekly',
+    showListened: false,
+    weeks: [],
+    selectedWeek: null,
+    expandedReleaseId: null,
+    playlists: [],
+    uncategorizedId: null,
+    totalStarred: 0,
+    activePlaylistId: null, // 'all-starred' | number | null
+    playlistDetail: null,
+    // Playback
+    queueMode: 'weekly', // 'weekly' | 'playlist'
+    activeWeek: null,
+    activeReleaseId: null,
+    activeTrackIndex: 0,
+    activePlaylistItemIndex: -1,
+    activeRelease: null,
+    activeTrack: null,
+    attempt: null,
+    sourcePill: null,
+    errorText: null,
+    isPlaying: false,
+    trackerByRelease: new Map(),
+    listenedInFlight: new Set(),
+    // Curation sheet
+    sheetTarget: null, // { releaseId, trackIndex, track, release }
+    sheetDraft: [],
+    // Analysis worker
+    worker: null,
+    workerSeq: 1,
+    workerPending: new Map(),
+    analysisInFlight: new Set(),
+    analysisStatusByKey: new Map(),
+    // Misc
+    isLoading: false,
+    lastRefreshVisibleTs: 0,
+  };
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtTime(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${String(rem).padStart(2, '0')}`;
+  }
+
+  function findRelease(releaseId) {
+    const rid = Number(releaseId);
+    for (const w of state.weeks) {
+      for (const r of (w.releases || [])) {
+        if (Number(r.id) === rid) return { week: w.week, release: r };
+      }
+    }
+    if (state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
+      for (const item of state.playlistDetail.items) {
+        if (Number(item.release_id) === rid && item.release) {
+          return { week: item.release.iso_week || '', release: item.release };
+        }
+      }
+    }
+    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
+      return { week: state.activeWeek || '', release: state.activeRelease };
+    }
+    return null;
+  }
+
+  function updateTrackInState(releaseId, trackIndex, updatedTrack, releasePatch) {
+    const rid = Number(releaseId);
+    const tidx = Number(trackIndex);
+    for (const w of state.weeks) {
+      for (const r of (w.releases || [])) {
+        if (Number(r.id) === rid) {
+          if (Array.isArray(r.tracks) && r.tracks[tidx]) {
+            r.tracks[tidx] = { ...r.tracks[tidx], ...updatedTrack };
+          }
+          if (releasePatch) Object.assign(r, releasePatch);
+        }
+      }
+    }
+    if (state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
+      for (const item of state.playlistDetail.items) {
+        if (Number(item.release_id) !== rid) continue;
+        if (item.release && releasePatch) Object.assign(item.release, releasePatch);
+        if (item.release && Array.isArray(item.release.tracks) && item.release.tracks[tidx]) {
+          item.release.tracks[tidx] = { ...item.release.tracks[tidx], ...updatedTrack };
+        }
+        if (Number(item.track_index) === tidx && item.track) {
+          item.track = { ...item.track, ...updatedTrack };
+        }
+      }
+    }
+    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
+      if (releasePatch) Object.assign(state.activeRelease, releasePatch);
+      if (Array.isArray(state.activeRelease.tracks) && state.activeRelease.tracks[tidx]) {
+        state.activeRelease.tracks[tidx] = { ...state.activeRelease.tracks[tidx], ...updatedTrack };
+      }
+      if (state.activeTrackIndex === tidx) {
+        state.activeTrack = { ...(state.activeTrack || {}), ...updatedTrack };
+      }
+    }
+  }
+
+  function updateReleaseListenedInState(releaseId, isListened) {
+    const rid = Number(releaseId);
+    const val = isListened ? 1 : 0;
+    for (const w of state.weeks) {
+      for (const r of (w.releases || [])) {
+        if (Number(r.id) === rid) r.is_listened = val;
+      }
+    }
+    if (state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
+      for (const item of state.playlistDetail.items) {
+        if (Number(item.release_id) === rid && item.release) item.release.is_listened = val;
+      }
+    }
+    if (state.activeRelease && Number(state.activeRelease.id) === rid) {
+      state.activeRelease.is_listened = val;
+    }
+  }
+
+  async function apiFetch(url, options) {
+    const res = await fetch(url, {
+      cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', ...((options && options.headers) || {}) },
+      ...(options || {}),
+    });
+    if (!res.ok) {
+      const err = new Error(`HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return res.json();
+  }
+
+  async function loadWeekly({ preserveWeek = true } = {}) {
+    const filter = state.showListened ? 'all' : 'unlistened';
+    const data = await apiFetch(`/api/releases?filter=${filter}&limit_weeks=16`);
+    state.weeks = Array.isArray(data.weeks) ? data.weeks : [];
+    if (data.uncategorized_playlist_id != null) {
+      state.uncategorizedId = Number(data.uncategorized_playlist_id);
+    }
+    const weekExists = preserveWeek && state.weeks.some((w) => w.week === state.selectedWeek);
+    if (!weekExists) {
+      state.selectedWeek = core.pickInitialIsoWeek(state.weeks);
+    }
+    renderWeekly();
+  }
+
+  async function loadPlaylists({ refreshActiveDetail = true } = {}) {
+    const data = await apiFetch('/api/playlists');
+    state.playlists = Array.isArray(data.playlists) ? data.playlists : [];
+    if (data.uncategorized_playlist_id != null) {
+      state.uncategorizedId = Number(data.uncategorized_playlist_id);
+    }
+    state.totalStarred = Number(data.total_starred_tracks || 0);
+    if (refreshActiveDetail && state.activePlaylistId != null) {
+      await openPlaylist(state.activePlaylistId, { silent: true });
+    }
+    renderPlaylists();
+  }
+
+  async function openPlaylist(playlistId, { silent = false } = {}) {
+    state.activePlaylistId = playlistId;
+    const url = playlistId === 'all-starred'
+      ? '/api/playlists/all-starred'
+      : `/api/playlists/${playlistId}`;
+    const data = await apiFetch(url);
+    state.playlistDetail = data;
+    if (!silent) renderPlaylists();
+  }
+
+  async function refreshActiveTab() {
+    if (state.isLoading) return;
+    state.isLoading = true;
+    const btn = el('m-refresh-btn');
+    if (btn) btn.style.opacity = '0.5';
+    try {
+      if (state.tab === 'weekly') {
+        await loadWeekly({ preserveWeek: true });
+      } else {
+        await loadPlaylists({ refreshActiveDetail: true });
+      }
+      renderMiniPlayer();
+      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    } catch (_err) {
+      // Keep existing UI state on transient offline/network errors.
+    } finally {
+      state.isLoading = false;
+      if (btn) btn.style.opacity = '1';
+    }
+  }
+
+  function renderWeekly() {
+    const host = el('m-weekly-view');
+    const toggleBtn = el('m-toggle-listened');
+    toggleBtn.classList.toggle('active', state.showListened);
+    toggleBtn.setAttribute('aria-pressed', String(state.showListened));
+
+    if (!state.weeks.length) {
+      host.innerHTML = `<div class="m-empty">
+        <div>${state.showListened ? '目前還沒有任何發行資料' : '這一批都聽完啦 🎉'}</div>
+        ${state.showListened ? '' : '<div style="margin-top:10px;"><button class="m-btn primary" type="button" id="m-empty-show-all">查看已聽發行</button></div>'}
+      </div>`;
+      const emptyBtn = el('m-empty-show-all');
+      if (emptyBtn) {
+        emptyBtn.addEventListener('click', () => {
+          state.showListened = true;
+          loadWeekly({ preserveWeek: false }).catch(() => {});
+        });
+      }
+      return;
+    }
+
+    const weekIdx = Math.max(0, state.weeks.findIndex((w) => w.week === state.selectedWeek));
+    const currentWeek = state.weeks[weekIdx] || state.weeks[0];
+    state.selectedWeek = currentWeek.week;
+    const releases = Array.isArray(currentWeek.releases) ? currentWeek.releases : [];
+    const unlistenedCount = releases.filter((r) => !r.is_listened).length;
+
+    const cardsHtml = releases.map((rel) => {
+      const rid = Number(rel.id);
+      const isActive = state.activeReleaseId === rid;
+      const isExpanded = isActive || state.expandedReleaseId === rid;
+      const degraded = core.isDegradedRelease(rel);
+      const playableCount = core.getPlayableTrackIndices(rel).length;
+      const sourceCls = rel.source === 'Bandcamp Feed' ? 'm-badge-feed' : 'm-badge-mail';
+      const sourceLabel = rel.source === 'Bandcamp Feed' ? 'Feed' : 'Mail';
+      const cover = rel.cover_image_url
+        ? `<img class="m-cover" src="${esc(rel.cover_image_url)}" alt="" loading="lazy">`
+        : `<div class="m-cover">${degraded ? 'N/A' : 'LP'}</div>`;
+
+      let tracksHtml = '';
+      if (isExpanded && !degraded && Array.isArray(rel.tracks) && rel.tracks.length > 0) {
+        const rows = rel.tracks.map((tr, idx) => {
+          const isPlayable = Boolean(tr && tr.stream_url);
+          const isCurTrack = isActive && state.activeTrackIndex === idx;
+          const tk = core.formatTrackTempoKey(tr);
+          const metaBadge = tk.analyzed
+            ? `<span class="m-badge m-badge-info">${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}</span>`
+            : `<span class="m-badge m-badge-pending">未分析</span>`;
+          const starred = Boolean(tr && tr.is_starred);
+          return `<div class="m-track-row ${isCurTrack ? 'is-active' : ''} ${isPlayable ? '' : 'is-unplayable'}"
+                       data-action="play-track" data-release-id="${rid}" data-track-index="${idx}" data-week="${esc(currentWeek.week)}">
+            <span class="m-track-num">${isCurTrack ? '▸' : (tr.track_num || idx + 1)}</span>
+            <div class="m-track-main">
+              <div class="m-track-title">${esc(tr.title || `Track ${idx + 1}`)}</div>
+            </div>
+            ${metaBadge}
+            <span class="m-track-dur">${tr.duration ? fmtTime(tr.duration) : ''}</span>
+            <button class="m-star-btn ${starred ? 'is-starred' : ''}" type="button"
+                    data-action="open-sheet" data-release-id="${rid}" data-track-index="${idx}"
+                    aria-label="收藏或加入播放清單">${starred ? '✓' : '＋'}</button>
+          </div>`;
+        }).join('');
+        tracksHtml = `<div class="m-tracks">${rows}</div>`;
+      }
+
+      const rightCtrl = degraded
+        ? `<a class="m-link-pill" href="${esc(rel.url || '#')}" target="_blank" rel="noopener" data-stop="1">BC ↗</a>`
+        : `<button class="m-listened-btn ${rel.is_listened ? 'checked' : ''}" type="button"
+                   data-action="toggle-listened" data-release-id="${rid}"
+                   aria-label="${rel.is_listened ? '標記為未聽' : '標記為已聽'}">${rel.is_listened ? '✓' : '○'}</button>`;
+
+      return `<article class="m-card ${isActive ? 'is-active' : ''} ${rel.is_listened ? 'is-listened' : ''} ${degraded ? 'is-degraded' : ''}">
+        <div class="m-card-row" data-action="toggle-expand" data-release-id="${rid}">
+          ${cover}
+          <div class="m-meta">
+            <div class="m-card-title">${esc(rel.title || 'Untitled')}</div>
+            <div class="m-card-sub">${esc(rel.artist || 'Unknown')}${rel.release_date ? ` · ${esc(rel.release_date)}` : ''}</div>
+            <div class="m-badges">
+              <span class="m-badge ${sourceCls}">${sourceLabel}</span>
+              ${degraded ? '<span class="m-badge m-badge-muted">無串流音訊</span>' : `<span class="m-badge m-badge-muted">${playableCount} 首可播</span>`}
+            </div>
+          </div>
+          ${rightCtrl}
+        </div>
+        ${tracksHtml}
+      </article>`;
+    }).join('');
+
+    host.innerHTML = `
+      <div class="m-week-bar">
+        <button class="m-icon-btn" type="button" data-action="prev-week" ${weekIdx >= state.weeks.length - 1 ? 'disabled' : ''} aria-label="上一週">‹</button>
+        <div class="m-week-label">
+          <span>${esc(currentWeek.week)}</span>
+          <span class="m-count-chip">${state.showListened ? `${releases.length} 張` : `${unlistenedCount} 未聽`}</span>
+        </div>
+        <button class="m-icon-btn" type="button" data-action="next-week" ${weekIdx <= 0 ? 'disabled' : ''} aria-label="下一週">›</button>
+      </div>
+      <div class="m-list">${cardsHtml || '<div class="m-empty">本週沒有符合條件的發行</div>'}</div>
+    `;
+  }
+
+  function renderPlaylists() {
+    const host = el('m-playlists-view');
+    const allCard = `<div class="m-card ${state.activePlaylistId === 'all-starred' ? 'is-active' : ''}">
+      <div class="m-card-row" data-action="select-playlist" data-playlist-id="all-starred">
+        <div class="m-playlist-icon all">★</div>
+        <div class="m-meta">
+          <div class="m-card-title">全部收藏</div>
+          <div class="m-card-sub">${state.totalStarred} 首收藏</div>
+        </div>
+        <span style="color:var(--muted);">›</span>
+      </div>
+      ${state.activePlaylistId === 'all-starred' ? renderPlaylistQueueHtml() : ''}
+    </div>`;
+
+    const playlistCards = state.playlists.map((pl) => {
+      const isSystem = Boolean(pl.is_system);
+      const isOpen = String(state.activePlaylistId) === String(pl.id);
+      const iconCls = isSystem ? 'uncat' : '';
+      const iconChar = isSystem ? '📥' : '♪';
+      return `<div class="m-card ${isOpen ? 'is-active' : ''}">
+        <div class="m-card-row" data-action="select-playlist" data-playlist-id="${esc(pl.id)}">
+          <div class="m-playlist-icon ${iconCls}">${iconChar}</div>
+          <div class="m-meta">
+            <div class="m-card-title">${esc(pl.name)}</div>
+            <div class="m-card-sub">${Number(pl.playable_track_count || 0)} 首可播</div>
+          </div>
+          <span style="color:var(--muted);">${isOpen ? '⌄' : '›'}</span>
+        </div>
+        ${isOpen ? renderPlaylistQueueHtml() : ''}
+      </div>`;
+    }).join('');
+
+    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>`;
+  }
+
+  function renderPlaylistQueueHtml() {
+    const items = (state.playlistDetail && Array.isArray(state.playlistDetail.items))
+      ? state.playlistDetail.items
+      : [];
+    if (!items.length) {
+      return '<div class="m-tracks"><div class="m-empty" style="padding:16px 8px;">此播放清單目前沒有曲目</div></div>';
+    }
+    const rows = items.map((item, qIdx) => {
+      const tr = item.track || {};
+      const rel = item.release || {};
+      const isPlayable = Boolean(tr.stream_url);
+      const isCur = state.queueMode === 'playlist'
+        && state.activeReleaseId === Number(item.release_id)
+        && state.activeTrackIndex === Number(item.track_index);
+      const tk = core.formatTrackTempoKey(tr);
+      const metaText = tk.analyzed
+        ? `${esc(rel.artist || '')} · ${esc([tk.bpmLabel, tk.keyLabel].filter(Boolean).join(' · '))}`
+        : `${esc(rel.artist || '')}`;
+      return `<div class="m-track-row ${isCur ? 'is-active' : ''} ${isPlayable ? '' : 'is-unplayable'}"
+                   data-action="play-playlist-item" data-item-index="${qIdx}">
+        ${rel.cover_image_url
+          ? `<img class="m-cover m-cover-sm" src="${esc(rel.cover_image_url)}" alt="" loading="lazy">`
+          : '<div class="m-cover m-cover-sm">♪</div>'}
+        <div class="m-track-main">
+          <div class="m-track-title">${esc(tr.title || 'Untitled')}</div>
+          <div class="m-track-sub">${metaText}</div>
+        </div>
+        <span class="m-track-dur">${tr.duration ? fmtTime(tr.duration) : ''}</span>
+        <button class="m-star-btn is-starred" type="button"
+                data-action="open-sheet" data-release-id="${Number(item.release_id)}" data-track-index="${Number(item.track_index)}"
+                aria-label="管理播放清單">✓</button>
+      </div>`;
+    }).join('');
+    return `<div class="m-tracks">${rows}</div>`;
+  }
+
+  function setErrorBanner(text) {
+    state.errorText = text;
+    const bar = el('m-error-bar');
+    if (!text) {
+      bar.classList.add('hidden');
+      return;
+    }
+    el('m-error-text').textContent = text;
+    bar.classList.remove('hidden');
+  }
+
+  function getOrCreateTracker(release) {
+    const rid = Number(release.id);
+    if (!state.trackerByRelease.has(rid)) {
+      state.trackerByRelease.set(rid, core.createCompletionTracker(core.getPlayableTrackIndices(release)));
+    }
+    return state.trackerByRelease.get(rid);
+  }
+
+  function updateMediaSession() {
+    if (!('mediaSession' in navigator) || !state.activeTrack || !state.activeRelease) return;
+    try {
+      const meta = core.buildMediaSessionMetadata(state.activeTrack, state.activeRelease);
+      navigator.mediaSession.metadata = new MediaMetadata(meta);
+      navigator.mediaSession.setActionHandler('play', () => audio.play().catch(() => {}));
+      navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+      navigator.mediaSession.setActionHandler('previoustrack', () => playAdjacent(-1));
+      navigator.mediaSession.setActionHandler('nexttrack', () => playAdjacent(1));
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (details && typeof details.seekTime === 'number' && Number.isFinite(audio.duration)) {
+          audio.currentTime = Math.max(0, Math.min(audio.duration, details.seekTime));
+        }
+      });
+    } catch (_e) {}
+  }
+
+  function updateMediaPosition() {
+    if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') return;
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: audio.duration,
+        playbackRate: audio.playbackRate || 1,
+        position: Math.max(0, Math.min(audio.duration, audio.currentTime || 0)),
+      });
+    } catch (_e) {}
+  }
+
+  function renderMiniPlayer() {
+    const mini = el('m-mini-player');
+    if (!state.activeTrack || !state.activeRelease) {
+      mini.classList.add('hidden');
+      return;
+    }
+    mini.classList.remove('hidden');
+    el('m-mini-title').textContent = state.activeTrack.title || state.activeRelease.title || 'Untitled';
+    el('m-mini-sub').textContent = `${state.activeRelease.artist || ''} · 點擊展開`;
+    const art = el('m-mini-art');
+    if (state.activeRelease.cover_image_url) {
+      art.src = state.activeRelease.cover_image_url;
+      art.style.visibility = 'visible';
+    } else {
+      art.removeAttribute('src');
+      art.style.visibility = 'hidden';
+    }
+    el('m-mini-toggle').textContent = state.isPlaying ? '❚❚' : '▶';
+    const ratio = (Number.isFinite(audio.duration) && audio.duration > 0)
+      ? Math.min(100, (audio.currentTime / audio.duration) * 100)
+      : 0;
+    el('m-mini-progress-fill').style.width = `${ratio}%`;
+  }
+
+  function renderWaveformScrubber() {
+    const wfHost = el('m-np-waveform');
+    const flatHost = el('m-np-flat-scrub');
+    const legend = el('m-wf-legend');
+    const bars = core.downsampleWaveformBars(state.activeTrack && state.activeTrack.waveform, 48);
+    const ratio = (Number.isFinite(audio.duration) && audio.duration > 0)
+      ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
+      : 0;
+
+    if (!bars) {
+      wfHost.classList.add('hidden');
+      legend.classList.add('hidden');
+      flatHost.classList.remove('hidden');
+      el('m-np-flat-fill').style.width = `${ratio * 100}%`;
+      return;
+    }
+
+    flatHost.classList.add('hidden');
+    wfHost.classList.remove('hidden');
+    legend.classList.remove('hidden');
+
+    const playIdx = Math.floor(bars.length * ratio);
+    const cols = bars.map((b, i) => {
+      const played = i < playIdx;
+      const topBg = played
+        ? `linear-gradient(to top, #f43f5e 0%, #f43f5e ${b.pLow}%, #10b981 ${b.pLow}%, #10b981 ${b.pMid}%, #22d3ee ${b.pMid}%, #22d3ee 100%)`
+        : `linear-gradient(to top, rgba(244,63,94,0.34) 0%, rgba(244,63,94,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pLow}%, rgba(16,185,129,0.34) ${b.pMid}%, rgba(34,211,238,0.34) ${b.pMid}%, rgba(34,211,238,0.34) 100%)`;
+      const botBg = played
+        ? 'linear-gradient(to bottom, rgba(244,63,94,0.45), rgba(34,211,238,0.18))'
+        : 'rgba(255,255,255,0.1)';
+      return `<div class="m-sc-bar-col">
+        <div class="m-sc-bar-top" style="height:${b.topPct}%;background:${topBg};"></div>
+        <div class="m-sc-bar-bot" style="height:${b.botPct}%;background:${botBg};"></div>
+      </div>`;
+    }).join('');
+    wfHost.innerHTML = `${cols}<div class="m-sc-playhead" style="left:${ratio * 100}%;"></div>`;
+  }
+
+  function updateWaveformProgressOnly() {
+    const wfHost = el('m-np-waveform');
+    const ratio = (Number.isFinite(audio.duration) && audio.duration > 0)
+      ? Math.max(0, Math.min(1, audio.currentTime / audio.duration))
+      : 0;
+    el('m-mini-progress-fill').style.width = `${ratio * 100}%`;
+    if (el('m-now-playing').classList.contains('hidden')) return;
+    el('m-np-elapsed').textContent = fmtTime(audio.currentTime);
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      el('m-np-duration').textContent = fmtTime(audio.duration);
+    }
+    if (!wfHost.classList.contains('hidden')) {
+      renderWaveformScrubber();
+    } else {
+      el('m-np-flat-fill').style.width = `${ratio * 100}%`;
+    }
+  }
+
+  function renderNowPlaying() {
+    if (!state.activeTrack || !state.activeRelease) return;
+    const rel = state.activeRelease;
+    const tr = state.activeTrack;
+    el('m-np-context').textContent = state.queueMode === 'playlist'
+      ? (state.playlistDetail && state.playlistDetail.playlist ? state.playlistDetail.playlist.name : 'Playlist')
+      : `${state.activeWeek || rel.iso_week || ''} · ${rel.source === 'Bandcamp Feed' ? 'Feed' : 'Mail'}`;
+    el('m-np-title').textContent = tr.title || rel.title || 'Untitled';
+    el('m-np-sub').textContent = `${rel.artist || 'Unknown'} · ${rel.title || ''}`;
+    const art = el('m-np-art');
+    if (rel.cover_image_url) art.src = rel.cover_image_url;
+    else art.removeAttribute('src');
+    el('m-vinyl-disc').classList.toggle('spinning', state.isPlaying);
+    el('m-np-play').textContent = state.isPlaying ? '❚❚' : '▶';
+
+    const tk = core.formatTrackTempoKey(tr);
+    const pills = [];
+    if (tk.bpmLabel) pills.push(`<span class="m-np-pill">${esc(tk.bpmLabel)} BPM</span>`);
+    if (tk.keyLabel) {
+      const kTxt = tk.keyMusical ? `${tk.keyLabel} · ${tk.keyMusical}` : tk.keyLabel;
+      pills.push(`<span class="m-np-pill key">${esc(kTxt)}</span>`);
+    }
+    if (state.sourcePill) {
+      pills.push(`<span class="m-np-pill fallback">${esc(state.sourcePill)}</span>`);
+    }
+    el('m-np-pills').innerHTML = pills.join('');
+
+    const starBtn = el('m-np-star');
+    starBtn.classList.toggle('starred', Boolean(tr.is_starred));
+    starBtn.textContent = tr.is_starred ? '✓ 已收藏' : '＋ 收藏';
+
+    const listBtn = el('m-np-listened');
+    listBtn.classList.toggle('listened', Boolean(rel.is_listened));
+    listBtn.textContent = rel.is_listened ? '✓ 已聽' : '○ 標記已聽';
+
+    el('m-np-bc-link').href = tr.track_url || rel.url || '#';
+    el('m-np-elapsed').textContent = fmtTime(audio.currentTime);
+    el('m-np-duration').textContent = fmtTime(Number.isFinite(audio.duration) ? audio.duration : (tr.duration || 0));
+
+    // Manual analyze/retry button when unanalyzed or previously failed
+    const aKey = `${rel.id}:${state.activeTrackIndex}`;
+    const aStatus = state.analysisStatusByKey.get(aKey) || '';
+    const isComplete = core.isTrackAnalysisComplete(tr);
+    const row = el('m-np-analysis-row');
+    if (!isComplete || aStatus) {
+      row.classList.remove('hidden');
+      const btn = el('m-np-analyze-btn');
+      btn.disabled = state.analysisInFlight.has(aKey);
+      btn.textContent = state.analysisInFlight.has(aKey) ? '分析中…' : (aStatus === 'error' ? '重試分析' : '分析此曲');
+      el('m-np-analysis-status').textContent =
+        aStatus === 'running' ? '正在背景分析 BPM / Key / 波形'
+        : aStatus === 'error' ? '分析失敗，不影響播放'
+        : aStatus === 'skipped_long' ? '長曲已略過自動分析'
+        : '';
+    } else {
+      row.classList.add('hidden');
+    }
+
+    renderWaveformScrubber();
+  }
+
+  async function startPlayback(release, trackIndex, { queueMode = 'weekly', week = null, playlistItemIndex = -1 } = {}) {
+    const tracks = Array.isArray(release.tracks) ? release.tracks : [];
+    const track = tracks[trackIndex];
+    if (!track) return;
+
+    state.queueMode = queueMode;
+    state.activeWeek = week || release.iso_week || state.selectedWeek;
+    state.activeReleaseId = Number(release.id);
+    state.activeTrackIndex = Number(trackIndex);
+    state.activePlaylistItemIndex = playlistItemIndex;
+    state.activeRelease = release;
+    state.activeTrack = track;
+    state.sourcePill = null;
+    setErrorBanner(null);
+
+    const tracker = getOrCreateTracker(release);
+    core.setTrackerActiveTrack(tracker, trackIndex);
+
+    state.attempt = core.createPlaybackAttemptState(release.id, trackIndex, track.stream_url || '');
+    updateMediaSession();
+    renderMiniPlayer();
+    if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    if (state.tab === 'weekly') renderWeekly();
+    else renderPlaylists();
+
+    if (!track.stream_url) {
+      await handlePlaybackFailure();
+      return;
+    }
+
+    audio.src = track.stream_url;
+    try {
+      await audio.play();
+    } catch (_err) {
+      // Autoplay/network failure handled via error listener or fallback
+    }
+    maybeAutoAnalyze(release, trackIndex, false);
+  }
+
+  async function handlePlaybackFailure(errorStatus = null) {
+    if (!state.attempt || !state.activeRelease) return;
+    const rid = state.attempt.releaseId;
+    const tidx = state.attempt.trackIndex;
+
+    let refreshedUrl = '';
+    if ((state.attempt.stage === 'direct' || state.attempt.stage === 'direct_empty') && !state.attempt.refreshed) {
+      try {
+        const res = await apiFetch(`/api/releases/${rid}/refresh-stream`, { method: 'POST' });
+        if (Array.isArray(res.tracks)) {
+          res.tracks.forEach((freshTr, idx) => updateTrackInState(rid, idx, freshTr));
+          const fresh = res.tracks[tidx];
+          refreshedUrl = (fresh && fresh.stream_url) || res.stream_url || '';
+        }
+      } catch (err) {
+        errorStatus = err.status || errorStatus;
+      }
+    }
+
+    const next = core.advancePlaybackAttempt(state.attempt, {
+      refreshedUrl,
+      errorStatus,
+    });
+    state.attempt = next.state;
+    state.sourcePill = next.sourcePill;
+
+    if (next.action === 'refresh_then_direct' || next.action === 'proxy') {
+      audio.src = next.url;
+      audio.play().catch(() => {});
+    } else if (next.action === 'fail') {
+      state.isPlaying = false;
+      setErrorBanner(next.errorText);
+    }
+    renderMiniPlayer();
+    if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+  }
+
+  function playAdjacent(direction) {
+    if (state.queueMode === 'playlist' && state.playlistDetail && Array.isArray(state.playlistDetail.items)) {
+      const items = state.playlistDetail.items;
+      const nextIdx = direction > 0
+        ? core.findNextPlayableInPlaylist(items, state.activePlaylistItemIndex)
+        : core.findPrevPlayableInPlaylist(items, state.activePlaylistItemIndex);
+      if (nextIdx >= 0) {
+        const it = items[nextIdx];
+        startPlayback(it.release, Number(it.track_index), {
+          queueMode: 'playlist',
+          playlistItemIndex: nextIdx,
+        });
+      }
+      return;
+    }
+    const target = direction > 0
+      ? core.findNextPlayableInWeekly(state.weeks, state.activeWeek, state.activeReleaseId, state.activeTrackIndex)
+      : core.findPrevPlayableInWeekly(state.weeks, state.activeWeek, state.activeReleaseId, state.activeTrackIndex);
+    if (!target) return;
+    const found = findRelease(target.releaseId);
+    if (found) {
+      state.selectedWeek = target.week;
+      startPlayback(found.release, target.trackIndex, { queueMode: 'weekly', week: target.week });
+    }
+  }
+
+  async function toggleReleaseListened(releaseId, explicitVal = null) {
+    const found = findRelease(releaseId);
+    if (!found) return;
+    const rid = Number(releaseId);
+    const nextVal = explicitVal != null ? Boolean(explicitVal) : !found.release.is_listened;
+    if (state.listenedInFlight.has(rid)) return;
+    state.listenedInFlight.add(rid);
+    try {
+      await apiFetch(`/api/releases/${rid}/listened`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_listened: nextVal }),
+      });
+      updateReleaseListenedInState(rid, nextVal);
+      if (state.tab === 'weekly') renderWeekly();
+      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    } catch (_e) {
+    } finally {
+      state.listenedInFlight.delete(rid);
+    }
+  }
+
+  function processAudioCompletionEvent(eventName) {
+    if (!state.activeRelease) return;
+    const tracker = getOrCreateTracker(state.activeRelease);
+    const res = core.recordPlaybackEvent(tracker, eventName, audio.currentTime, audio.duration, Date.now());
+    if (res.allComplete && !state.activeRelease.is_listened) {
+      toggleReleaseListened(state.activeRelease.id, true);
+    }
+  }
+
+  // Bottom Sheet Curation
+  function openCurationSheet(releaseId, trackIndex) {
+    const found = findRelease(releaseId);
+    if (!found) return;
+    const tr = (found.release.tracks || [])[trackIndex];
+    if (!tr) return;
+    state.sheetTarget = { releaseId: Number(releaseId), trackIndex: Number(trackIndex), track: tr, release: found.release };
+    state.sheetDraft = core.openCurationDraft(tr, state.uncategorizedId);
+    el('m-sheet-title').textContent = tr.title || `Track ${trackIndex + 1}`;
+    el('m-sheet-sub').textContent = `${found.release.artist || ''} · 加入播放清單`;
+    const art = el('m-sheet-art');
+    if (found.release.cover_image_url) {
+      art.src = found.release.cover_image_url;
+      art.style.visibility = 'visible';
+    } else {
+      art.removeAttribute('src');
+      art.style.visibility = 'hidden';
+    }
+    el('m-sheet-unstar').classList.toggle('hidden', !tr.is_starred);
+    renderSheetList();
+    el('m-sheet-scrim').classList.remove('hidden');
+  }
+
+  function renderSheetList() {
+    const listEl = el('m-sheet-list');
+    listEl.innerHTML = state.playlists.map((pl) => {
+      const pid = Number(pl.id);
+      const checked = state.sheetDraft.includes(pid);
+      const label = pl.is_system ? `📥 ${pl.name}` : pl.name;
+      return `<div class="m-check-row ${checked ? 'checked' : ''}" data-action="toggle-sheet-pl" data-playlist-id="${pid}">
+        <span style="display:flex;align-items:center;gap:10px;min-width:0;">
+          <span class="m-check-box">${checked ? '✓' : ''}</span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(label)}</span>
+        </span>
+        <span style="font-size:11px;font-family:monospace;color:var(--muted);">${Number(pl.track_count || 0)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  async function commitSheet(unstar) {
+    if (!state.sheetTarget) return;
+    const { releaseId, trackIndex } = state.sheetTarget;
+    const req = core.buildCurationCommit(releaseId, trackIndex, state.sheetDraft, state.uncategorizedId, unstar);
+    try {
+      const data = await apiFetch(req.url, {
+        method: req.method,
+        body: JSON.stringify(req.body),
+      });
+      if (Array.isArray(data.tracks)) {
+        data.tracks.forEach((tr, idx) => updateTrackInState(releaseId, idx, tr, {
+          is_starred: data.is_starred,
+          is_listened: data.is_listened,
+          starred_track_count: data.starred_track_count,
+        }));
+      }
+      el('m-sheet-scrim').classList.add('hidden');
+      state.sheetTarget = null;
+      await loadPlaylists({ refreshActiveDetail: state.tab === 'playlists' });
+      if (state.tab === 'weekly') renderWeekly();
+      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    } catch (_e) {}
+  }
+
+  // Shared Web Audio Analyzer Worker (Ticket 05)
+  function getWorker() {
+    if (typeof Worker === 'undefined') return null;
+    if (!state.worker) {
+      try {
+        state.worker = new Worker('/static/audio_analyzer_worker.js');
+        state.worker.onmessage = (event) => {
+          const { jobId, ok, result, error } = event.data || {};
+          const pending = state.workerPending.get(jobId);
+          if (!pending) return;
+          state.workerPending.delete(jobId);
+          if (ok) pending.resolve(result);
+          else pending.reject(new Error(error || 'Worker analysis failed'));
+        };
+        state.worker.onerror = (err) => {
+          for (const [id, pending] of state.workerPending.entries()) {
+            state.workerPending.delete(id);
+            pending.reject(err);
+          }
+          state.worker = null;
+        };
+      } catch (_e) {
+        state.worker = null;
+      }
+    }
+    return state.worker;
+  }
+
+  function analyzePcmInWorker(pcm, sampleRate) {
+    return new Promise((resolve, reject) => {
+      const worker = getWorker();
+      if (!worker) {
+        reject(new Error('Web Worker unavailable'));
+        return;
+      }
+      const jobId = state.workerSeq++;
+      state.workerPending.set(jobId, { resolve, reject });
+      const copy = new Float32Array(pcm.length);
+      copy.set(pcm);
+      worker.postMessage({ jobId, pcm: copy, sampleRate, buckets: 256 });
+    });
+  }
+
+  async function maybeAutoAnalyze(release, trackIndex, manual) {
+    const rid = Number(release.id);
+    const tidx = Number(trackIndex);
+    const tr = (release.tracks || [])[tidx];
+    const key = `${rid}:${tidx}`;
+    const dur = Number(tr && tr.duration) || (Number.isFinite(audio.duration) ? audio.duration : 0);
+
+    if (!manual && dur > 600 && !core.isTrackAnalysisComplete(tr)) {
+      state.analysisStatusByKey.set(key, 'skipped_long');
+      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      return;
+    }
+
+    const ok = core.shouldAutoAnalyzeTrack(tr, {
+      isVisible: document.visibilityState === 'visible',
+      durationSec: dur,
+      inFlightKeys: Array.from(state.analysisInFlight),
+      trackKey: key,
+      manual,
+    });
+    if (!ok) return;
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    state.analysisInFlight.add(key);
+    state.analysisStatusByKey.set(key, 'running');
+    if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+
+    let ctx = null;
+    try {
+      const res = await fetch(`/api/releases/${rid}/stream-proxy?track_index=${tidx}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buf = await res.arrayBuffer();
+      ctx = new AudioCtx();
+      const decoded = await ctx.decodeAudioData(buf);
+      const pcm = decoded.getChannelData(0);
+      const result = await analyzePcmInWorker(pcm, decoded.sampleRate || 44100);
+      const saved = await apiFetch(`/api/releases/${rid}/tracks/${tidx}/analysis`, {
+        method: 'PATCH',
+        body: JSON.stringify(result),
+      });
+      if (saved && saved.track) {
+        updateTrackInState(rid, tidx, saved.track);
+      } else {
+        updateTrackInState(rid, tidx, result);
+      }
+      state.analysisStatusByKey.delete(key);
+    } catch (_e) {
+      state.analysisStatusByKey.set(key, 'error');
+    } finally {
+      if (ctx && typeof ctx.close === 'function') ctx.close().catch(() => {});
+      state.analysisInFlight.delete(key);
+      if (state.tab === 'weekly') renderWeekly();
+      else renderPlaylists();
+      if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+    }
+  }
+
+  function scrubFromClientX(targetEl, clientX) {
+    if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+    const rect = targetEl.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+    audio.currentTime = ratio * audio.duration;
+    updateWaveformProgressOnly();
+    updateMediaPosition();
+  }
+
+  function bindScrub(targetEl) {
+    let dragging = false;
+    targetEl.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      targetEl.setPointerCapture && targetEl.setPointerCapture(e.pointerId);
+      scrubFromClientX(targetEl, e.clientX);
+    });
+    targetEl.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      scrubFromClientX(targetEl, e.clientX);
+    });
+    const end = () => { dragging = false; };
+    targetEl.addEventListener('pointerup', end);
+    targetEl.addEventListener('pointercancel', end);
+  }
+
+  // Audio events
+  audio.addEventListener('play', () => {
+    state.isPlaying = true;
+    processAudioCompletionEvent('play');
+    renderMiniPlayer();
+    if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+  });
+  audio.addEventListener('playing', () => {
+    state.isPlaying = true;
+    processAudioCompletionEvent('playing');
+    renderMiniPlayer();
+  });
+  audio.addEventListener('pause', () => {
+    state.isPlaying = false;
+    processAudioCompletionEvent('pause');
+    renderMiniPlayer();
+    if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+  });
+  audio.addEventListener('seeking', () => processAudioCompletionEvent('seeking'));
+  audio.addEventListener('seeked', () => processAudioCompletionEvent('seeked'));
+  audio.addEventListener('timeupdate', () => {
+    processAudioCompletionEvent('timeupdate');
+    updateWaveformProgressOnly();
+    updateMediaPosition();
+  });
+  audio.addEventListener('ended', () => {
+    processAudioCompletionEvent('ended');
+    playAdjacent(1);
+  });
+  audio.addEventListener('error', () => {
+    handlePlaybackFailure();
+  });
+
+  // UI Event Delegation
+  el('m-content').addEventListener('click', (e) => {
+    if (e.target.closest('[data-stop="1"]')) return;
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+
+    if (action === 'prev-week') {
+      const idx = state.weeks.findIndex((w) => w.week === state.selectedWeek);
+      if (idx < state.weeks.length - 1) {
+        state.selectedWeek = state.weeks[idx + 1].week;
+        renderWeekly();
+      }
+    } else if (action === 'next-week') {
+      const idx = state.weeks.findIndex((w) => w.week === state.selectedWeek);
+      if (idx > 0) {
+        state.selectedWeek = state.weeks[idx - 1].week;
+        renderWeekly();
+      }
+    } else if (action === 'toggle-expand') {
+      const rid = Number(btn.dataset.releaseId);
+      state.expandedReleaseId = state.expandedReleaseId === rid ? null : rid;
+      renderWeekly();
+    } else if (action === 'toggle-listened') {
+      e.stopPropagation();
+      toggleReleaseListened(Number(btn.dataset.releaseId));
+    } else if (action === 'open-sheet') {
+      e.stopPropagation();
+      openCurationSheet(Number(btn.dataset.releaseId), Number(btn.dataset.trackIndex));
+    } else if (action === 'play-track') {
+      const rid = Number(btn.dataset.releaseId);
+      const tidx = Number(btn.dataset.trackIndex);
+      const found = findRelease(rid);
+      if (found && found.release.tracks[tidx] && found.release.tracks[tidx].stream_url) {
+        startPlayback(found.release, tidx, { queueMode: 'weekly', week: btn.dataset.week });
+      }
+    } else if (action === 'select-playlist') {
+      const raw = btn.dataset.playlistId;
+      const nextId = raw === 'all-starred' ? 'all-starred' : Number(raw);
+      if (String(state.activePlaylistId) === String(nextId)) {
+        state.activePlaylistId = null;
+        state.playlistDetail = null;
+        renderPlaylists();
+      } else {
+        openPlaylist(nextId).catch(() => {});
+      }
+    } else if (action === 'play-playlist-item') {
+      const qIdx = Number(btn.dataset.itemIndex);
+      const item = state.playlistDetail && state.playlistDetail.items && state.playlistDetail.items[qIdx];
+      if (item && item.track && item.track.stream_url) {
+        startPlayback(item.release, Number(item.track_index), {
+          queueMode: 'playlist',
+          playlistItemIndex: qIdx,
+        });
+      }
+    }
+  });
+
+  // Top Header & Tabs
+  el('m-toggle-listened').addEventListener('click', () => {
+    state.showListened = !state.showListened;
+    loadWeekly({ preserveWeek: true }).catch(() => {});
+  });
+  el('m-refresh-btn').addEventListener('click', () => refreshActiveTab());
+
+  function switchTab(tab) {
+    state.tab = tab;
+    el('m-tab-weekly').classList.toggle('active', tab === 'weekly');
+    el('m-tab-playlists').classList.toggle('active', tab === 'playlists');
+    el('m-weekly-view').classList.toggle('hidden', tab !== 'weekly');
+    el('m-playlists-view').classList.toggle('hidden', tab !== 'playlists');
+    el('m-toggle-listened').classList.toggle('hidden', tab !== 'weekly');
+    el('m-header-title').textContent = tab === 'weekly' ? 'Weekly Digest' : 'Playlists';
+    if (tab === 'playlists' && state.playlists.length === 0) {
+      loadPlaylists().catch(() => {});
+    }
+  }
+  el('m-tab-weekly').addEventListener('click', () => switchTab('weekly'));
+  el('m-tab-playlists').addEventListener('click', () => switchTab('playlists'));
+
+  // Error bar
+  el('m-error-retry').addEventListener('click', () => {
+    if (state.activeRelease) {
+      startPlayback(state.activeRelease, state.activeTrackIndex, {
+        queueMode: state.queueMode,
+        week: state.activeWeek,
+        playlistItemIndex: state.activePlaylistItemIndex,
+      });
+    }
+  });
+  el('m-error-skip').addEventListener('click', () => {
+    setErrorBanner(null);
+    playAdjacent(1);
+  });
+
+  // Mini player & Now Playing
+  el('m-mini-open').addEventListener('click', (e) => {
+    if (e.target.closest('#m-mini-toggle')) return;
+    el('m-now-playing').classList.remove('hidden');
+    renderNowPlaying();
+  });
+  el('m-mini-toggle').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  });
+  el('m-np-close').addEventListener('click', () => el('m-now-playing').classList.add('hidden'));
+  el('m-np-play').addEventListener('click', () => {
+    if (audio.paused) audio.play().catch(() => {});
+    else audio.pause();
+  });
+  el('m-np-prev').addEventListener('click', () => playAdjacent(-1));
+  el('m-np-next').addEventListener('click', () => playAdjacent(1));
+  el('m-np-star').addEventListener('click', () => {
+    if (state.activeRelease) openCurationSheet(state.activeRelease.id, state.activeTrackIndex);
+  });
+  el('m-np-listened').addEventListener('click', () => {
+    if (state.activeRelease) toggleReleaseListened(state.activeRelease.id);
+  });
+  el('m-np-analyze-btn').addEventListener('click', () => {
+    if (state.activeRelease) maybeAutoAnalyze(state.activeRelease, state.activeTrackIndex, true);
+  });
+
+  bindScrub(el('m-np-waveform'));
+  bindScrub(el('m-np-flat-scrub'));
+
+  // Bottom Sheet
+  el('m-sheet-list').addEventListener('click', (e) => {
+    const row = e.target.closest('[data-action="toggle-sheet-pl"]');
+    if (!row) return;
+    const pid = Number(row.dataset.playlistId);
+    state.sheetDraft = core.toggleCurationPlaylist(state.sheetDraft, pid, state.uncategorizedId);
+    renderSheetList();
+  });
+  el('m-sheet-cancel').addEventListener('click', () => {
+    el('m-sheet-scrim').classList.add('hidden');
+    state.sheetTarget = null;
+  });
+  el('m-sheet-scrim').addEventListener('click', (e) => {
+    if (e.target === el('m-sheet-scrim')) {
+      el('m-sheet-scrim').classList.add('hidden');
+      state.sheetTarget = null;
+    }
+  });
+  el('m-sheet-done').addEventListener('click', () => commitSheet(false));
+  el('m-sheet-unstar').addEventListener('click', () => commitSheet(true));
+
+  // Foreground refresh without interrupting playback
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      const now = Date.now();
+      if (now - state.lastRefreshVisibleTs > 1500) {
+        state.lastRefreshVisibleTs = now;
+        refreshActiveTab();
+      }
+    }
+  });
+
+  // Boot
+  Promise.all([
+    loadWeekly({ preserveWeek: false }).catch(() => {}),
+    loadPlaylists({ refreshActiveDetail: false }).catch(() => {}),
+  ]);
 })();

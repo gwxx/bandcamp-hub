@@ -1,0 +1,254 @@
+import json
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+CORE_JS = ROOT / "app" / "static" / "mobile_core.js"
+MOBILE_JS = ROOT / "app" / "static" / "mobile.js"
+MOBILE_HTML = ROOT / "app" / "templates" / "mobile.html"
+MOBILE_CSS = ROOT / "app" / "static" / "mobile.css"
+
+
+def run_node(script: str) -> dict:
+    node_bin = shutil.which("node")
+    if not node_bin:
+        raise unittest.SkipTest("Node.js not available")
+    proc = subprocess.run(
+        [node_bin, "-e", script],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise AssertionError(f"Node script failed ({proc.returncode}):\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+    return json.loads(proc.stdout.strip())
+
+
+class TestMobileCompanionBehavior(unittest.TestCase):
+    def test_ticket_02_weekly_selection_badges_and_fallback_state_machine(self):
+        self.assertTrue(CORE_JS.exists(), "app/static/mobile_core.js must exist")
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+
+// 1. Initial ISO Week selection prefers latest week with unlistened releases
+const weeks = [
+  { week: '2026-W52', releases: [{ id: 1, is_listened: 1, tracks: [{ stream_url: 'https://a' }] }] },
+  { week: '2026-W51', releases: [{ id: 2, is_listened: 0, tracks: [{ stream_url: 'https://b' }] }] },
+];
+const picked = core.pickInitialIsoWeek(weeks);
+
+// 2. Degraded release detection
+const degraded = core.isDegradedRelease({ id: 9, stream_url: '', tracks: [{ title: 'No Stream', stream_url: '' }] });
+const playable = core.isDegradedRelease({ id: 10, stream_url: '', tracks: [{ title: 'Playable', stream_url: 'https://x.mp3' }] });
+
+// 3. Tempo / Key read-only formatting
+const analyzedMeta = core.formatTrackTempoKey({ bpm: 127.2, key1: '8A' });
+const pendingMeta = core.formatTrackTempoKey({ bpm: null, key1: null });
+
+// 4. Direct -> refresh-stream -> refreshed direct -> stream-proxy -> hard fail (no loop)
+const s0 = core.createPlaybackAttemptState(42, 1, 'https://cdn.old/1.mp3');
+const step1 = core.advancePlaybackAttempt(s0, { refreshedUrl: 'https://cdn.fresh/1.mp3' });
+const step2 = core.advancePlaybackAttempt(step1.state, { proxyUrl: '/api/releases/42/stream-proxy?track_index=1' });
+const step3 = core.advancePlaybackAttempt(step2.state, { errorStatus: 429 });
+const step4 = core.advancePlaybackAttempt(step3.state, { errorStatus: 429 });
+
+// 5. Empty direct URL jumps cleanly to refresh / proxy without looping
+const emptyState = core.createPlaybackAttemptState(42, 0, '');
+const emptyStep1 = core.advancePlaybackAttempt(emptyState, { refreshedUrl: '' });
+
+console.log(JSON.stringify({
+  picked,
+  degraded,
+  playable,
+  analyzedMeta,
+  pendingMeta,
+  s0,
+  step1,
+  step2,
+  step3,
+  step4,
+  emptyStep1,
+}));
+"""
+        out = run_node(script)
+        self.assertEqual(out["picked"], "2026-W51")
+        self.assertTrue(out["degraded"])
+        self.assertFalse(out["playable"])
+        self.assertEqual(out["analyzedMeta"], {"bpmLabel": "127", "keyLabel": "8A", "keyMusical": "Am", "analyzed": True})
+        self.assertEqual(out["pendingMeta"], {"bpmLabel": None, "keyLabel": None, "keyMusical": None, "analyzed": False})
+
+        self.assertEqual(out["s0"]["stage"], "direct")
+        self.assertEqual(out["step1"]["action"], "refresh_then_direct")
+        self.assertEqual(out["step1"]["state"]["stage"], "refreshed_direct")
+        self.assertEqual(out["step1"]["url"], "https://cdn.fresh/1.mp3")
+
+        self.assertEqual(out["step2"]["action"], "proxy")
+        self.assertEqual(out["step2"]["state"]["stage"], "proxy")
+        self.assertEqual(out["step2"]["url"], "/api/releases/42/stream-proxy?track_index=1")
+        self.assertEqual(out["step2"]["sourcePill"], "Proxy 備援中")
+
+        self.assertEqual(out["step3"]["action"], "fail")
+        self.assertEqual(out["step3"]["state"]["stage"], "failed")
+        self.assertIn("429", out["step3"]["errorText"])
+        self.assertEqual(out["step4"]["action"], "noop")
+
+        self.assertEqual(out["emptyStep1"]["action"], "proxy")
+
+    def test_ticket_03_completion_tracker_queues_and_media_session(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+
+// 1. Multi-track completion: 30s accumulated unpaused playback (paused time MUST NOT count)
+let t = core.createCompletionTracker([0, 2]); // track index 1 is unplayable
+let r1 = core.recordPlaybackEvent(t, 'play', 0, 200, 1000);
+r1 = core.recordPlaybackEvent(r1.tracker, 'timeupdate', 10, 200, 11000);
+r1 = core.recordPlaybackEvent(r1.tracker, 'pause', 10, 200, 11000);
+// 60 seconds pass while paused -> must NOT count toward 30s threshold
+r1 = core.recordPlaybackEvent(r1.tracker, 'timeupdate', 10, 200, 71000);
+const pausedDidNotComplete = r1.trackCompleted;
+// Resume for 20 more seconds -> reaches 30s total -> completes track 0 only
+r1 = core.recordPlaybackEvent(r1.tracker, 'playing', 10, 200, 71000);
+r1 = core.recordPlaybackEvent(r1.tracker, 'timeupdate', 30, 200, 91000);
+const after30s = { completed: r1.trackCompleted, all: r1.allComplete };
+
+// 2. Track index 2 reaches 80% progress -> completes release!
+core.setTrackerActiveTrack(r1.tracker, 2);
+let r2 = core.recordPlaybackEvent(r1.tracker, 'timeupdate', 160, 200, 95000);
+const after80pct = { completed: r2.trackCompleted, all: r2.allComplete };
+
+// 3. Natural ended completes immediately even on short track
+let shortTracker = core.createCompletionTracker([0]);
+let rShort = core.recordPlaybackEvent(shortTracker, 'ended', 12, 12, 5000);
+
+// 4. Weekly queue progression skips degraded release & advances across tracks/releases
+const weeks = [{
+  week: '2026-W52',
+  releases: [
+    { id: 1, title: 'R1', artist: 'A1', tracks: [{ stream_url: 'https://1a' }, { stream_url: '' }, { stream_url: 'https://1c' }] },
+    { id: 2, title: 'Deg', artist: 'D', stream_url: '', tracks: [{ stream_url: '' }] },
+    { id: 3, title: 'R3', artist: 'A3', tracks: [{ stream_url: 'https://3a' }] },
+  ]
+}];
+const wNext1 = core.findNextPlayableInWeekly(weeks, '2026-W52', 1, 0);
+const wNext2 = core.findNextPlayableInWeekly(weeks, '2026-W52', 1, 2);
+const wPrev1 = core.findPrevPlayableInWeekly(weeks, '2026-W52', 3, 0);
+
+// 5. Playlist queue progression skips unplayable items
+const items = [
+  { release_id: 1, track_index: 0, track: { title: 'T1', stream_url: 'https://p1' }, release: { title: 'R1', artist: 'A1' } },
+  { release_id: 2, track_index: 0, track: { title: 'NoStream', stream_url: '' }, release: { title: 'R2', artist: 'A2' } },
+  { release_id: 3, track_index: 1, track: { title: 'T3', stream_url: 'https://p3' }, release: { title: 'R3', artist: 'A3' } },
+];
+const pNext = core.findNextPlayableInPlaylist(items, 0);
+const pPrev = core.findPrevPlayableInPlaylist(items, 2);
+
+// 6. Media Session metadata shape
+const msMeta = core.buildMediaSessionMetadata(
+  { title: 'Submersion' },
+  { title: 'On Board 10', artist: 'Luigi Tozzi', cover_image_url: 'https://f4.bcbits.com/img/a1.jpg' }
+);
+
+console.log(JSON.stringify({ pausedDidNotComplete, after30s, after80pct, rShort, wNext1, wNext2, wPrev1, pNext, pPrev, msMeta }));
+"""
+        out = run_node(script)
+        self.assertFalse(out["pausedDidNotComplete"])
+        self.assertEqual(out["after30s"], {"completed": True, "all": False})
+        self.assertEqual(out["after80pct"], {"completed": True, "all": True})
+        self.assertTrue(out["rShort"]["trackCompleted"])
+        self.assertTrue(out["rShort"]["allComplete"])
+        self.assertEqual(out["wNext1"], {"week": "2026-W52", "releaseId": 1, "trackIndex": 2})
+        self.assertEqual(out["wNext2"], {"week": "2026-W52", "releaseId": 3, "trackIndex": 0})
+        self.assertEqual(out["wPrev1"], {"week": "2026-W52", "releaseId": 1, "trackIndex": 2})
+        self.assertEqual(out["pNext"], 2)
+        self.assertEqual(out["pPrev"], 0)
+        self.assertEqual(out["msMeta"]["title"], "Submersion")
+        self.assertEqual(out["msMeta"]["artist"], "Luigi Tozzi")
+        self.assertEqual(out["msMeta"]["album"], "On Board 10")
+        self.assertEqual(out["msMeta"]["artwork"][0]["src"], "https://f4.bcbits.com/img/a1.jpg")
+
+    def test_ticket_04_curation_sheet_invariants_and_waveform_bars(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+const UNCAT = 1;
+
+// 1. Unstarred track opens with Uncategorized pre-checked
+const d0 = core.openCurationDraft({ is_starred: false, playlist_ids: [] }, UNCAT);
+// 2. Checking custom playlist (10) clears Uncategorized (1)
+const d1 = core.toggleCurationPlaylist(d0, 10, UNCAT);
+// 3. Checking another custom (20) keeps both custom playlists
+const d2 = core.toggleCurationPlaylist(d1, 20, UNCAT);
+// 4. Unchecking both restores Uncategorized (1)
+const d3 = core.toggleCurationPlaylist(d2, 10, UNCAT);
+const d4 = core.toggleCurationPlaylist(d3, 20, UNCAT);
+// 5. Commit payload for custom playlist assignment
+const commitCustom = core.buildCurationCommit(5, 2, d1, UNCAT, false);
+// 6. Commit payload for unstar
+const commitUnstar = core.buildCurationCommit(5, 2, d1, UNCAT, true);
+// 7. Checking Uncategorized explicitly clears custom playlists
+const d5 = core.toggleCurationPlaylist(d2, UNCAT, UNCAT);
+
+// 8. SoundCloud 3-band waveform downsampling & flat fallback (never fake bars)
+const missingWf = core.downsampleWaveformBars(null, 48);
+const emptyWf = core.downsampleWaveformBars({ low: [], mid: [], high: [] }, 48);
+const bars = core.downsampleWaveformBars({
+  low: [0, 50, 100, 150, 200, 100],
+  mid: [0, 40, 80, 120, 100, 50],
+  high: [0, 20, 40, 60, 40, 20],
+}, 3);
+
+console.log(JSON.stringify({ d0, d1, d2, d4, d5, commitCustom, commitUnstar, missingWf, emptyWf, bars }));
+"""
+        out = run_node(script)
+        self.assertEqual(out["d0"], [1])
+        self.assertEqual(out["d1"], [10])
+        self.assertEqual(sorted(out["d2"]), [10, 20])
+        self.assertEqual(out["d4"], [1])
+        self.assertEqual(out["d5"], [1])
+        self.assertEqual(out["commitCustom"], {
+            "method": "PUT",
+            "url": "/api/releases/5/tracks/2/playlists",
+            "body": {"playlist_ids": [10]},
+        })
+        self.assertEqual(out["commitUnstar"], {
+            "method": "PATCH",
+            "url": "/api/releases/5/tracks/2/star",
+            "body": {"is_starred": False},
+        })
+        self.assertIsNone(out["missingWf"])
+        self.assertIsNone(out["emptyWf"])
+        self.assertEqual(len(out["bars"]), 3)
+        self.assertGreater(out["bars"][2]["energy"], out["bars"][0]["energy"])
+        self.assertGreater(out["bars"][2]["pLow"], 0)
+        self.assertGreaterEqual(out["bars"][2]["pMid"], out["bars"][2]["pLow"])
+
+    def test_ticket_05_auto_analysis_guards_and_payload(self):
+        script = r"""
+const core = require('./app/static/mobile_core.js');
+
+const unanalyzed = { bpm: null, key1: null, waveform: null, analysis_status: 'pending' };
+const analyzed = { bpm: 127, key1: '8A', waveform: { low: [10], mid: [10], high: [10] }, analysis_status: 'complete' };
+
+const okAuto = core.shouldAutoAnalyzeTrack(unanalyzed, { isVisible: true, durationSec: 280, inFlightKeys: [], trackKey: '1:0' });
+const skipHidden = core.shouldAutoAnalyzeTrack(unanalyzed, { isVisible: false, durationSec: 280, inFlightKeys: [], trackKey: '1:0' });
+const skipLong = core.shouldAutoAnalyzeTrack(unanalyzed, { isVisible: true, durationSec: 900, inFlightKeys: [], trackKey: '1:0' });
+const skipDup = core.shouldAutoAnalyzeTrack(unanalyzed, { isVisible: true, durationSec: 280, inFlightKeys: ['1:0'], trackKey: '1:0' });
+const skipDone = core.shouldAutoAnalyzeTrack(analyzed, { isVisible: true, durationSec: 280, inFlightKeys: [], trackKey: '1:0' });
+const allowManualLong = core.shouldAutoAnalyzeTrack(unanalyzed, { isVisible: true, durationSec: 900, inFlightKeys: [], trackKey: '1:0', manual: true });
+
+console.log(JSON.stringify({ okAuto, skipHidden, skipLong, skipDup, skipDone, allowManualLong }));
+"""
+        out = run_node(script)
+        self.assertTrue(out["okAuto"])
+        self.assertFalse(out["skipHidden"])
+        self.assertFalse(out["skipLong"])
+        self.assertFalse(out["skipDup"])
+        self.assertFalse(out["skipDone"])
+        self.assertTrue(out["allowManualLong"])
+
+
+if __name__ == "__main__":
+    unittest.main()

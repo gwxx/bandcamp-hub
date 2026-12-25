@@ -1,8 +1,9 @@
-const SHELL_CACHE = "bandcamp-hub-mobile-shell-v1";
+const SHELL_CACHE = "bandcamp-hub-mobile-shell-v2";
 const SHELL_ASSETS = [
   "/m",
   "/m/manifest.webmanifest",
   "/static/mobile.css",
+  "/static/mobile_core.js",
   "/static/mobile.js",
   "/static/mobile-icon.svg"
 ];

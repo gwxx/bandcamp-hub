@@ -641,3 +641,10 @@ flowchart TD
 ### Q21：升級後，為什麼有些舊曲目的波形一開始還是舊樣子，重新播放或重算才變清晰？
 - **原因**：升級不會離線批次重寫所有歷史快取；既有 `v1`／`v2` 波形仍可正常顯示，採播放時**懶升版**機制自動於背景升級為新版 `v3` 不相交分層堆疊波形（若想立刻更新也可點 **Floating Deck** 右上角 `🔧` →「**重算本曲**」或「**重算整張**」）。
 - **鎖定保護**：升級只更新波形資料本身，絕不會覆蓋您已手動鎖定的 **Base BPM** 與主調性。
+
+---
+
+### Q22：想在外面用手機連回家裡的 Bandcamp Hub 聽歌怎麼設定？（Mobile Companion `/m`）
+- **定位與安全性**：`/m` 是由同一個 FastAPI 服務提供的 **Studio 深色主題 PWA**（無商店上架、無額外登入層），伺服器維持綁定 `127.0.0.1:8000`。透過 **`tailscale serve`** 提供私人 HTTPS 連線（設定步驟與防休眠提醒詳見 [docs/UPGRADE.md](docs/UPGRADE.md#4-選用啟用手機外出聆聽mobile-companion-m--tailscale-serve)）。
+- **主要功能**：預設顯示最新含未聽 **Release** 的 **Weekly Digest**（卡片預設收合），支援 **Playlists** 有序佇列、直連 Bandcamp CDN 播放與 `refresh-stream`／HTTP `206` `stream-proxy` 備援、Media Session 鎖屏控制、事件驅動自動 **Listened**、**Bottom Sheet** 單手收藏與清單指派、**SoundCloud 風格三頻 RGB 鏡像能量波形**，以及前景不阻塞自動分析寫回資料庫。
+- **不在手機端提供**：同步、OAuth/Cookie 設定、手動 BPM/Key 校正、Effective BPM 變速、清單增刪改名/排序與 CSV 匯出仍保留於桌面版 `/`。

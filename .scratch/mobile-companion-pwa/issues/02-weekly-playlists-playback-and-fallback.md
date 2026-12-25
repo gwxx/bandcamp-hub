@@ -5,14 +5,14 @@ Deliver a usable listening companion on `/m` where users land directly on the la
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] `/m` uses a single **Studio dark theme** matching desktop Bandcamp Hub (no light-mode toggle)
-- [ ] `/m` defaults to the **Weekly** tab filtered to unlistened **Releases**, anchored on the latest **ISO Week** with unlistened items (or displays a clear all-caught-up state with a quick toggle to show **Listened** **Releases**)
-- [ ] **Weekly** **Release** cards default to collapsed compact rows and expand inline track rows on tap or when becoming the **Active Release**
-- [ ] **Weekly** tab displays artwork, title, artist, **Release Date**, **Release Source** badge, and playable **Track** count; inline **Track** rows display concise read-only **Base BPM** and `K1` when analyzed (`未分析` otherwise); **Degraded Releases** show a direct external Bandcamp link instead of a broken play button
-- [ ] **Playlists** tab lists `全部收藏`, **Uncategorized Playlist**, and custom **Playlists** in desktop order with playable **Track** counts and opens each **Playlist** as an ordered playable queue
-- [ ] Playback attempts direct Bandcamp CDN `stream_url` first with zero refresh or proxy requests on healthy streams
-- [ ] On direct playback failure, the player calls `POST /api/releases/{id}/refresh-stream` once, updates in-memory URLs for that **Release**, and retries direct CDN playback; on second failure, it falls back once to `GET /api/releases/{id}/stream-proxy?track_index={idx}`
-- [ ] On final failure (including `429`), the player displays an inline error banner with retry and skip-next actions and never enters an infinite retry loop
-- [ ] A Node.js behavior harness verifies the playback fallback state machine across healthy direct, refresh-recovered, proxy-fallback, and hard-failure paths
+- [x] `/m` uses a single **Studio dark theme** matching desktop Bandcamp Hub (no light-mode toggle)
+- [x] `/m` defaults to the **Weekly** tab filtered to unlistened **Releases**, anchored on the latest **ISO Week** with unlistened items (or displays a clear all-caught-up state with a quick toggle to show **Listened** **Releases**)
+- [x] **Weekly** **Release** cards default to collapsed compact rows and expand inline track rows on tap or when becoming the **Active Release**
+- [x] **Weekly** tab displays artwork, title, artist, **Release Date**, **Release Source** badge, and playable **Track** count; inline **Track** rows display concise read-only **Base BPM** and `K1` when analyzed (`未分析` otherwise); **Degraded Releases** show a direct external Bandcamp link instead of a broken play button
+- [x] **Playlists** tab lists `全部收藏`, **Uncategorized Playlist**, and custom **Playlists** in desktop order with playable **Track** counts and opens each **Playlist** as an ordered playable queue
+- [x] Playback attempts direct Bandcamp CDN `stream_url` first with zero refresh or proxy requests on healthy streams
+- [x] On direct playback failure, the player calls `POST /api/releases/{id}/refresh-stream` once, updates in-memory URLs for that **Release**, and retries direct CDN playback; on second failure, it falls back once to `GET /api/releases/{id}/stream-proxy?track_index={idx}`
+- [x] On final failure (including `429`), the player displays an inline error banner with retry and skip-next actions and never enters an infinite retry loop
+- [x] A Node.js behavior harness verifies the playback fallback state machine across healthy direct, refresh-recovered, proxy-fallback, and hard-failure paths

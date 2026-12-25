@@ -34,6 +34,11 @@
 - **三頻段波形升級為 `v3` 全曲共用正規化與不相交分層色帶**：改以低＋中＋高總能量之全曲 P98 為共用基準（`0.65 × RMS + 0.35 × Peak`、`gamma = 1.0`、最大餘數法整數分配），並於 **Floating Deck** 主波形與 **Release List View** 迷你波形採紅 → 綠 → 青藍不相交分層色帶繪製（避免混色、純靜音段嚴格歸零無 `0.5px` 細線）；後端對 `v >= 3` 嚴格驗證 `0..255` 整數契約；舊版 `v1`／`v2` 快取相容顯示並於播放時背景升版至 `v3`（保留鎖定 BPM／Key）。
 - **標題頭 `⭐` 一致化與標頭站內定位統一**：**Floating Deck** 曲目表收藏欄標題頭由 `＋/✓` 改為 `⭐`（與 **Release List View** 一致，按鈕維持 `+` / `✓` / `−`）；標頭藝人名稱、發行標題與黑膠封面統一改為定位回站內對應 **Active Release**，僅保留標頭 `▰` 外開 Bandcamp 發行頁面。
 
+#### 7. Mobile Companion PWA（`/m`）與 `stream-proxy` HTTP `206` Range 支援（ADR 0010）
+- **獨立 `/m` 行動聆聽介面（Studio 深色主題）**：不更動 `127.0.0.1:8000` 本機綁定與桌面 `/` 行為（僅窄螢幕顯示低調 `/m` 連結，不強制轉址），搭配 `tailscale serve` 私人 HTTPS 即可於手機瀏覽器開啟與加入主畫面（app-shell-only Service Worker，不快取 `/api/` 與外部音訊）。
+- **直連 CDN＋彈性備援與 HTTP `206` Byte-Range Proxy**：優先直連 Bandcamp CDN，失敗時自動單次呼叫 `refresh-stream` 重試直連，再失敗時 fallback 至支援真正 HTTP `206 Partial Content` / `416` 的 `stream-proxy`（相容 iOS Safari 拖拉進度條與鎖屏播放）；`Proxy 備援中` 膠囊僅在備援或錯誤時顯示。
+- **Weekly／Playlists、鎖屏控制、SoundCloud 風格三頻 RGB 波形與雙端共同分析**：支援收合式 **Weekly** 卡片、有序 **Playlists** 佇列、事件驅動 canonical **Listened** 自動晉升、Media Session 鎖屏控制、**Bottom Sheet** 單手收藏指派（遵守 `未分類` 互斥不變量）、黑膠展開式 **Now Playing**、三頻 RGB 鏡像能量柱狀波形（未分析顯示平坦細條、不放 `Energy %` 數字膠囊），並共用既有 `audio_analyzer_worker.js` 於前景不阻塞自動分析寫回資料庫（含長曲與背景防護＋手動分析/重試鍵）。
+
 ---
 
 ## [v3.2.0] - Studio Edition - 2026-12

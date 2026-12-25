@@ -169,3 +169,21 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 3. 重新雙擊 **`start_hub.bat`**（Windows）或 **`start_hub.command`**（macOS）：
    - 啟動腳本會自動執行 `pip install -r requirements.txt` 補齊新版相依套件。
    - 程式啟動時會自動完成 SQLite 資料庫欄位補齊與 ADR 0005 收藏平滑遷移，無需手動複製任何檔案。
+
+---
+
+## 4. 選用：啟用手機外出聆聽（Mobile Companion `/m` · Tailscale Serve）
+
+依 **ADR 0010**，Bandcamp Hub 繼續維持 `127.0.0.1:8000` 本機綁定（**不開放區網或公網**，也不提供 App Store / Google Play 上架或系統開機自啟腳本）。若想在外面用手機聆聽，只需完成以下一次性設定：
+
+1. **電腦端安裝並登入 Tailscale**，確認本機 Bandcamp Hub 已啟動於 `http://127.0.0.1:8000`。
+2. **設定一次性私人 HTTPS 轉發**：
+   ```bash
+   tailscale serve --bg http://127.0.0.1:8000
+   ```
+   *(執行後會顯示您的專屬私有網址 `https://<主機名>.ts.net`；僅您自己的 Tailscale 裝置可連線。)*
+3. **手機端安裝 Tailscale App 並登入同一帳號**，打開瀏覽器前往 `https://<主機名>.ts.net/m`：
+   - **Android Chrome**：點擊右上角選單 → **「安裝應用程式」**／**「加到主畫面」**。
+   - **iPhone（建議用 Safari）**：點擊分享按鈕 → **「加入主畫面」**（鎖屏與背景播放支援最完整）。
+4. **外出防休眠提醒**：請保持家裡電腦開機不進入休眠，並確認 Bandcamp Hub 終端機仍在執行。
+5. **版本更新辨識**：每次於電腦端更新並重啟 Bandcamp Hub 後，手機重開或下拉重整 `/m` 即可取得最新版，可從頂部版本標籤（例如 `v3.3.0`）確認是否已同步更新。

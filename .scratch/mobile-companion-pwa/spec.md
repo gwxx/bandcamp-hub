@@ -1,6 +1,6 @@
 # Spec: Mobile Companion PWA via Tailscale Serve
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 

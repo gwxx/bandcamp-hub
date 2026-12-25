@@ -5,11 +5,11 @@ Make outdoor lock-screen listening reliable and keep audition state consistent w
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] A playable **Track** marks complete when reaching natural `ended`, `>= 80%` progress, or `>= 30s` accumulated unpaused playback, tracked strictly via audio events without counting paused duration or relying on `setInterval` timers
-- [ ] Once every playable **Track** in the **Active Release** is complete, the player persists **Listened** (`PATCH /api/releases/{id}/listened`) automatically and updates visible state immediately
-- [ ] Each **Release** provides a manual **Listened** toggle that persists cleanly to the database
-- [ ] Continuous playback advances automatically to the next playable **Track** (and next playable **Release** in **Weekly** mode, or next playable row in **Playlist** mode), skipping **Degraded Releases** and unplayable rows
-- [ ] Media Session metadata (`title`, `artist`, `album`, `artwork`), position state (when supported), and transport handlers (`play`, `pause`, `previoustrack`, `nexttrack`, `seekto`) update on **Track** transitions and lock-screen interaction
-- [ ] Node.js behavior harness tests verify canonical completion thresholds, paused-time exclusion, multi-track **Listened** auto-promotion, **Weekly** and **Playlist** queue progression, and Media Session wiring
+- [x] A playable **Track** marks complete when reaching natural `ended`, `>= 80%` progress, or `>= 30s` accumulated unpaused playback, tracked strictly via audio events without counting paused duration or relying on `setInterval` timers
+- [x] Once every playable **Track** in the **Active Release** is complete, the player persists **Listened** (`PATCH /api/releases/{id}/listened`) automatically and updates visible state immediately
+- [x] Each **Release** provides a manual **Listened** toggle that persists cleanly to the database
+- [x] Continuous playback advances automatically to the next playable **Track** (and next playable **Release** in **Weekly** mode, or next playable row in **Playlist** mode), skipping **Degraded Releases** and unplayable rows
+- [x] Media Session metadata (`title`, `artist`, `album`, `artwork`), position state (when supported), and transport handlers (`play`, `pause`, `previoustrack`, `nexttrack`, `seekto`) update on **Track** transitions and lock-screen interaction
+- [x] Node.js behavior harness tests verify canonical completion thresholds, paused-time exclusion, multi-track **Listened** auto-promotion, **Weekly** and **Playlist** queue progression, and Media Session wiring

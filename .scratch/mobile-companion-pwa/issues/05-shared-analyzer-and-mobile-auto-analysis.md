@@ -5,12 +5,12 @@ Allow **Mobile Companion** (`/m`) to jointly accelerate **Evergreen Vault** anal
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Existing Web Audio dual-band BPM, **Dual Key**, and 3-band waveform analysis logic lives in a single shared static JS module imported by both desktop `/` and mobile `/m` with zero duplicated DSP code
-- [ ] Desktop `/` analysis behavior and existing analysis/UI regression tests remain unchanged and green
-- [ ] Playing an unanalyzed **Track** in `/m` while `document.visibilityState === "visible"` triggers non-blocking background analysis via `GET /api/releases/{id}/stream-proxy?track_index={idx}` and never delays or interrupts `<audio>` playback
-- [ ] Mobile analysis guards against concurrent duplicate jobs, skips automatic execution when hidden/backgrounded or when a **Track** exceeds a safe duration ceiling, and exposes a manual analyze/retry button on **Now Playing**
-- [ ] Successful analysis persists to `PATCH /api/releases/{id}/tracks/{idx}/analysis` and updates the in-memory **Track**'s **Base BPM**, `K1`, and SoundCloud-style 3-band RGB waveform immediately across `/m` views
-- [ ] Failed analysis (e.g., decode error, `429`, network drop) leaves playback healthy, keeps the flat progress bar, and surfaces a concise retryable status on **Now Playing**
-- [ ] Node.js behavior harness tests verify non-blocking scheduling, duplicate-job suppression, visibility/duration guards, successful persistence + UI state update, and graceful error handling; repo hygiene and full suite pass
+- [x] Existing Web Audio dual-band BPM, **Dual Key**, and 3-band waveform analysis logic lives in a single shared static JS module imported by both desktop `/` and mobile `/m` with zero duplicated DSP code
+- [x] Desktop `/` analysis behavior and existing analysis/UI regression tests remain unchanged and green
+- [x] Playing an unanalyzed **Track** in `/m` while `document.visibilityState === "visible"` triggers non-blocking background analysis via `GET /api/releases/{id}/stream-proxy?track_index={idx}` and never delays or interrupts `<audio>` playback
+- [x] Mobile analysis guards against concurrent duplicate jobs, skips automatic execution when hidden/backgrounded or when a **Track** exceeds a safe duration ceiling, and exposes a manual analyze/retry button on **Now Playing**
+- [x] Successful analysis persists to `PATCH /api/releases/{id}/tracks/{idx}/analysis` and updates the in-memory **Track**'s **Base BPM**, `K1`, and SoundCloud-style 3-band RGB waveform immediately across `/m` views
+- [x] Failed analysis (e.g., decode error, `429`, network drop) leaves playback healthy, keeps the flat progress bar, and surfaces a concise retryable status on **Now Playing**
+- [x] Node.js behavior harness tests verify non-blocking scheduling, duplicate-job suppression, visibility/duration guards, successful persistence + UI state update, and graceful error handling; repo hygiene and full suite pass
