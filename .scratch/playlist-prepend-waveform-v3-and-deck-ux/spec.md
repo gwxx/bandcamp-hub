@@ -1,6 +1,6 @@
 # Spec: 新建播放清單置頂排序、三頻段堆疊波形 v3 與 Floating Deck 標頭精修
 
-Status: ready-for-agent
+Status: resolved
 
 ## Problem Statement
 
@@ -116,7 +116,6 @@ Status: ready-for-agent
 
 ## Further Notes
 
-- **目前實作狀態**：本規格所涵蓋的四項核心調整、使用者文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md`、`#help-modal`）、code review 修正與 retro 護欄皆已完成並提交至 `main`（`4012b75`、`35c3e09`、`64334e8`、`1335124`，共 `214/214` 測試與 repo hygiene 檢查全數通過）。
-- **待人工驗收項目（Ticket 04）**：
-  - 於瀏覽器實際開啟並播放參考發行 `https://beatspace-parabola.bandcamp.com/album/powerful-speakers`，確認 `v3` 分層堆疊波形於深／淺主題與 Bandcamp Desk 的能量起伏視覺對比符合預期。
+- **目前實作狀態**：本規格所涵蓋的四項核心調整、使用者文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md`、`#help-modal`）、code review 修正與 retro 護欄皆已完成並提交至 `main`（`4012b75`、`35c3e09`、`64334e8`、`1335124`、`2924d1a`，共 `214/214` 測試與 repo hygiene 檢查全數通過）。
+- **驗收狀態**：票卡 `01–04` 皆已結案（`resolved`）；票卡 `04` 已於 `2026-12-26` 由使用者暫時驗收通過，待後續有波形視覺或 BPM 新想法時再另行討論。
 - **ADR 狀態**：本次修改完全相容於 [ADR-0005](../../docs/adr/0005-track-level-starring-and-selective-listened-promotion.md)、[ADR-0008](../../docs/adr/0008-unified-curation-toggle-and-uncategorized-playlist.md) 與 [ADR-0009](../../docs/adr/0009-popover-first-curation-and-release-batch-assignment.md)，無需新增或廢止 ADR。
