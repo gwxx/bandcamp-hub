@@ -52,7 +52,26 @@
     // Misc
     isLoading: false,
     lastRefreshVisibleTs: 0,
+    toastTimer: null,
   };
+
+  function showToast(message, { isError = false, durationMs = 1800, persist = false } = {}) {
+    const toast = el('m-toast');
+    if (!toast) return;
+    if (state.toastTimer) {
+      clearTimeout(state.toastTimer);
+      state.toastTimer = null;
+    }
+    toast.textContent = message;
+    toast.classList.toggle('is-error', Boolean(isError));
+    toast.classList.remove('hidden');
+    if (!persist && durationMs > 0) {
+      state.toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+        state.toastTimer = null;
+      }, durationMs);
+    }
+  }
 
   function esc(str) {
     return String(str == null ? '' : str)
@@ -187,11 +206,18 @@
     if (!silent) renderPlaylists();
   }
 
-  async function refreshActiveTab() {
-    if (state.isLoading || state.listenedInFlight.size > 0 || state.curationInFlight > 0) return;
+  async function refreshActiveTab({ userInitiated = false } = {}) {
+    if (state.isLoading || state.listenedInFlight.size > 0 || state.curationInFlight > 0) {
+      if (userInitiated) showToast('操作處理中，請稍候…');
+      return;
+    }
     state.isLoading = true;
     const btn = el('m-refresh-btn');
-    if (btn) btn.style.opacity = '0.5';
+    if (btn) {
+      btn.classList.add('is-spinning');
+      btn.disabled = true;
+    }
+    if (userInitiated) showToast('更新中…', { persist: true });
     try {
       if (state.tab === 'weekly') {
         await loadWeekly({ preserveWeek: true });
@@ -200,11 +226,16 @@
       }
       renderMiniPlayer();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      showToast('已更新');
     } catch (_err) {
       // Keep existing UI state on transient offline/network errors.
+      showToast('更新失敗，請稍後再試', { isError: true, durationMs: 2400 });
     } finally {
       state.isLoading = false;
-      if (btn) btn.style.opacity = '1';
+      if (btn) {
+        btn.classList.remove('is-spinning');
+        btn.disabled = false;
+      }
     }
   }
 
@@ -704,7 +735,9 @@
       updateReleaseListenedInState(rid, nextVal);
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      showToast(nextVal ? '已標記已聽' : '已標記未聽');
     } catch (_e) {
+      showToast('更新已聽狀態失敗', { isError: true });
     } finally {
       state.listenedInFlight.delete(rid);
     }
@@ -780,7 +813,9 @@
       await loadPlaylists({ refreshActiveDetail: state.tab === 'playlists' });
       if (state.tab === 'weekly') renderWeekly();
       if (!el('m-now-playing').classList.contains('hidden')) renderNowPlaying();
+      showToast(unstar ? '已取消收藏' : '已更新播放清單');
     } catch (_e) {
+      showToast('更新播放清單失敗', { isError: true });
     } finally {
       state.curationInFlight = Math.max(0, state.curationInFlight - 1);
     }
@@ -1017,9 +1052,12 @@
   // Top Header & Tabs
   el('m-toggle-listened').addEventListener('click', () => {
     state.showListened = !state.showListened;
-    loadWeekly({ preserveWeek: true }).catch(() => {});
+    showToast('切換中…', { persist: true });
+    loadWeekly({ preserveWeek: true })
+      .then(() => showToast(state.showListened ? '已顯示已聽發行' : '僅顯示未聽發行'))
+      .catch(() => showToast('更新失敗，請稍後再試', { isError: true }));
   });
-  el('m-refresh-btn').addEventListener('click', () => refreshActiveTab());
+  el('m-refresh-btn').addEventListener('click', () => refreshActiveTab({ userInitiated: true }));
 
   function switchTab(tab) {
     state.tab = tab;
@@ -1029,8 +1067,8 @@
     el('m-playlists-view').classList.toggle('hidden', tab !== 'playlists');
     el('m-toggle-listened').classList.toggle('hidden', tab !== 'weekly');
     el('m-header-title').textContent = tab === 'weekly' ? 'Weekly Digest' : 'Playlists';
-    if (tab === 'playlists' && state.playlists.length === 0) {
-      loadPlaylists().catch(() => {});
+    if (tab === 'playlists') {
+      loadPlaylists({ refreshActiveDetail: true }).catch(() => {});
     }
   }
   el('m-tab-weekly').addEventListener('click', () => switchTab('weekly'));

@@ -260,6 +260,10 @@ console.log(JSON.stringify({ okAuto, skipHidden, skipLong, skipDup, skipDone, al
         self.assertIn("Range: 'bytes=0-0'", src)
         # Playlists queue displays 未分析 badge consistently with Weekly
         self.assertGreaterEqual(src.count("未分析"), 2)
+        # Refresh and mutations show lightweight toast & spinning feedback
+        self.assertIn("is-spinning", src)
+        self.assertIn("showToast('更新中…'", src)
+        self.assertIn("showToast('已更新')", src)
 
 
 if __name__ == "__main__":
