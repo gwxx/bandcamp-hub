@@ -23,6 +23,15 @@ from app.services.scraper_service import scrape_bandcamp_metadata
 
 SYNC_LOCK = asyncio.Lock()
 
+
+def _is_missing_schema_error(exc: sqlite3.OperationalError) -> bool:
+    msg = str(exc).lower()
+    return (
+        "no such column" in msg
+        or "no such table" in msg
+        or "has no column named" in msg
+    )
+
 def fetch_messages_paginated(service, query: str, max_cap: int = 200) -> list[dict]:
     all_messages = []
     page_token = None
@@ -100,24 +109,17 @@ async def run_sync_pipeline(
             query = 'from:(Bandcamp OR "noreply@bandcamp.com") ("New Release" OR "released" OR "out now" OR "pre-order") -merch -"t-shirt" -receipt -purchased -community -ticket -campaign'
             watermark = None
             if not force_rescan:
+                watermark_read_sql = "SELECT last_successful_sync FROM sync_watermark WHERE id = 1;"
                 try:
                     with get_db_connection() as conn:
-                        cur = conn.cursor()
-                        cur.execute("SELECT last_successful_sync FROM sync_watermark WHERE id = 1;")
-                        row = cur.fetchone()
-                        watermark = normalize_sync_watermark(row[0]) if row else None
-                except sqlite3.OperationalError:
-                    try:
-                        with get_db_connection() as conn:
+                        try:
+                            row = conn.execute(watermark_read_sql).fetchone()
+                        except sqlite3.OperationalError as op_err:
+                            if not _is_missing_schema_error(op_err):
+                                raise
                             ensure_sync_watermark_schema(conn)
-                            cur = conn.cursor()
-                            cur.execute("SELECT last_successful_sync FROM sync_watermark WHERE id = 1;")
-                            row = cur.fetchone()
-                            watermark = normalize_sync_watermark(row[0]) if row else None
-                    except sqlite3.Error as db_err:
-                        logger.error(f"Sync Watermark 讀取異常，退回 30 天查詢視窗: {db_err}")
-                        warning_codes.append("sync_watermark_error")
-                        warnings.append(f"同步水位線讀取失敗（已退回 30 天視窗）: {db_err}")
+                            row = conn.execute(watermark_read_sql).fetchone()
+                        watermark = normalize_sync_watermark(row[0]) if row else None
                 except sqlite3.Error as db_err:
                     logger.error(f"Sync Watermark 讀取異常，退回 30 天查詢視窗: {db_err}")
                     warning_codes.append("sync_watermark_error")
@@ -212,7 +214,9 @@ async def run_sync_pipeline(
                         try:
                             conn.execute(watermark_sql, (new_watermark, now_iso))
                             conn.commit()
-                        except sqlite3.OperationalError:
+                        except sqlite3.OperationalError as op_err:
+                            if not _is_missing_schema_error(op_err):
+                                raise
                             ensure_sync_watermark_schema(conn)
                             conn.execute(watermark_sql, (new_watermark, now_iso))
                             conn.commit()

@@ -612,6 +612,48 @@ class TestSyncPipeline(unittest.TestCase):
             except Exception:
                 pass
 
+    def test_watermark_read_failure_falls_back_to_30d_and_does_not_abort_or_revoke_auth(self):
+        """Non-schema SQLite error on watermark read logs dedicated error, emits sync_watermark_error, falls back to newer_than:30d, and skips schema migration retry."""
+        import asyncio
+        import json
+        import sqlite3
+        from unittest.mock import patch
+        from app.services.sync_pipeline import run_sync_pipeline
+
+        mock_conn = MagicMock()
+        mock_conn.execute.side_effect = sqlite3.OperationalError("database is locked (401)")
+        captured_queries: list[str] = []
+
+        async def _run():
+            evts = []
+            with patch("app.services.sync_pipeline.build_gmail_service", return_value=MagicMock()), \
+                 patch("app.services.bandcamp_auth_service.load_bandcamp_session", return_value=None), \
+                 patch("app.services.sync_pipeline.disconnect_account") as mock_disconnect, \
+                 patch("app.services.sync_pipeline.ensure_sync_watermark_schema") as mock_migrate, \
+                 patch("app.services.sync_pipeline.logger") as mock_logger, \
+                 patch("app.services.sync_pipeline.get_db_connection") as mock_get_db, \
+                 patch("app.services.sync_pipeline.fetch_messages_paginated", side_effect=lambda _s, q, _c: (captured_queries.append(q) or [])):
+                mock_get_db.return_value.__enter__.return_value = mock_conn
+                async for raw in run_sync_pipeline(force_rescan=False, limit=10):
+                    if raw.startswith("data: "):
+                        evts.append(json.loads(raw[6:].strip()))
+            return evts, mock_disconnect, mock_migrate, mock_logger
+
+        events, mock_disconnect, mock_migrate, mock_logger = asyncio.run(_run())
+
+        mock_disconnect.assert_not_called()
+        mock_migrate.assert_not_called()
+        self.assertEqual(len(captured_queries), 1)
+        self.assertIn("newer_than:30d", captured_queries[0])
+        self.assertNotIn("after:", captured_queries[0])
+
+        logged_errors = [str(c.args[0]) for c in mock_logger.error.call_args_list if c.args]
+        self.assertTrue(any("Sync Watermark 讀取異常" in msg for msg in logged_errors))
+        self.assertFalse(any("Gmail API 查詢異常" in msg for msg in logged_errors))
+
+        complete_evt = next(e for e in events if e.get("status") == "complete")
+        self.assertIn("sync_watermark_error", complete_evt["warning_codes"])
+
     from contextlib import contextmanager
     @contextmanager
     def _mock_sync_pipeline(self, messages=None):
