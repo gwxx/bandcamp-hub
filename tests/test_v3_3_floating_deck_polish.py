@@ -12,7 +12,7 @@ import app.database as database
 import app.main as main_module
 from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_httpx_client_factory
 
-WF_V2 = {
+WF_V3 = {
     "v": 3,
     "bins": 16,
     "low": [0.4, 0.7, 0.5, 0.8] * 4,
@@ -74,7 +74,7 @@ class TestV33FloatingDeckPolish(unittest.TestCase):
                 "key1_confidence": "high",
                 "key2": "12A",
                 "key_locked": True,
-                "waveform": WF_V2,
+                "waveform": WF_V3,
                 "analysis_status": "complete",
             },
             {
@@ -236,7 +236,7 @@ class TestV33FloatingDeckPolish(unittest.TestCase):
                     "bpm_confidence": "high",
                     "key1": "7A",
                     "key1_confidence": "high",
-                    "waveform": WF_V2,
+                    "waveform": WF_V3,
                     "analysis_status": "complete",
                 },
             },

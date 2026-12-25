@@ -121,24 +121,6 @@
         return y;
     }
 
-    function normalizeBandEnvelopeP98(rawArr, outArr, noiseFloor = 0.004, gateThreshold = 0.001, gamma = 0.65) {
-        const len = rawArr.length;
-        if (len === 0) return;
-        const sorted = Float32Array.from(rawArr);
-        sorted.sort();
-        const p98Idx = Math.min(len - 1, Math.floor(0.98 * (len - 1)));
-        const ref = Math.max(sorted[p98Idx] || 0, noiseFloor);
-        for (let b = 0; b < len; b++) {
-            const v = rawArr[b];
-            if (v <= gateThreshold) {
-                outArr[b] = 0;
-                continue;
-            }
-            const ratio = Math.max(0, Math.min(1, v / ref));
-            outArr[b] = Math.max(0, Math.min(255, Math.round(Math.pow(ratio, gamma) * 255)));
-        }
-    }
-
     function normalizeStackedBandsGlobalP98(rawLow, rawMid, rawHigh, lowOut, midOut, highOut, noiseFloor = 0.004, gateThreshold = 0.001, gamma = 1.0) {
         const len = rawLow.length;
         if (len === 0) return;
@@ -159,10 +141,28 @@
                 continue;
             }
             const ratio = Math.max(0, Math.min(1, sum / ref));
-            const totalScaled = Math.pow(ratio, gamma) * 255;
-            lowOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawLow[b] / sum))));
-            midOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawMid[b] / sum))));
-            highOut[b] = Math.max(0, Math.min(255, Math.round(totalScaled * (rawHigh[b] / sum))));
+            const totalInt = Math.max(0, Math.min(255, Math.round(Math.pow(ratio, gamma) * 255)));
+            const lExact = totalInt * (rawLow[b] / sum);
+            const mExact = totalInt * (rawMid[b] / sum);
+            const hExact = totalInt * (rawHigh[b] / sum);
+            let lInt = Math.floor(lExact);
+            let mInt = Math.floor(mExact);
+            let hInt = Math.floor(hExact);
+            let rem = totalInt - (lInt + mInt + hInt);
+            const fracs = [
+                { idx: 0, f: lExact - lInt },
+                { idx: 1, f: mExact - mInt },
+                { idx: 2, f: hExact - hInt }
+            ].sort((a, b2) => b2.f - a.f);
+            for (let k = 0; k < rem; k++) {
+                const target = fracs[k % 3].idx;
+                if (target === 0) lInt++;
+                else if (target === 1) mInt++;
+                else hInt++;
+            }
+            lowOut[b] = lInt;
+            midOut[b] = mInt;
+            highOut[b] = hInt;
         }
     }
 

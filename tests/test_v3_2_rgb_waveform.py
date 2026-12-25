@@ -110,10 +110,12 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
                 silentLow: avgSlice(wf.low, silentStart, silentEnd),
                 silentMid: avgSlice(wf.mid, silentStart, silentEnd),
                 silentHigh: avgSlice(wf.high, silentStart, silentEnd),
+                maxSum: Math.max(...wf.low.map((v, i) => v + wf.mid[i] + wf.high[i])),
             }));
         """)
         self.assertEqual(res["v"], 3)
         self.assertEqual(res["buckets"], 256)
+        self.assertLessEqual(res["maxSum"], 255)
         self.assertGreater(res["introLow"], 100)
         # In v3 global stacked energy normalization:
         #   intro (bass + mid + high) has higher total energy than bassless breakdown (mid + high only)
@@ -237,6 +239,67 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
                 self.assertIn("244, 63, 94", joined)   # Red (Low)
                 self.assertIn("34, 197, 94", joined)   # Green (Mid)
                 self.assertIn("56, 189, 248", joined)  # Cyan/Blue (High)
+            finally:
+                session.close()
+
+    def test_v2_waveform_auto_upgrades_to_v3_preserving_locks(self):
+        v2_wf = {"v": 2, "low": [180] * 256, "mid": [140] * 256, "high": [100] * 256}
+        rel_id = self._seed_release(
+            title="LegacyV2",
+            tracks=[{
+                "track_num": 1,
+                "title": "LegacyV2",
+                "stream_url": "https://t4.bcbits.com/stream/legacyv2",
+                "duration": 300,
+                "bpm": 145,
+                "bpm_locked": True,
+                "bpm_confidence": "high",
+                "key1": "8A",
+                "key_locked": True,
+                "key1_confidence": "high",
+                "waveform": v2_wf,
+                "analysis_status": "complete",
+            }]
+        )
+        with patch("app.routers.api._refresh_release_stream_preserving_cache", return_value=None), \
+             patch("app.routers.api.httpx.AsyncClient") as mock_http:
+            class _Resp:
+                status_code = 200
+                headers = {"content-type": "audio/mpeg"}
+                async def __aenter__(self): return self
+                async def __aexit__(self, *a): return False
+                async def aiter_bytes(self, chunk_size=65536):
+                    yield b"ID3fakeaudio"
+            class _Client:
+                def __init__(self, *a, **kw): pass
+                async def __aenter__(self): return self
+                async def __aexit__(self, *a): return False
+                def stream(self, *a, **kw): return _Resp()
+            mock_http.return_value = _Client()
+
+            session = DeckHarnessSession(
+                self.client,
+                mock_worker_config={
+                    "defaultResult": {
+                        "bpm": 73,
+                        "bpm_confidence": "low",
+                        "key1": "5B",
+                        "key1_confidence": "low",
+                        "waveform": {"v": 3, "low": [100] * 256, "mid": [65] * 256, "high": [35] * 256},
+                        "analysis_status": "complete",
+                        "analysis_error": None,
+                    }
+                },
+            )
+            try:
+                session.act("click_card", releaseId=rel_id)
+                resp = self.client.get("/api/releases?filter=all")
+                tr = resp.json()["weeks"][0]["releases"][0]["tracks"][0]
+                self.assertEqual(tr["waveform"].get("v"), 3)
+                self.assertEqual(tr["bpm"], 145)
+                self.assertTrue(tr["bpm_locked"])
+                self.assertEqual(tr["key1"], "8A")
+                self.assertTrue(tr["key_locked"])
             finally:
                 session.close()
 

@@ -32,7 +32,7 @@
 #### 6. 播放清單新建置頂、三頻段堆疊波形 `v3` 與 Floating Deck 標頭精修
 - **新建自訂 Playlist 自動置頂**：`POST /api/playlists` 於單一交易內將既有自訂清單順位 `+1` 並將新清單插入 `position = 0`（緊接系統預設「未分類」正下方），同步反映於側邊欄、窄螢幕切換列、Floating Popover 與 **Starred Export** 選單。
 - **三頻段波形升級為 `v3` 全曲共用正規化與累積堆疊**：改以低＋中＋高總能量之全曲 P98 為共用基準（`0.65 × RMS + 0.35 × Peak`、`gamma = 1.0`），並於 **Floating Deck** 主波形與 **Release List View** 迷你波形採紅 → 綠 → 青藍累積堆疊繪製，清晰呈現前奏、breakdown 與 drop 能量起伏；舊版 `v1`／`v2` 快取相容顯示並於播放時背景升版至 `v3`（保留鎖定 BPM／Key）。
-- **標題頭 `⭐` 一致化與標頭站內定位統一**：**Floating Deck** 曲目表收藏欄標題頭由 `＋/✓` 改為 `⭐`（與 **Release List View** 一致，按鈕維持 `+` / `✓` / `−`）；標頭藝人名稱、發行標題與黑膠封面統一改為定位回站內對應 **Active Release**，僅保留標頭 `▰` 外開 Bandcamp 專輯頁面。
+- **標題頭 `⭐` 一致化與標頭站內定位統一**：**Floating Deck** 曲目表收藏欄標題頭由 `＋/✓` 改為 `⭐`（與 **Release List View** 一致，按鈕維持 `+` / `✓` / `−`）；標頭藝人名稱、發行標題與黑膠封面統一改為定位回站內對應 **Active Release**，僅保留標頭 `▰` 外開 Bandcamp 發行頁面。
 
 ---
 

@@ -1116,7 +1116,7 @@
             <div class="border-t border-studio-border pt-3 space-y-1.5 text-[11px] font-mono text-zinc-400">
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">三頻段 RGB 波形</span>
-                    <span class="text-zinc-200">低頻=紅 · 中頻=綠 · 高頻=青藍（累積堆疊）</span>
+                    <span class="text-zinc-200">低頻=紅 · 中頻=綠 · 高頻=青藍（v3 累積堆疊，舊快取自動升版）</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">Deck 標頭導向</span>
@@ -1124,7 +1124,7 @@
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">單曲收藏與清單</span>
-                    <span class="text-zinc-200">左鍵 ＋/✓ 開啟清單浮動視窗（Deck 標頭為整張發行批次）</span>
+                    <span class="text-zinc-200">⭐ 欄左鍵 ＋/✓ 開啟清單浮動視窗（新建清單置頂於未分類下方）</span>
                 </div>
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-zinc-500">分析完整度</span>
@@ -3011,7 +3011,7 @@
                 }
                 return out;
             }
-            // Legacy v1 render-time per-band peak compensation before background v2 upgrade finishes
+            // Legacy v1 render-time per-band peak compensation before background v3 upgrade finishes
             let bandMax = 0;
             for (let i = 0; i < count; i++) {
                 const v = Math.max(0, Math.min(255, Number(arr[i]) || 0));
@@ -3049,6 +3049,53 @@
             const lastY = bottomY - Math.max(0.5, normVals[count - 1] * maxH);
             ctx.lineTo(cssW, lastY);
             ctx.lineTo(cssW, bottomY);
+            ctx.closePath();
+            ctx.fillStyle = fillStyle;
+            ctx.fill();
+        }
+
+        function fillStackedRgbBandRibbon(ctx, baseVals, topVals, cssW, bottomY, maxH, fillStyle) {
+            const count = topVals.length;
+            if (count === 0) return;
+            const stepX = count > 1 ? cssW / (count - 1) : cssW;
+            ctx.beginPath();
+            const firstTopY = bottomY - Math.max(0.5, topVals[0] * maxH);
+            ctx.moveTo(0, firstTopY);
+            for (let i = 1; i < count; i++) {
+                const prevX = (i - 1) * stepX;
+                const prevY = bottomY - Math.max(0.5, topVals[i - 1] * maxH);
+                const currX = i * stepX;
+                const currY = bottomY - Math.max(0.5, topVals[i] * maxH);
+                const midX = (prevX + currX) * 0.5;
+                const midY = (prevY + currY) * 0.5;
+                if (typeof ctx.quadraticCurveTo === 'function') {
+                    ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+                } else {
+                    ctx.lineTo(currX, currY);
+                }
+            }
+            ctx.lineTo(cssW, bottomY - Math.max(0.5, topVals[count - 1] * maxH));
+            if (!baseVals) {
+                ctx.lineTo(cssW, bottomY);
+                ctx.lineTo(0, bottomY);
+            } else {
+                const lastBaseY = bottomY - Math.max(0, baseVals[count - 1] * maxH);
+                ctx.lineTo(cssW, lastBaseY);
+                for (let i = count - 2; i >= 0; i--) {
+                    const prevX = (i + 1) * stepX;
+                    const prevY = bottomY - Math.max(0, baseVals[i + 1] * maxH);
+                    const currX = i * stepX;
+                    const currY = bottomY - Math.max(0, baseVals[i] * maxH);
+                    const midX = (prevX + currX) * 0.5;
+                    const midY = (prevY + currY) * 0.5;
+                    if (typeof ctx.quadraticCurveTo === 'function') {
+                        ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+                    } else {
+                        ctx.lineTo(currX, currY);
+                    }
+                }
+                ctx.lineTo(0, bottomY - Math.max(0, baseVals[0] * maxH));
+            }
             ctx.closePath();
             ctx.fillStyle = fillStyle;
             ctx.fill();
@@ -3138,11 +3185,11 @@
                     ctx.clip();
                 }
                 if (isV3) {
-                    // Cumulative stacked 3-band energy view:
-                    //   Low (red/coral) base -> Mid (emerald/green) middle -> High (cyan/blue) top
-                    fillSmoothRgbBandArea(ctx, stackedTotal, cssW, bottomY, maxH, colors.high);
-                    fillSmoothRgbBandArea(ctx, stackedMid, cssW, bottomY, maxH, colors.mid);
-                    fillSmoothRgbBandArea(ctx, normLow, cssW, bottomY, maxH, colors.low);
+                    // Disjoint cumulative stacked 3-band ribbons (no muddy translucent overlap):
+                    //   Low [0..low] (red/coral) -> Mid [low..low+mid] (emerald/green) -> High [low+mid..total] (cyan/blue)
+                    fillStackedRgbBandRibbon(ctx, stackedMid, stackedTotal, cssW, bottomY, maxH, colors.high);
+                    fillStackedRgbBandRibbon(ctx, normLow, stackedMid, cssW, bottomY, maxH, colors.mid);
+                    fillStackedRgbBandRibbon(ctx, null, normLow, cssW, bottomY, maxH, colors.low);
                 } else {
                     // Legacy v1/v2 bottom-aligned overlapping render before upgrade to v3 finishes
                     fillSmoothRgbBandArea(ctx, normHigh, cssW, bottomY, maxH, colors.high);

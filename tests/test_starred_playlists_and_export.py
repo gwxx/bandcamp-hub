@@ -739,6 +739,7 @@ class TestStarredPlaylistNavViewReorderAndFilter(unittest.TestCase):
             self.assertFalse(st["viewModeSwitcherVisible"])
             self.assertFalse(st["timelineWeeksVisible"])
             self.assertEqual([p["id"] for p in st["sidebarPlaylistItems"]], [uncat_id, p_main["id"], p_empty["id"]])
+            self.assertEqual([p["id"] for p in st["mobilePlaylistItems"]], [uncat_id, p_main["id"], p_empty["id"]])
             self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["sidebarPlaylistItems"]))
             self.assertTrue(all(not p["hasRenameBtn"] and not p["hasDeleteBtn"] for p in st["mobilePlaylistItems"]))
 
