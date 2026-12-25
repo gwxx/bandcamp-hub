@@ -2,6 +2,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+APP_TITLE = "Bandcamp-Hub"
 APP_VERSION = "3.3.0"
 
 BASE_DIR = Path(__file__).resolve().parent.parent

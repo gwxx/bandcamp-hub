@@ -39,6 +39,10 @@
 - **直連 CDN＋彈性備援與 HTTP `206` Byte-Range Proxy**：優先直連 Bandcamp CDN，失敗時自動單次呼叫 `refresh-stream` 重試直連，再失敗時 fallback 至支援真正 HTTP `206 Partial Content` / `416` 的 `stream-proxy`（相容 iOS Safari 拖拉進度條與鎖屏播放）；`Proxy 備援中` 膠囊僅在備援或錯誤時顯示。
 - **Weekly／Playlists、ISO Week 選擇器、鎖屏控制、SoundCloud 風格三頻 RGB 波形與雙端共同分析**：支援收合式 **Weekly** 卡片、點擊週次標籤開啟 **ISO Week** 選擇器 **Bottom Sheet**（顯示 `MM/DD ~ MM/DD` 日期區間、篩選張數、瀏覽他週時的播放中 `▸` 標記與每次 `+16` 週「載入更早週次」，切換週次不中斷播放且切換「顯示已聽」保留目前週次）、有序 **Playlists** 佇列、事件驅動 canonical **Listened** 自動晉升、Media Session 鎖屏控制、**Bottom Sheet** 單手收藏指派（遵守 `未分類` 互斥不變量）、黑膠展開式 **Now Playing**、三頻 RGB 鏡像能量柱狀波形（未分析顯示平坦細條、不放 `Energy %` 數字膠囊），並共用既有 `audio_analyzer_worker.js` 於前景不阻塞自動分析寫回資料庫（含長曲與背景防護＋手動分析/重試鍵）。
 
+#### 8. 雙平台啟動體驗優化（免每次 `pip` 檢查與單一實例偵測）
+- **智慧套件檢查（`run.py --ensure-deps`）**：`start_hub.bat` 與 `start_hub.command` 改以 `requirements.txt` SHA-256 雜湊戳記（`.venv/.requirements.sha256`）判斷，僅在缺少 `.venv` 或套件清單變動時安裝相依套件，移除每次啟動連網升級 `pip`，支援日常快速離線啟動；Windows 建立 `.venv` 時優先驗證並使用 `py -3`（Python 3.10+）再退回 `python`。
+- **單一實例偵測與自動重開網頁**：`run.py` 透過繞過系統 Proxy 的 `/openapi.json` 標題驗證既有 Bandcamp-Hub 實例（共用 `app.config.APP_TITLE`），避免與佔用 `8000` 之其他程式混淆；若伺服器已在執行中（包含避開其他程式而執行於 `8001–8019` 連接埠的情況），再次雙擊啟動會重新以瀏覽器開啟既有網址而不重複啟動第二個伺服器。
+
 ---
 
 ## [v3.2.0] - Studio Edition - 2026-12

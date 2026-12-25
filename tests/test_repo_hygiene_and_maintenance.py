@@ -1,4 +1,5 @@
 import sqlite3
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -122,6 +123,42 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
             self.assertGreater(info["full_lines"], 0)
             self.assertIn("diff --git", full_path.read_text(encoding="utf-8"))
             self.assertIn("tests/", export_review_diff.PROD_DIFF_PATHS)
+            for root_launcher in ("run.py", "start_hub.bat", "start_hub.command"):
+                self.assertIn(root_launcher, export_review_diff.PROD_DIFF_PATHS)
+
+    def test_export_review_diff_working_tree_includes_untracked_and_root_launchers(self):
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            out_dir = Path(td) / "out"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+            (repo / "run.py").write_text("print('v1')\n", encoding="utf-8")
+            subprocess.run(["git", "add", "run.py"], cwd=repo, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+            (repo / "run.py").write_text("print('v2')\n", encoding="utf-8")
+            (repo / "tests").mkdir()
+            (repo / "tests" / "test_new.py").write_text("assert True\n", encoding="utf-8")
+            (repo / "notes.tmp").write_text("scratch\n", encoding="utf-8")
+
+            info = export_review_diff.export_review_diffs(
+                "HEAD",
+                out_dir=out_dir,
+                repo_root=repo,
+                working_tree=True,
+            )
+            full_text = Path(info["review_diff_path"]).read_text(encoding="utf-8")
+            prod_text = Path(info["review_prod_diff_path"]).read_text(encoding="utf-8")
+
+            self.assertTrue(info["working_tree"])
+            self.assertIn("print('v2')", full_text)
+            self.assertIn("NEW UNTRACKED FILE: tests/test_new.py", full_text)
+            self.assertIn("NEW UNTRACKED FILE: notes.tmp", full_text)
+            self.assertIn("print('v2')", prod_text)
+            self.assertIn("NEW UNTRACKED FILE: tests/test_new.py", prod_text)
+            self.assertNotIn("notes.tmp", prod_text)
 
     def test_cleanup_404_shells_dry_run_and_execute_skips_fk_referenced_rows(self):
         with tempfile.TemporaryDirectory() as td:

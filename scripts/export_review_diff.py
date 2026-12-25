@@ -5,7 +5,7 @@ Writes `review.diff` (full diff with leading `--stat`) and `review_prod.diff`
 parallel read-only reviewers can inspect hunks cleanly without touching `.scratch/`.
 
 Usage:
-    python scripts/export_review_diff.py <fixed-point> [--out-dir <dir>]
+    python scripts/export_review_diff.py <fixed-point> [--working-tree] [--out-dir <dir>]
 """
 
 from __future__ import annotations
@@ -18,7 +18,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRATCH_ROOT = (REPO_ROOT / ".scratch").resolve()
-PROD_DIFF_PATHS = ("app/", "tests/", "CONTEXT.md", "docs/", "README.md", "CHANGELOG.md")
+PROD_DIFF_PATHS = (
+    "app/",
+    "tests/",
+    "CONTEXT.md",
+    "docs/",
+    "README.md",
+    "CHANGELOG.md",
+    "run.py",
+    "start_hub.bat",
+    "start_hub.command",
+)
 
 
 def _run_git(args: list[str], cwd: Path = REPO_ROOT) -> str:
@@ -36,23 +46,55 @@ def _run_git(args: list[str], cwd: Path = REPO_ROOT) -> str:
     return res.stdout
 
 
+def _matches_prod_paths(rel_posix_path: str) -> bool:
+    return any(
+        rel_posix_path.startswith(p) if p.endswith("/") else rel_posix_path == p
+        for p in PROD_DIFF_PATHS
+    )
+
+
+def _format_untracked_section(rel_paths: list[str], repo_root: Path) -> str:
+    blocks: list[str] = []
+    for rel in rel_paths:
+        target = repo_root / rel
+        if not target.is_file():
+            continue
+        raw = target.read_bytes()
+        if b"\x00" in raw:
+            blocks.append(f"=== NEW UNTRACKED BINARY FILE: {rel} ({len(raw)} bytes) ===")
+        else:
+            text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            blocks.append(f"=== NEW UNTRACKED FILE: {rel} ===\n{text}")
+    return "\n\n".join(blocks)
+
+
 def export_review_diffs(
     fixed_point: str,
     out_dir: Path | None = None,
     repo_root: Path = REPO_ROOT,
+    working_tree: bool = False,
 ) -> dict[str, object]:
-    """Export full and production-only diffs from `<fixed_point>...HEAD` outside `.scratch/`."""
+    """Export full and production-only diffs from `<fixed_point>...HEAD` (or working tree) outside `.scratch/`."""
     resolved_sha = _run_git(["rev-parse", "--verify", fixed_point], cwd=repo_root).strip()
     commits_raw = _run_git(["log", f"{fixed_point}..HEAD", "--oneline"], cwd=repo_root).strip()
     commits = [ln for ln in commits_raw.splitlines() if ln.strip()]
 
-    full_stat = _run_git(["diff", "--stat", f"{fixed_point}...HEAD"], cwd=repo_root).rstrip()
-    full_diff = _run_git(["diff", f"{fixed_point}...HEAD"], cwd=repo_root)
-    if not full_diff.strip():
-        raise ValueError(f"Diff between '{fixed_point}' ({resolved_sha[:8]}) and HEAD is empty.")
+    diff_spec = [fixed_point] if working_tree else [f"{fixed_point}...HEAD"]
+    full_stat = _run_git(["diff", "--stat", *diff_spec], cwd=repo_root).rstrip()
+    full_diff = _run_git(["diff", *diff_spec], cwd=repo_root)
 
-    prod_stat = _run_git(["diff", "--stat", f"{fixed_point}...HEAD", "--", *PROD_DIFF_PATHS], cwd=repo_root).rstrip()
-    prod_diff = _run_git(["diff", f"{fixed_point}...HEAD", "--", *PROD_DIFF_PATHS], cwd=repo_root)
+    untracked: list[str] = []
+    if working_tree:
+        untracked_raw = _run_git(["ls-files", "--others", "--exclude-standard"], cwd=repo_root).strip()
+        untracked = [ln.replace("\\", "/") for ln in untracked_raw.splitlines() if ln.strip()]
+
+    if not full_diff.strip() and not untracked:
+        scope_label = "working tree" if working_tree else "HEAD"
+        raise ValueError(f"Diff between '{fixed_point}' ({resolved_sha[:8]}) and {scope_label} is empty.")
+
+    prod_stat = _run_git(["diff", "--stat", *diff_spec, "--", *PROD_DIFF_PATHS], cwd=repo_root).rstrip()
+    prod_diff = _run_git(["diff", *diff_spec, "--", *PROD_DIFF_PATHS], cwd=repo_root)
+    prod_untracked = [p for p in untracked if _matches_prod_paths(p)]
 
     target_dir = Path(out_dir).resolve() if out_dir is not None else Path(tempfile.mkdtemp(prefix="bchub-review-"))
     scratch_root = (repo_root / ".scratch").resolve()
@@ -63,8 +105,11 @@ def export_review_diffs(
     full_path = target_dir / "review.diff"
     prod_path = target_dir / "review_prod.diff"
 
-    full_content = f"{full_stat}\n\n{full_diff}"
-    prod_content = f"{prod_stat}\n\n{prod_diff}" if prod_diff.strip() else ""
+    full_parts = [p for p in (full_stat, full_diff.rstrip(), _format_untracked_section(untracked, repo_root)) if p]
+    full_content = "\n\n".join(full_parts) + "\n"
+
+    prod_parts = [p for p in (prod_stat, prod_diff.rstrip(), _format_untracked_section(prod_untracked, repo_root)) if p]
+    prod_content = ("\n\n".join(prod_parts) + "\n") if prod_parts else ""
     full_path.write_text(full_content, encoding="utf-8", newline="\n")
     prod_path.write_text(prod_content, encoding="utf-8", newline="\n")
 
@@ -72,6 +117,8 @@ def export_review_diffs(
         "fixed_point": fixed_point,
         "resolved_sha": resolved_sha,
         "commits": commits,
+        "working_tree": working_tree,
+        "untracked_files": untracked,
         "review_diff_path": str(full_path),
         "review_prod_diff_path": str(prod_path),
         "full_lines": full_content.count("\n"),
@@ -82,11 +129,12 @@ def export_review_diffs(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Export code-review diffs safely outside .scratch/.")
     parser.add_argument("fixed_point", help="Base git ref (commit SHA, branch, tag, or HEAD~N)")
+    parser.add_argument("--working-tree", action="store_true", help="Diff fixed_point against the working tree (including untracked files).")
     parser.add_argument("--out-dir", type=Path, default=None, help="Output directory (defaults to a fresh system temp dir)")
     args = parser.parse_args(argv)
 
     try:
-        info = export_review_diffs(args.fixed_point, out_dir=args.out_dir)
+        info = export_review_diffs(args.fixed_point, out_dir=args.out_dir, working_tree=args.working_tree)
     except (RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
