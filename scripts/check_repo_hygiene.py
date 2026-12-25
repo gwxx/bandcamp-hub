@@ -67,6 +67,8 @@ VALID_STATUSES = {
     "resolved",
 }
 
+SPEC_VALID_STATUSES = VALID_STATUSES | {"implemented"}
+
 STATUS_LINE_RE = re.compile(r"^(?:\*\*)?Status:(?:\*\*)?\s*`?([a-zA-Z0-9_-]+)`?", re.IGNORECASE)
 
 
@@ -89,7 +91,16 @@ def collect_target_files(staged_only: bool) -> list[Path]:
     return [p for p in SCRATCH_ROOT.rglob("*") if p.is_file()]
 
 
-def check_files(files: list[Path]) -> list[str]:
+def _read_status_value(path: Path, max_lines: int = 25) -> tuple[str | None, int | None]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for lineno, line in enumerate(text.splitlines()[:max_lines], start=1):
+        match = STATUS_LINE_RE.match(line.strip())
+        if match:
+            return match.group(1), lineno
+    return None, None
+
+
+def check_files(files: list[Path], staged_only: bool = False) -> list[str]:
     errors: list[str] = []
     for path in files:
         try:
@@ -112,17 +123,33 @@ def check_files(files: list[Path]) -> list[str]:
             continue
 
         if len(rel.parts) >= 3 and rel.parts[1] == "issues":
-            text = path.read_text(encoding="utf-8", errors="replace")
-            for lineno, line in enumerate(text.splitlines()[:25], start=1):
-                match = STATUS_LINE_RE.match(line.strip())
-                if match:
-                    status_val = match.group(1).lower()
-                    if status_val not in VALID_STATUSES:
-                        errors.append(
-                            f"{path.relative_to(REPO_ROOT)}:{lineno}: invalid Status '{match.group(1)}' "
-                            f"(expected one of: {', '.join(sorted(VALID_STATUSES))})"
-                        )
-                    break
+            raw_status, lineno = _read_status_value(path)
+            if raw_status and raw_status.lower() not in VALID_STATUSES:
+                errors.append(
+                    f"{path.relative_to(REPO_ROOT)}:{lineno}: invalid Status '{raw_status}' "
+                    f"(expected one of: {', '.join(sorted(VALID_STATUSES))})"
+                )
+        elif len(rel.parts) == 2 and rel.parts[1] == "spec.md":
+            raw_status, lineno = _read_status_value(path)
+            if raw_status:
+                status_val = raw_status.lower()
+                if status_val not in SPEC_VALID_STATUSES:
+                    errors.append(
+                        f"{path.relative_to(REPO_ROOT)}:{lineno}: invalid Status '{raw_status}' "
+                        f"(expected one of: {', '.join(sorted(SPEC_VALID_STATUSES))})"
+                    )
+                elif staged_only and status_val == "ready-for-agent":
+                    issues_dir = path.parent / "issues"
+                    if issues_dir.is_dir():
+                        issue_statuses = [
+                            (_read_status_value(issue_p)[0] or "").lower()
+                            for issue_p in sorted(issues_dir.glob("*.md"))
+                        ]
+                        if issue_statuses and all(s in {"resolved", "wontfix"} for s in issue_statuses):
+                            errors.append(
+                                f"{path.relative_to(REPO_ROOT)}:{lineno}: stale Status 'ready-for-agent' "
+                                "(all sibling issues are resolved/wontfix; update spec Status to 'resolved')"
+                            )
     return errors
 
 
@@ -749,7 +776,7 @@ def check_version_lockstep() -> list[str]:
 def main() -> int:
     staged_only = "--staged" in sys.argv[1:]
     files = collect_target_files(staged_only=staged_only)
-    errors = check_files(files)
+    errors = check_files(files, staged_only=staged_only)
     tests_dir = (REPO_ROOT / "tests").resolve()
     should_check_harness = (
         (not staged_only)

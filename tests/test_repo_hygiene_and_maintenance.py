@@ -61,6 +61,25 @@ class TestRepoHygieneAndMaintenance(unittest.TestCase):
         self.assertIn("歌曲", joined)
         self.assertEqual(len(errs), 2)
 
+    def test_check_files_flags_stale_staged_spec_when_all_issues_resolved(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            scratch = root / ".scratch"
+            feature = scratch / "demo-feature"
+            issues = feature / "issues"
+            issues.mkdir(parents=True)
+            spec = feature / "spec.md"
+            spec.write_text("# Demo\n\nStatus: ready-for-agent\n", encoding="utf-8")
+            (issues / "01-task.md").write_text("# 01\n\n**Status:** resolved\n", encoding="utf-8")
+
+            with patch.object(check_repo_hygiene, "REPO_ROOT", root), \
+                 patch.object(check_repo_hygiene, "SCRATCH_ROOT", scratch):
+                errs = check_repo_hygiene.check_files([spec], staged_only=True)
+                self.assertEqual(len(errs), 1)
+                self.assertIn("stale Status 'ready-for-agent'", errs[0])
+                # Non-staged full scan does not break historical archives
+                self.assertEqual(check_repo_hygiene.check_files([spec], staged_only=False), [])
+
     def test_deck_harness_session_supports_context_manager(self):
         with tempfile.TemporaryDirectory() as td:
             db_path = Path(td) / "ctx.db"

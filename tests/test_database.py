@@ -60,5 +60,69 @@ class TestDatabase(unittest.TestCase):
             self.db_path.unlink()
             self.assertFalse(self.db_path.exists())
 
+    def test_init_db_migrates_legacy_tables_to_match_fresh_schema_columns(self):
+        """Contract guard: every column created on a fresh DB for core tables must be backfilled by init_db() from minimal legacy schemas."""
+        fresh_db = self.data_dir / "fresh_schema.db"
+        legacy_db = self.data_dir / "legacy_schema.db"
+
+        with patch("app.database.DB_PATH", fresh_db):
+            from app.database import init_db
+            init_db()
+
+        conn = sqlite3.connect(fresh_db)
+        try:
+            fresh_cols = {
+                tbl: {r[1] for r in conn.execute(f"PRAGMA table_info({tbl});").fetchall()}
+                for tbl in ("releases", "playlists", "sync_watermark")
+            }
+        finally:
+            conn.close()
+
+        conn = sqlite3.connect(legacy_db)
+        try:
+            conn.executescript(
+                """
+                CREATE TABLE releases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    url TEXT UNIQUE NOT NULL,
+                    title TEXT NOT NULL,
+                    artist TEXT NOT NULL,
+                    cover_image_url TEXT,
+                    iso_week TEXT NOT NULL,
+                    is_listened INTEGER DEFAULT 0,
+                    first_synced_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE playlists (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    name_normalized TEXT UNIQUE NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE sync_watermark (
+                    id INTEGER PRIMARY KEY
+                );
+                """
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        with patch("app.database.DB_PATH", legacy_db):
+            from app.database import init_db
+            init_db()
+            init_db()
+
+        conn = sqlite3.connect(legacy_db)
+        try:
+            for tbl, expected in fresh_cols.items():
+                actual = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl});").fetchall()}
+                missing = expected - actual
+                self.assertEqual(missing, set(), f"init_db() failed to migrate missing columns on '{tbl}': {sorted(missing)}")
+        finally:
+            conn.close()
+
+
 if __name__ == "__main__":
     unittest.main()
