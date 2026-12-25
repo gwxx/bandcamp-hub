@@ -471,6 +471,7 @@ class TestAddToPlaylistPopupAndUnstarCoupling(unittest.TestCase):
             # Inline create creates playlist & checks it in draft; clicking Done commits, auto-stars track 0, broadcasts state
             st = s.act("set_playlist_popup_create_input", value="Warmup Set", submitEnter=True)
             self.assertTrue(st["playlistPopupOpen"])
+            self.assertIn("Warmup Set", st["playlistPopupItems"][1]["text"])
             st = s.act("click_playlist_popup_done")
             self.assertFalse(st["playlistPopupOpen"])
             rel1_card = next(c for c in st["cards"] if c["id"] == 1)

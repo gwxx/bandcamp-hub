@@ -156,6 +156,21 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
         )
         self.assertEqual(bad_resp.status_code, 400)
 
+    def _make_fake_stream_proxy_client(self):
+        class _Resp:
+            status_code = 200
+            headers = {"content-type": "audio/mpeg"}
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            async def aiter_bytes(self, chunk_size=65536):
+                yield b"ID3fakeaudio"
+        class _Client:
+            def __init__(self, *a, **kw): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *a): return False
+            def stream(self, *a, **kw): return _Resp()
+        return _Client()
+
     def test_deck_draws_three_layer_rgb_area_and_v1_track_auto_upgrades_preserving_locks(self):
         # Seed a legacy v1 track with manually locked BPM & Key (like Sleepless prior to v3.2)
         v1_wf = {
@@ -183,19 +198,7 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
         # Fake stream-proxy so worker analysis succeeds during playback
         with patch("app.routers.api._refresh_release_stream_preserving_cache", return_value=None), \
              patch("app.routers.api.httpx.AsyncClient") as mock_http:
-            class _Resp:
-                status_code = 200
-                headers = {"content-type": "audio/mpeg"}
-                async def __aenter__(self): return self
-                async def __aexit__(self, *a): return False
-                async def aiter_bytes(self, chunk_size=65536):
-                    yield b"ID3fakeaudio"
-            class _Client:
-                def __init__(self, *a, **kw): pass
-                async def __aenter__(self): return self
-                async def __aexit__(self, *a): return False
-                def stream(self, *a, **kw): return _Resp()
-            mock_http.return_value = _Client()
+            mock_http.return_value = self._make_fake_stream_proxy_client()
 
             session = DeckHarnessSession(
                 self.client,
@@ -263,19 +266,7 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
         )
         with patch("app.routers.api._refresh_release_stream_preserving_cache", return_value=None), \
              patch("app.routers.api.httpx.AsyncClient") as mock_http:
-            class _Resp:
-                status_code = 200
-                headers = {"content-type": "audio/mpeg"}
-                async def __aenter__(self): return self
-                async def __aexit__(self, *a): return False
-                async def aiter_bytes(self, chunk_size=65536):
-                    yield b"ID3fakeaudio"
-            class _Client:
-                def __init__(self, *a, **kw): pass
-                async def __aenter__(self): return self
-                async def __aexit__(self, *a): return False
-                def stream(self, *a, **kw): return _Resp()
-            mock_http.return_value = _Client()
+            mock_http.return_value = self._make_fake_stream_proxy_client()
 
             session = DeckHarnessSession(
                 self.client,
@@ -302,6 +293,47 @@ class TestRgbWaveformAndSleeplessAccuracy(unittest.TestCase):
                 self.assertTrue(tr["key_locked"])
             finally:
                 session.close()
+
+    def test_v3_stacked_ribbon_geometry_and_silence_zero_height(self):
+        html = Path("app/templates/index.html").read_text(encoding="utf-8")
+        fn_start = html.index("function traceSmoothBandEdge(")
+        fn_end = html.index("function drawThreeBandWaveformCanvas(")
+        helpers_js = html[fn_start:fn_end]
+        res = self._run_node(f"""
+            {helpers_js}
+            const makeCtx = () => {{
+                const ops = [];
+                return {{
+                    ops,
+                    fillStyle: '',
+                    beginPath() {{ ops.push(['begin']); }},
+                    moveTo(x, y) {{ ops.push(['move', x, y]); }},
+                    lineTo(x, y) {{ ops.push(['line', x, y]); }},
+                    quadraticCurveTo(cx, cy, x, y) {{ ops.push(['quad', cx, cy, x, y]); }},
+                    closePath() {{ ops.push(['close']); }},
+                    fill() {{ ops.push(['fill', this.fillStyle]); }},
+                }};
+            }};
+            // Pure silence -> every point stays strictly at bottomY (56) with zero 0.5px slivers
+            const silent = new Float32Array([0, 0, 0, 0]);
+            const sCtx = makeCtx();
+            fillStackedRgbBandRibbon(sCtx, silent, silent, 100, 56, 50, 'cyan');
+            const silentYs = sCtx.ops.filter(o => o[0] === 'move' || o[0] === 'line' || o[0] === 'quad').map(o => o[o.length - 1]);
+            // Disjoint stacked layers: low=0.4, mid=0.3 (->0.7), high=0.2 (->0.9)
+            const midTop = new Float32Array([0.7, 0.7, 0.7]);
+            const highTop = new Float32Array([0.9, 0.9, 0.9]);
+            const hCtx = makeCtx();
+            fillStackedRgbBandRibbon(hCtx, midTop, highTop, 100, 56, 50, 'cyan');
+            const highYs = hCtx.ops.filter(o => o[0] === 'move' || o[0] === 'line' || o[0] === 'quad').map(o => o[o.length - 1]);
+            console.log(JSON.stringify({{
+                silentAllZeroHeight: silentYs.every(y => Math.abs(y - 56) < 1e-6),
+                highMinY: Math.min(...highYs),
+                highMaxY: Math.max(...highYs),
+            }}));
+        """)
+        self.assertTrue(res["silentAllZeroHeight"])
+        self.assertAlmostEqual(res["highMinY"], 56 - 0.9 * 50, places=3)
+        self.assertAlmostEqual(res["highMaxY"], 56 - 0.7 * 50, places=3)
 
 
 if __name__ == "__main__":

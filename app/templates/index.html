@@ -3025,29 +3025,50 @@
             return out;
         }
 
+        function traceSmoothBandEdge(ctx, vals, stepX, bottomY, maxH, { reverse = false, minPx = 0 } = {}) {
+            const count = vals.length;
+            if (count === 0) return;
+            const yAt = (i) => bottomY - Math.max(minPx, vals[i] * maxH);
+            if (!reverse) {
+                for (let i = 1; i < count; i++) {
+                    const prevX = (i - 1) * stepX;
+                    const prevY = yAt(i - 1);
+                    const currX = i * stepX;
+                    const currY = yAt(i);
+                    const midX = (prevX + currX) * 0.5;
+                    const midY = (prevY + currY) * 0.5;
+                    if (typeof ctx.quadraticCurveTo === 'function') {
+                        ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+                    } else {
+                        ctx.lineTo(currX, currY);
+                    }
+                }
+            } else {
+                for (let i = count - 2; i >= 0; i--) {
+                    const prevX = (i + 1) * stepX;
+                    const prevY = yAt(i + 1);
+                    const currX = i * stepX;
+                    const currY = yAt(i);
+                    const midX = (prevX + currX) * 0.5;
+                    const midY = (prevY + currY) * 0.5;
+                    if (typeof ctx.quadraticCurveTo === 'function') {
+                        ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+                    } else {
+                        ctx.lineTo(currX, currY);
+                    }
+                }
+            }
+        }
+
         function fillSmoothRgbBandArea(ctx, normVals, cssW, bottomY, maxH, fillStyle) {
             const count = normVals.length;
             if (count === 0) return;
             const stepX = count > 1 ? cssW / (count - 1) : cssW;
             ctx.beginPath();
             ctx.moveTo(0, bottomY);
-            const firstY = bottomY - Math.max(0.5, normVals[0] * maxH);
-            ctx.lineTo(0, firstY);
-            for (let i = 1; i < count; i++) {
-                const prevX = (i - 1) * stepX;
-                const prevY = bottomY - Math.max(0.5, normVals[i - 1] * maxH);
-                const currX = i * stepX;
-                const currY = bottomY - Math.max(0.5, normVals[i] * maxH);
-                const midX = (prevX + currX) * 0.5;
-                const midY = (prevY + currY) * 0.5;
-                if (typeof ctx.quadraticCurveTo === 'function') {
-                    ctx.quadraticCurveTo(prevX, prevY, midX, midY);
-                } else {
-                    ctx.lineTo(currX, currY);
-                }
-            }
-            const lastY = bottomY - Math.max(0.5, normVals[count - 1] * maxH);
-            ctx.lineTo(cssW, lastY);
+            ctx.lineTo(0, bottomY - Math.max(0.5, normVals[0] * maxH));
+            traceSmoothBandEdge(ctx, normVals, stepX, bottomY, maxH, { minPx: 0.5 });
+            ctx.lineTo(cssW, bottomY - Math.max(0.5, normVals[count - 1] * maxH));
             ctx.lineTo(cssW, bottomY);
             ctx.closePath();
             ctx.fillStyle = fillStyle;
@@ -3059,41 +3080,15 @@
             if (count === 0) return;
             const stepX = count > 1 ? cssW / (count - 1) : cssW;
             ctx.beginPath();
-            const firstTopY = bottomY - Math.max(0.5, topVals[0] * maxH);
-            ctx.moveTo(0, firstTopY);
-            for (let i = 1; i < count; i++) {
-                const prevX = (i - 1) * stepX;
-                const prevY = bottomY - Math.max(0.5, topVals[i - 1] * maxH);
-                const currX = i * stepX;
-                const currY = bottomY - Math.max(0.5, topVals[i] * maxH);
-                const midX = (prevX + currX) * 0.5;
-                const midY = (prevY + currY) * 0.5;
-                if (typeof ctx.quadraticCurveTo === 'function') {
-                    ctx.quadraticCurveTo(prevX, prevY, midX, midY);
-                } else {
-                    ctx.lineTo(currX, currY);
-                }
-            }
-            ctx.lineTo(cssW, bottomY - Math.max(0.5, topVals[count - 1] * maxH));
+            ctx.moveTo(0, bottomY - Math.max(0, topVals[0] * maxH));
+            traceSmoothBandEdge(ctx, topVals, stepX, bottomY, maxH, { minPx: 0 });
+            ctx.lineTo(cssW, bottomY - Math.max(0, topVals[count - 1] * maxH));
             if (!baseVals) {
                 ctx.lineTo(cssW, bottomY);
                 ctx.lineTo(0, bottomY);
             } else {
-                const lastBaseY = bottomY - Math.max(0, baseVals[count - 1] * maxH);
-                ctx.lineTo(cssW, lastBaseY);
-                for (let i = count - 2; i >= 0; i--) {
-                    const prevX = (i + 1) * stepX;
-                    const prevY = bottomY - Math.max(0, baseVals[i + 1] * maxH);
-                    const currX = i * stepX;
-                    const currY = bottomY - Math.max(0, baseVals[i] * maxH);
-                    const midX = (prevX + currX) * 0.5;
-                    const midY = (prevY + currY) * 0.5;
-                    if (typeof ctx.quadraticCurveTo === 'function') {
-                        ctx.quadraticCurveTo(prevX, prevY, midX, midY);
-                    } else {
-                        ctx.lineTo(currX, currY);
-                    }
-                }
+                ctx.lineTo(cssW, bottomY - Math.max(0, baseVals[count - 1] * maxH));
+                traceSmoothBandEdge(ctx, baseVals, stepX, bottomY, maxH, { reverse: true, minPx: 0 });
                 ctx.lineTo(0, bottomY - Math.max(0, baseVals[0] * maxH));
             }
             ctx.closePath();

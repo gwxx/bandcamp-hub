@@ -115,9 +115,7 @@ Status: ready-for-agent
 
 ## Further Notes
 
-- **目前實作狀態**：本規格所涵蓋的四項核心程式碼調整與對應 8 個測試檔修正皆已在工作區完成並通過測試與 repo hygiene 檢查（但**尚未 commit**）。
-- **待補齊與人工驗收項目**：
-  - 使用者介面文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md` 與 `#help-modal`）。
-  - 於瀏覽器實際開啟並播放參考發行 `https://beatspace-parabola.bandcamp.com/album/powerful-speakers`，確認 `v3` 堆疊波形與 Bandcamp Desk 的能量起伏視覺對比符合預期。
-  - 若需針對後續實作／驗收拆分成獨立任務卡片，可接續使用 `/to-issues`。
+- **目前實作狀態**：本規格所涵蓋的四項核心調整、使用者文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md`、`#help-modal`）與對應測試修正皆已完成並提交至 `main`（`4012b75`、`35c3e09`）。
+- **待人工驗收項目**：
+  - 於瀏覽器實際開啟並播放參考發行 `https://beatspace-parabola.bandcamp.com/album/powerful-speakers`，確認 `v3` 分層堆疊波形於深／淺主題與 Bandcamp Desk 的能量起伏視覺對比符合預期。
 - **ADR 狀態**：本次修改完全相容於 [ADR-0005](../../docs/adr/0005-track-level-starring-and-selective-listened-promotion.md)、[ADR-0008](../../docs/adr/0008-unified-curation-toggle-and-uncategorized-playlist.md) 與 [ADR-0009](../../docs/adr/0009-popover-first-curation-and-release-batch-assignment.md)，無需新增或廢止 ADR。

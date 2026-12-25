@@ -24,7 +24,7 @@
 //     click_deck_settings | toggle_deck_theme | click_bpm_toggle | click_tempo_tab { tab } | toggle_key_notation | click_settings_key_notation { mode }
 //     toggle_key_lock | set_tempo_range { mode } | set_pitch { value } | click_pitch_nudge { delta } | click_pitch_reset
 //     click_bpm_octave { op } | click_bpm_nudge { delta } | set_custom_bpm_input { value, submitEnter?, pressKey? } | click_apply_custom_bpm | click_tap_tempo
-//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_reanalyze_key | click_dock_title | click_load_more | open_settings
+//     click_key_editor_toggle | click_promote_key2 | click_adopt_alt_key | click_unlock_key | click_reanalyze_key | click_dock_title | click_dock_artist | click_dock_vinyl | click_load_more | open_settings
 //     click_inside_deck { targetId? } | click_outside_deck | click_deck_track_bc_link { trackIndex }
 //     set_bc_cookie_input { value } | click_bc_connect | click_bc_disconnect | set_bc_feed_dates { startDate?, endDate? } | click_feed_preset { days } | click_feed_calendar_toggle | click_feed_calendar_day { date }
 //     click_manual_analyze_btn | click_reanalyze_track | click_reanalyze_release | click_sync | click_sync_submit | click_sync_open_settings | click_backfill_release_dates
@@ -68,7 +68,7 @@
 //   deckKey1DotClass | deckKey2DotClass | deckStageVisible | deckStageText | waveformCanvasVisible | waveformDrawOps
 //   waveformFillStyles | waveformPathFills | waveformRects | deckWaveformTooltip | fallbackProgressVisible | rateLimitBannerVisible
 //   hasDeckInternalRateLimitBanner | rateLimitBannerText | deckSummaryCompletenessState | deckSummaryCompletenessTitle | deckSummaryCompletenessClickable | deckSummaryCompletenessText | deckTrackHeaderClasses | deckSortDisabled | deckTrackRows
-//   fetchLog | dockTitle | dockTitleTooltip | dockArtistTooltip | dockChecked | dockStarred | cards | scrollLog | openedUrls
+//   fetchLog | dockTitle | dockTitleTooltip | dockArtistTooltip | dockVinylTooltip | dockChecked | dockStarred | cards | scrollLog | openedUrls
 //   locationHref | starredExportBarVisible | workspaceClasses | sidebarClasses | firstGridClasses | browseViewMode | listReleases
 //   weekExpandButtons | sidebarWeekItems | activeSidebarWeek | activeSidebarWeeks | weekHeaders | topHeaderClasses
 //   topBannersStackClasses | lastKeyDefaultPrevented | auditionHistory | localStorageSnapshot
@@ -1147,6 +1147,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
         const dockStarBtn = doc.getElementById('dock-btn-star');
         const dockTitle = doc.getElementById('dock-title-link');
         const dockArtist = doc.getElementById('dock-artist-link');
+        const dockVinyl = doc.getElementById('dock-vinyl-link');
         const dock = doc.getElementById('player-dock');
         const tracklistSection = doc.getElementById('deck-tracklist-section');
         const miniPill = doc.getElementById('deck-mini-pill');
@@ -1774,6 +1775,7 @@ function createSession(htmlSource, initialAuditionHistory = null, initialStorage
             dockTitle: dockTitle ? dockTitle.innerText : '',
             dockTitleTooltip: dockTitle ? (dockTitle.title || '') : '',
             dockArtistTooltip: dockArtist ? (dockArtist.title || '') : '',
+            dockVinylTooltip: dockVinyl ? (dockVinyl.title || '') : '',
             dockChecked: Boolean(dockListenBtn && dockListenBtn.querySelector('path')),
             dockStarred: Boolean(dockStarBtn && (dockStarBtn.dataset.starred === 'true' || dockStarBtn.innerText.includes('✓') || dockStarBtn.innerText.includes('⭐'))),
             cards,
@@ -1893,6 +1895,8 @@ rl.on('line', async (line) => {
                 click_tap_tempo: 'btn-tap-tempo',
                 click_pitch_reset: 'btn-pitch-reset',
                 click_dock_title: 'dock-title-link',
+                click_dock_artist: 'dock-artist-link',
+                click_dock_vinyl: 'dock-vinyl-link',
                 click_load_more: 'load-more-btn',
                 click_sidebar_export_playlists: 'btn-sidebar-export-playlists',
                 click_export_select_all: 'btn-export-select-all',

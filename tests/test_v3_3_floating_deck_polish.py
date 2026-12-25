@@ -15,9 +15,9 @@ from tests.test_floating_deck_behavior import DeckHarnessSession, make_mock_http
 WF_V3 = {
     "v": 3,
     "bins": 16,
-    "low": [0.4, 0.7, 0.5, 0.8] * 4,
-    "mid": [0.3, 0.5, 0.6, 0.4] * 4,
-    "high": [0.2, 0.4, 0.3, 0.5] * 4,
+    "low": [90, 120, 100, 130] * 4,
+    "mid": [50, 70, 60, 65] * 4,
+    "high": [30, 40, 35, 45] * 4,
 }
 
 
@@ -138,8 +138,17 @@ class TestV33FloatingDeckPolish(unittest.TestCase):
         self.assertNotIn("w-[320px]", st_restored["dockClasses"])
         s.act("click_deck_compact")  # back to full
 
-        # 2. Header Bandcamp link always targets whole Release URL, while row link targets individual track_url
+        # 2. Header Bandcamp link always targets whole Release URL, while row link targets individual track_url;
+        #    artist, title, and vinyl cover buttons all scroll back to Active Release without opening external URLs.
         self.assertEqual(st_full["dockCoverHref"], "https://artist.bandcamp.com/album/deck-polish-ep")
+        self.assertIn("點擊展開全曲目清單並捲動至卡片", st_full["dockArtistTooltip"])
+        self.assertIn("點擊展開全曲目清單並捲動至卡片", st_full["dockVinylTooltip"])
+        self.assertIn("點擊展開全曲目清單並捲動至卡片", st_full["dockTitleTooltip"])
+        for action in ("click_dock_artist", "click_dock_vinyl", "click_dock_title"):
+            s.act("clear_scroll_log")
+            st_jump = s.act(action)
+            self.assertEqual(st_jump["openedUrls"], [])
+            self.assertTrue(len(st_jump["scrollLog"]) >= 1, f"{action} should scroll to Active Release")
         self.assertEqual(st_full["deckTrackRows"][0]["bcLinkHref"], "https://artist.bandcamp.com/track/analyzed-opener")
         self.assertTrue(st_full["deckTrackRows"][0]["bcLinkDirectTrack"])
         self.assertEqual(st_full["deckTrackRows"][2]["bcLinkHref"], "https://artist.bandcamp.com/album/deck-polish-ep")
