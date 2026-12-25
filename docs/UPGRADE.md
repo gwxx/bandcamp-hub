@@ -182,7 +182,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
    tailscale serve --bg http://127.0.0.1:8000
    ```
    *(執行後會顯示您的專屬私有網址 `https://<主機名>.ts.net`；僅您自己的 Tailscale 裝置可連線。)*
-3. **手機端安裝 Tailscale App 並登入同一帳號**，打開瀏覽器前往 `https://<主機名>.ts.net/m`：
+3. **手機端安裝 Tailscale App 並登入同一帳號**，打開瀏覽器前往 `https://<主機名>.ts.net`（手機會自動導向 **Mobile Companion `/m`**；若想切回 **Desktop Studio 桌面版** 可於 **Playlists** 底部點擊連結或前往 `/?desktop=1`）：
    - **Android Chrome**：點擊右上角選單 → **「安裝應用程式」**／**「加到主畫面」**。
    - **iPhone（建議用 Safari）**：點擊分享按鈕 → **「加入主畫面」**（鎖屏與背景播放支援最完整）。
 4. **外出防休眠提醒**：請保持家裡電腦開機不進入休眠，並確認 Bandcamp Hub 終端機仍在執行。

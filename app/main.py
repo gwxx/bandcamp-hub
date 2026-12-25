@@ -1,11 +1,21 @@
+import re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from app.config import APP_VERSION, STATIC_DIR, TEMPLATES_DIR
 from app.database import init_db
 from app.routers.api import router as api_router
+
+_PHONE_UA_RE = re.compile(r"(iPhone|iPod|Android.*Mobile|Windows Phone|Mobile)", re.IGNORECASE)
+
+
+def _is_phone_user_agent(user_agent: str) -> bool:
+    ua = user_agent or ""
+    if "iPad" in ua:
+        return False
+    return bool(_PHONE_UA_RE.search(ua))
 
 
 @asynccontextmanager
@@ -24,7 +34,9 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR)
 app.include_router(api_router)
 
 @app.get("/")
-def index(request: Request):
+def index(request: Request, desktop: str = ""):
+    if desktop != "1" and _is_phone_user_agent(request.headers.get("user-agent", "")):
+        return RedirectResponse(url="/m", status_code=302)
     return templates.TemplateResponse(request, "index.html", {"app_version": APP_VERSION})
 
 

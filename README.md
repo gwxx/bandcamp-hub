@@ -644,7 +644,7 @@ flowchart TD
 
 ---
 
-### Q22：想在外面用手機連回家裡的 Bandcamp Hub 聽歌怎麼設定？（Mobile Companion `/m`）
-- **定位與安全性**：`/m` 是由同一個 FastAPI 服務提供的 **Studio 深色主題 PWA**（無商店上架、無額外登入層），伺服器維持綁定 `127.0.0.1:8000`。透過 **`tailscale serve`** 提供私人 HTTPS 連線（設定步驟與防休眠提醒詳見 [docs/UPGRADE.md](docs/UPGRADE.md#4-選用啟用手機外出聆聽mobile-companion-m--tailscale-serve)）。
+### Q22：想在外面用手機連回家裡的 Bandcamp Hub 聽歌怎麼設定？（手機版 Mobile Companion `/m` vs 桌面版 Desktop Studio `/`）
+- **定位與安全性**：**桌面版（Desktop Studio，`/`）** 是完整管理工作台，**手機版（Mobile Companion，`/m`）** 是由同一個 FastAPI 服務提供的 **Studio 深色主題 PWA**（無商店上架、無額外登入層），伺服器維持綁定 `127.0.0.1:8000`。透過 **`tailscale serve`** 提供私人 HTTPS 連線，手機直接開啟 `https://<主機名>.ts.net` 會自動導向 `/m`（`/?desktop=1` 可切回桌面版，詳見 [docs/UPGRADE.md](docs/UPGRADE.md#4-選用啟用手機外出聆聽mobile-companion-m--tailscale-serve)）。
 - **主要功能**：預設顯示最新含未聽 **Release** 的 **Weekly Digest**（卡片預設收合），支援 **Playlists** 有序佇列、直連 Bandcamp CDN 播放與 `refresh-stream`／HTTP `206` `stream-proxy` 備援、Media Session 鎖屏控制、事件驅動自動 **Listened**、**Bottom Sheet** 單手收藏與清單指派、**SoundCloud 風格三頻 RGB 鏡像能量波形**，以及前景不阻塞自動分析寫回資料庫。
 - **不在手機端提供**：同步、OAuth/Cookie 設定、手動 BPM/Key 校正、Effective BPM 變速、清單增刪改名/排序與 CSV 匯出仍保留於桌面版 `/`。

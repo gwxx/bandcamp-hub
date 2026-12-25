@@ -341,7 +341,10 @@
       </div>`;
     }).join('');
 
-    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>`;
+    host.innerHTML = `<div class="m-list">${allCard}${playlistCards}</div>
+      <div style="text-align:center;padding:18px 0 6px;">
+        <a href="/?desktop=1" style="font-size:11.5px;color:var(--muted);text-decoration:none;border-bottom:1px dashed rgba(255,255,255,0.2);padding-bottom:2px;">切換至桌面版 (Desktop Studio)</a>
+      </div>`;
   }
 
   function renderPlaylistQueueHtml() {

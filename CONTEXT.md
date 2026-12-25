@@ -110,8 +110,12 @@ _Avoid_: Table View, Compact Mode, Track Sheet
 A UTF-8 CSV (`.csv`) export of **Tracks** across one or more user-selected **Playlists** (including the **Uncategorized Playlist**, emitting one row per **Playlist** membership in **Playlist** order with the **Playlist** name column), including parent **Release** metadata, **Release Source**, **Base BPM**, **Dual Key (`K1` / `K2`)** in the active notation, duration, and Bandcamp URLs for offline DJ set preparation and curation.
 _Avoid_: Favorite Download, Excel Dump
 
+**Desktop Studio**:
+The full-featured desktop client surface (「桌面版」) for **Weekly Digest** curation, Gmail and Bandcamp Feed ingestion, account configuration, manual **Base BPM** / **Dual Key** calibration, **Effective BPM** pitch control, **Playlist** structural management, and **Starred Export**.
+_Avoid_: Main Site, Web Version, PC App
+
 **Mobile Companion**:
-A streamlined, listening-first client surface for auditioning **Weekly Digests** and **Playlists** away from the desktop, sharing the canonical **Listened**, **Starred**, and **Uncategorized Playlist** state rules and surfacing (plus opportunistically analyzing) **Base BPM**, primary key (`K1`), and energy waveforms, while excluding ingestion, account configuration, manual **Base BPM** / **Dual Key** calibration, **Effective BPM** pitch control, **Playlist** structural management, and **Starred Export**.
+A streamlined, listening-first client surface (「手機版」) for auditioning **Weekly Digests** and **Playlists** away from the desktop, sharing the canonical **Listened**, **Starred**, and **Uncategorized Playlist** state rules and surfacing (plus opportunistically analyzing) **Base BPM**, primary key (`K1`), and energy waveforms, while excluding ingestion, account configuration, manual **Base BPM** / **Dual Key** calibration, **Effective BPM** pitch control, **Playlist** structural management, and **Starred Export**.
 _Avoid_: Mobile App, Remote Client, Lite Mode
 
 
