@@ -147,8 +147,8 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
         image_links = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", self.readme_text)
         self.assertEqual(
             len(image_links),
-            4,
-            f"Expected 4 Feed walkthrough screenshots in README.md, found {len(image_links)}: {image_links}",
+            8,
+            f"Expected 8 walkthrough/guide screenshots in README.md (4 Feed + 4 Guide), found {len(image_links)}: {image_links}",
         )
         for rel_link in image_links:
             img_path = (REPO_ROOT / rel_link).resolve()
@@ -209,6 +209,12 @@ class TestPrimaryUserGuideContract(_V3DocsContractTestCase):
             "FEED 個人動態連結",
             "Story Timestamp",
             "14 欄",
+            "單一日曆區間選擇器",
+            "全部展開",
+            "全部收合",
+            "### 4.10 手機版外出聆聽",
+            "Mobile Companion",
+            "ADR 0010",
         )
         for token in required_features:
             self.assertIn(token, self.readme_text, f"Missing v3.0.0 feature token {token!r} in README.md")

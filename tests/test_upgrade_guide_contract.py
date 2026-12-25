@@ -63,7 +63,7 @@ class TestUpgradeGuideContract(unittest.TestCase):
 
     def test_upgrade_guide_image_assets_exist_and_are_valid_pngs(self):
         links = IMAGE_LINK_RE.findall(self._upgrade_text)
-        self.assertEqual(len(links), 6, f"Expected 6 embedded step visuals, found {len(links)}: {links}")
+        self.assertEqual(len(links), 7, f"Expected 7 embedded visuals (6 upgrade steps + 1 mobile preview), found {len(links)}: {links}")
 
         for rel_path in links:
             asset_path = (UPGRADE_GUIDE_PATH.parent / rel_path).resolve()

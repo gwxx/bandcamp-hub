@@ -33,6 +33,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
    - [步驟 5：確認 3 大升級檢查點並清理舊資料夾](#步驟-5確認-3-大升級檢查點並清理舊資料夾)
 2. [升級注意事項與常見疑難排解（Upgrade FAQ）](#2-升級注意事項與常見疑難排解upgrade-faq)
 3. [附錄：進階使用者 `git pull` 一行快速更新](#3-附錄進階使用者-git-pull-一行快速更新)
+4. [選用：啟用手機外出聆聽（Mobile Companion `/m` · Tailscale Serve）](#4-選用啟用手機外出聆聽mobile-companion-m--tailscale-serve)
 
 ---
 
@@ -43,7 +44,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 1. 開啟瀏覽器前往 Bandcamp Hub GitHub 專案頁面：[https://github.com/gwxx/bandcamp-hub](https://github.com/gwxx/bandcamp-hub)。
 2. 點擊畫面中的綠色 **`<> Code`** 按鈕（圖中紅框 **①**）。
 3. 在展開選單最下方點擊 **`Download ZIP`**（圖中紅框 **②**），即可下載最新 `main` 分支壓縮檔（`bandcamp-hub-main.zip`）。
-   - *替代方式*：若您希望下載特定正式發行版本（例如 `v3.3.0 - Studio Edition`），也可點擊右側 **`Releases`** 區塊（圖中橘框）進入頁面下載 `Source code (zip)`。
+   - *關於 `Releases` 區塊*：若右側公開 Release tag 尚未推進至最新版（例如目前仍標示 `v3.0.0 - Studio Edition`），請以上述 **`<> Code` → `Download ZIP`**（或 `git pull origin main`）取得最新 `v3.3.0` 程式碼。
 4. 將下載好的 ZIP 檔解壓縮到一個**新的資料夾**（例如 `bandcamp-hub-main`），**切勿**直接覆蓋尚未關閉的舊版資料夾。
 
 ![步驟 1：從 GitHub 下載最新版本壓縮檔（ZIP）](images/upgrade/01-github-download-zip.png)
@@ -93,18 +94,18 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
 
 ### 步驟 4：啟動新版 Bandcamp Hub（自動升級環境與資料庫）
 
-- **🪟 Windows**：直接在新版資料夾內滑鼠雙擊 **`start_hub.bat`**。
+- **🪟 Windows**：直接在新版資料夾內滑鼠雙擊 **`start_hub.bat`**（不需開啟 PowerShell；建議可右鍵建立桌面捷徑並將「執行方式」設為「最小化」）。
 - **🍎 macOS**：
   1. 由於新版資料夾的腳本尚未有執行權限，首次使用請先開啟「終端機」賦權：
      ```bash
      cd /path/to/bandcamp-hub-main
      chmod +x start_hub.command
      ```
-  2. 回到 Finder 雙擊 **`start_hub.command`**（若出現 macOS「未識別的開發者」阻擋提示，請前往「系統設定」›「隱私權與安全性」點擊「強制打開 (Open Anyway)」）。
+  2. 回到 Finder 雙擊 **`start_hub.command`**（建議右鍵「製作替身」拖到桌面；若出現 macOS「未識別的開發者」阻擋提示，請前往「系統設定」›「隱私權與安全性」點擊「強制打開 (Open Anyway)」）。
 
 > [!NOTE]
 > **首次啟動需等待約 1～2 分鐘，請勿中途關閉終端機視窗**：  
-> 新資料夾首次啟動時，腳本會自動建立全新的 `.venv` 虛擬環境並安裝新版 `requirements.txt` 相依套件；隨後程式會自動執行資料庫結構平滑升級，完成後即自動於預設瀏覽器開啟畫面。
+> 新資料夾首次啟動時，腳本會自動建立全新的 `.venv` 虛擬環境並安裝新版 `requirements.txt` 相依套件（並寫入 `.venv/.requirements.sha256` 紀錄；後續日常啟動只要 `requirements.txt` 未變動就會自動跳過 `pip` 檢查，啟動更快且支援離線秒開）。隨後程式會自動執行資料庫結構平滑升級，完成後即自動於預設瀏覽器開啟畫面。
 
 ![步驟 4：啟動新版 Bandcamp Hub（自動重建環境與升級資料庫）](images/upgrade/05-launch-new-version.png)
 
@@ -167,7 +168,7 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
    git pull origin main
    ```
 3. 重新雙擊 **`start_hub.bat`**（Windows）或 **`start_hub.command`**（macOS）：
-   - 啟動腳本會自動執行 `pip install -r requirements.txt` 補齊新版相依套件。
+   - 啟動腳本會透過 `run.py --ensure-deps` 比對 `requirements.txt` 雜湊值；僅在套件清單有更新時才自動補齊新版相依套件，其餘日常啟動皆直接略過 `pip`。
    - 程式啟動時會自動完成 SQLite 資料庫欄位補齊與 ADR 0005 收藏平滑遷移，無需手動複製任何檔案。
 
 ---
@@ -187,3 +188,5 @@ Bandcamp Hub 採用**本機優先（Local-First）**架構，您的個人資料�
    - **iPhone（建議用 Safari）**：點擊分享按鈕 → **「加入主畫面」**（鎖屏與背景播放支援最完整）。
 4. **外出防休眠提醒**：請保持家裡電腦開機不進入休眠，並確認 Bandcamp Hub 終端機仍在執行。
 5. **版本更新辨識與歷史週次跳轉**：每次於電腦端更新並重啟 Bandcamp Hub 後，手機重開或點擊右上角 **`↻`** 重新整理 `/m` 即可取得最新版，可從頂部版本標籤（例如 `v3.3.0`）確認是否已同步更新；在 Weekly 視圖有多於一週（或尚有更早週次）時，點擊頂部 **`YYYY-Www <數量> ▾`** 標籤即可開啟 **ISO Week** 選擇器直接跳週，必要時可點 **「載入更早週次（尚有 X 週）」** 瀏覽更多歷史發行。
+
+![Mobile Companion PWA（/m）：Weekly Digest、ISO Week 選擇器與 Now Playing 波形](images/guide/04-mobile-companion-pwa.png)
