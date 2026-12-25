@@ -66,15 +66,16 @@ Status: ready-for-agent
 - 不變更資料庫 Schema 與既有手動拖曳重排 API 契約。
 
 ### 2. 三頻段波形 `v3` 演算法與累積堆疊繪製（音訊分析 Worker 與前端渲染層）
-- **版本契約**：波形結構版本號由 `v: 2` 升為 `v: 3`，保留既有三陣列形狀與欄位限制（整數 `0..255`、預設 `256` 個 bucket、後端維持接受任何正整數版本號 `v >= 1`）。
+- **版本契約**：波形結構版本號由 `v: 2` 升為 `v: 3`，保留既有三陣列形狀與欄位限制（預設 `256` 個 bucket；後端對 `v >= 3` 嚴格要求 `0..255` **整數**並拒絕 `bool`／`float` 回傳 HTTP `400`，舊版 `v1`／`v2` 相容接受數值型別）。
 - **共用能量正規化（`v3`）**：
   - 各頻段沿用既有 2 階 12 dB/oct Butterworth 分頻（Low `< 250 Hz`、Mid `250–2500 Hz`、High `> 2500 Hz`），將單桶能量估算微調為 `0.65 * RMS + 0.35 * Peak` 以更忠實呈現持續能量抬升。
   - 新增全曲共用總能量正規化：先計算每個 bucket 的總能量 `total = rawLow + rawMid + rawHigh`，取全曲總能量的 P98（並受 `noiseFloor` 下限保護）作為唯一共用參考值 `ref`；總能量低於 `gateThreshold` 時三頻段一律歸零。
-  - 套用 `gamma = 1.0` 線性比例將 `total / ref` 映至 `0..255`，再依該 bucket 的頻段佔比分配至 `low`、`mid`、`high`，確保三頻段之和直接代表該時間點的相對總能量且保留真實頻段比例。
+  - 套用 `gamma = 1.0` 線性比例將 `total / ref` 映至 `0..255`，並以**最大餘數法（largest-remainder）**整數分配至 `low`、`mid`、`high`，確保 `low + mid + high === totalInt <= 255` 無四捨五入飄移。
 - **堆疊渲染與舊版相容**：
-  - 當波形版本 `v >= 3` 時，共享的 Canvas 繪圖函式改以底對齊累積堆疊層繪製：由底至頂依次填滿 `low`（紅）、`low + mid`（綠）、`low + mid + high`（青藍），數值上限截斷於 `1.0`。
-  - 當波形版本 `v < 3`（舊版 `v1`／`v2`）時，維持既有重疊繪製路徑作為升級前過渡顯示，確保既有快取與未升級曲目視覺正常。
-  - 自動升版判斷由檢查 `v >= 2` 改為 `v >= 3`；移除已無參考的舊版版本檢查函式以符合 repo hygiene 靜態檢查規則。
+  - 抽出共用二次貝茲邊緣追蹤 helper `traceSmoothBandEdge(ctx, vals, stepX, bottomY, maxH, { reverse, minPx })`，同時服務舊版與新版繪圖路徑。
+  - 當波形版本 `v >= 3` 時，共享的 Canvas 繪圖函式改以**不相交垂直分層色帶**繪製：低頻紅 `[0..low]`、中頻綠 `[low..low+mid]`、高頻青藍 `[low+mid..total]`（上限截斷於 `1.0`），避免半透明重疊混色；並以 `minPx = 0` 繪製，確保純靜音 bucket 嚴格維持 `0px` 零高度（無 `0.5px` 重疊細線）。
+  - 當波形版本 `v < 3`（舊版 `v1`／`v2`）時，維持既有重疊繪製路徑（`minPx = 0.5`）作為升級前過渡顯示，確保既有快取與未升級曲目視覺正常。
+  - 自動升版判斷由檢查 `v >= 2` 改為 `v >= 3`；移除已無參考的舊版版本檢查函式與 Worker 死函式以符合 repo hygiene 靜態檢查規則。
   - 既有「僅升級波形、不覆蓋手動鎖定 BPM/Key」背景分析機制沿用不變。
 
 ### 3. Floating Deck 曲目表收藏標題頭統一為 `⭐`（前端模板層）
@@ -84,7 +85,7 @@ Status: ready-for-agent
 ### 4. Floating Deck 標頭連結統一導回站內（前端模板與播放器狀態層）
 - 將 **Floating Deck** 標頭中的黑膠封面包裹元素與藝人名稱元素由外連超連結改為按鈕元件，點擊皆呼叫既有定位函式捲動至 **Active Release** 卡片／列並展開曲目清單；同步移除外連屬性（`href`、`target`、`rel`）。
 - 載入曲目時，不再覆寫黑膠封面與藝人名稱的 `href`，並將兩者的動態 `title` 提示對齊為「點擊展開全曲目清單並捲動至卡片」。
-- 維持曲目／發行名稱的站內定位行為，並維持標頭操作列 Bandcamp Logo 圖示為唯一外開 Bandcamp 專輯頁面的連結。
+- 維持曲目／發行名稱的站內定位行為，並維持標頭操作列 Bandcamp Logo 圖示為唯一外開 Bandcamp 發行頁面的連結。
 - 藝人按鈕保留 `truncate` 與靠左文字對齊等排版類別，避免長名稱破壞標頭佈局。
 
 ## Testing Decisions
@@ -92,13 +93,13 @@ Status: ready-for-agent
 好的測試應驗證可觀察的外部行為與契約（API 回傳順序與狀態碼、Worker 輸出波形的數值不變量與版本號、DOM 結構與互動後狀態），不綁定私有變數或內部實作細節。
 
 - **沿用既有測試接縫（Seams）**：
-  1. **後端 REST API Seam（FastAPI `TestClient` + 隔離暫存 SQLite）**：驗證 `POST /api/playlists` 後 `GET /api/playlists` 的順序為「未分類」置頂、最新建立的自訂清單排在首位、既有自訂清單相對順序保留、非法／重複名稱不偏移既有順序。
-  2. **音訊分析 Worker Seam（Node.js CommonJS 呼叫）**：驗證合成多段音訊（含低＋中＋高頻前奏／drop、無低頻 breakdown、純靜音）輸出 `v: 3`、`256` 個整數 bucket（`0..255`），且低＋中＋高總能量在前奏／drop 明顯高於無低頻 breakdown、breakdown 中低頻大幅下降而中／高頻仍可辨識、純靜音歸零。
-  3. **前端播放器整合 Harness Seam（`DeckHarnessSession` + `TestClient` + HTML 靜態契約檢查）**：
-     - 驗證 `v1`/`v2` 波形曲目於播放時會觸發僅更新波形的背景升級至 `v3`，且不覆蓋手動鎖定之 **Base BPM** 與主調性 `K1`；主波形 Canvas 執行了包含 RGB 三色的填充繪製。
-     - 驗證側邊欄、窄螢幕清單列、匯出彈窗皆反映新建清單置頂順序，且手動拖曳重排仍正常持久化。
-     - 驗證 **Floating Deck** 標頭藝人名稱、曲目／發行名稱與黑膠封面為站內定位按鈕並維持 `truncate` 與動態 tooltip，僅 Bandcamp Logo 保持外開；曲目表標題頭為 `⭐`。
-  4. **Repo Hygiene 靜態守門**：確認移除舊版死碼函式後內聯 JS 語意檢查、harness 契約與文件規範皆通過。
+  1. **後端 REST API Seam（FastAPI `TestClient` + 隔離暫存 SQLite）**：驗證 `POST /api/playlists` 後 `GET /api/playlists` 的順序為「未分類」置頂、最新建立的自訂清單排在首位、既有自訂清單相對順序保留、非法／重複名稱不偏移既有順序；另驗證 `v >= 3` 波形 API 嚴格拒絕浮點數與布林值（HTTP `400`）。
+  2. **音訊分析 Worker Seam（Node.js CommonJS 呼叫）**：驗證合成多段音訊（含低＋中＋高頻前奏／drop、無低頻 breakdown、純靜音）輸出 `v: 3`、`256` 個整數 bucket（`0..255` 且每桶總和 `<= 255`），且低＋中＋高總能量在前奏／drop 明顯高於無低頻 breakdown、breakdown 中低頻大幅下降而中／高頻仍可辨識、純靜音歸零。
+  3. **前端播放器整合 Harness Seam（`DeckHarnessSession` + `TestClient` + HTML/JS 契約檢查）**：
+     - 驗證 `v1`/`v2` 波形曲目於播放時會觸發僅更新波形的背景升級至 `v3`，且不覆蓋手動鎖定之 **Base BPM** 與主調性 `K1`；主波形 Canvas 執行了包含 RGB 三色的填充繪製，並直接驗證 `fillStackedRgbBandRibbon` 的不相交垂直色帶邊界與純靜音 `0px` 零高度。
+     - 驗證側邊欄、窄螢幕清單列、匯出彈窗與 Floating Popover 行內 `Enter` 新建皆反映新建清單置頂順序，且手動拖曳重排仍正常持久化。
+     - 驗證 **Floating Deck** 標頭藝人名稱、曲目／發行名稱與黑膠封面點擊皆捲動至 **Active Release**、無外開 URL，並維持 `truncate` 與動態 tooltip（`dockArtistTooltip`、`dockVinylTooltip`、`dockTitleTooltip`），僅 Bandcamp Logo 保持外開；曲目表標題頭為 `⭐`。
+  4. **共用 fixture 與 Repo Hygiene 靜態守門**：以共用波形 fixture helper 集中管理現行版本號，並透過 repo hygiene 檢查內聯 JS 與音訊 Worker JS 死碼、禁用術語（含主動文件「`專輯頁面`」）、harness 契約與版本一致性。
 - **既有參考測試（Prior Art）**：
   - 播放清單排序與匯出測試（`TestPlaylistPersistenceAndApi`、`TestStarredPlaylistNavViewReorderAndFilter`、`TestTargetedPlaylistCsvExportAndSingleEntry`、`TestFavoritesWorkspaceAndMultiExport`）
   - 波形分析與背景升版測試（`TestRgbWaveformAndSleeplessAccuracy`、`TestFloatingDeckShellBehavior`、`TestReleaseBadgeDeckTempoAndWeekNav`、`TestV33FloatingDeckPolish`）
@@ -115,7 +116,7 @@ Status: ready-for-agent
 
 ## Further Notes
 
-- **目前實作狀態**：本規格所涵蓋的四項核心調整、使用者文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md`、`#help-modal`）與對應測試修正皆已完成並提交至 `main`（`4012b75`、`35c3e09`）。
-- **待人工驗收項目**：
+- **目前實作狀態**：本規格所涵蓋的四項核心調整、使用者文件同步（`README.md`、`CHANGELOG.md`、`docs/UPGRADE.md`、`#help-modal`）、code review 修正與 retro 護欄皆已完成並提交至 `main`（`4012b75`、`35c3e09`、`64334e8`、`1335124`，共 `214/214` 測試與 repo hygiene 檢查全數通過）。
+- **待人工驗收項目（Ticket 04）**：
   - 於瀏覽器實際開啟並播放參考發行 `https://beatspace-parabola.bandcamp.com/album/powerful-speakers`，確認 `v3` 分層堆疊波形於深／淺主題與 Bandcamp Desk 的能量起伏視覺對比符合預期。
 - **ADR 狀態**：本次修改完全相容於 [ADR-0005](../../docs/adr/0005-track-level-starring-and-selective-listened-promotion.md)、[ADR-0008](../../docs/adr/0008-unified-curation-toggle-and-uncategorized-playlist.md) 與 [ADR-0009](../../docs/adr/0009-popover-first-curation-and-release-batch-assignment.md)，無需新增或廢止 ADR。

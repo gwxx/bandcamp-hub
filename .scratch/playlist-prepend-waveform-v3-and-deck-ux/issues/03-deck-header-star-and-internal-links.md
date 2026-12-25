@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] **Floating Deck** 曲目表收藏欄標題頭顯示 `⭐` 且保留點擊加入／管理播放清單的提示文字，下方單曲列與標頭整張批次按鈕仍維持 `+` / `✓`（部分收藏 `−`）與原有 Floating Popover 互動
-- [ ] **Floating Deck** 標頭的藝人名稱、曲目／發行名稱與黑膠封面皆以按鈕語意觸發定位回站內對應 **Active Release**，不再外開外部網頁，且不包含 `href`／`target` 外連屬性
-- [ ] 載入曲目時動態更新藝人名稱、曲目／發行名稱與黑膠封面的懸停提示（`title`），明確告知點擊展開全曲目清單並捲動至卡片
-- [ ] 藝人名稱按鈕保留單行截斷（truncate）與靠左排版，長名稱不破壞 **Floating Deck** 標頭佈局
-- [ ] 標頭操作列的 Bandcamp Logo 圖示仍是唯一外開 Bandcamp 專輯頁面的入口並保留既有提示與新分頁安全性屬性
+- [x] **Floating Deck** 曲目表收藏欄標題頭顯示 `⭐` 且保留點擊加入／管理播放清單的提示文字，下方單曲列與標頭整張批次按鈕仍維持 `+` / `✓`（部分收藏 `−`）與原有 Floating Popover 互動
+- [x] **Floating Deck** 標頭的藝人名稱、曲目／發行名稱與黑膠封面皆以按鈕語意觸發定位回站內對應 **Active Release**，不再外開外部網頁，且不包含 `href`／`target` 外連屬性
+- [x] 載入曲目時動態更新藝人名稱、曲目／發行名稱與黑膠封面的懸停提示（`title`），明確告知點擊展開全曲目清單並捲動至卡片
+- [x] 藝人名稱按鈕保留單行截斷（truncate）與靠左排版，長名稱不破壞 **Floating Deck** 標頭佈局
+- [x] 標頭操作列的 Bandcamp Logo 圖示仍是唯一外開 Bandcamp 發行頁面的入口並保留既有提示與新分頁安全性屬性

@@ -4,10 +4,10 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] 連續建立兩份合法自訂 **Playlist** 後，查詢清單回傳順序為「未分類」、最新建立清單、較早建立清單（`position` 依序為 `-1, 0, 1`）
-- [ ] **Uncategorized Playlist** 固定維持於最上方（`is_system = 1`、`position = -1`），不受新建自訂清單影響
-- [ ] 名稱驗證失敗（空白、超長、保留名稱或大小寫重複）時，回傳既有錯誤狀態碼且既有自訂 **Playlist** 的順序不受任何偏移
-- [ ] 收藏左側導覽列、窄螢幕切換列與 **Starred Export** 匯出選單皆與 API 順序完全一致
-- [ ] 手動拖曳重排自訂 **Playlist** 後，新順序仍可正確持久化並反映於各介面
+- [x] 連續建立兩份合法自訂 **Playlist** 後，查詢清單回傳順序為「未分類」、最新建立清單、較早建立清單（`position` 依序為 `-1, 0, 1`）
+- [x] **Uncategorized Playlist** 固定維持於最上方（`is_system = 1`、`position = -1`），不受新建自訂清單影響
+- [x] 名稱驗證失敗（空白、超長、保留名稱或大小寫重複）時，回傳既有錯誤狀態碼且既有自訂 **Playlist** 的順序不受任何偏移
+- [x] 收藏左側導覽列、窄螢幕切換列與 **Starred Export** 匯出選單皆與 API 順序完全一致
+- [x] 手動拖曳重排自訂 **Playlist** 後，新順序仍可正確持久化並反映於各介面

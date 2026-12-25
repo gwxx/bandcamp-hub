@@ -4,9 +4,9 @@
 
 **Blocked by:** 01: 新建自訂 Playlist 置頂排序與全介面一致呈現, 02: 三頻段波形 v3 全曲共用正規化、累積堆疊渲染與自動升版, 03: Floating Deck 曲目表 ⭐ 標題頭與標頭站內定位連結統一
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
-- [ ] 使用者說明文件與站內 `#help-modal` 同步補充：新建自訂 **Playlist** 置頂排序、波形 `v3` 堆疊顯示與自動升版、`⭐` 標題頭與 **Floating Deck** 標頭定位回站內發行（僅 Bandcamp Logo 外開原站）
+- [x] 使用者說明文件與站內 `#help-modal` 同步補充：新建自訂 **Playlist** 置頂排序、波形 `v3` 堆疊顯示與自動升版、`⭐` 標題頭與 **Floating Deck** 標頭定位回站內發行（僅 Bandcamp Logo 外開原站）
 - [ ] 已於瀏覽器實際播放參考發行並確認 `v3` 堆疊波形能清楚分辨前奏、能量拉升與 breakdown，並與參考截圖對比符合預期
-- [ ] 完整測試套件與 repo hygiene 檢查皆全數通過
-- [ ] 所有變更已完成審視並提交（不含未追蹤暫存檔）
+- [x] 完整測試套件與 repo hygiene 檢查皆全數通過
+- [x] 所有變更已完成審視並提交（不含未追蹤暫存檔）
